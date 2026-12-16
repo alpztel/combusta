@@ -200,7 +200,7 @@ print(result.summary())
 | `combusta.signal` | Zero-phase Savitzky-Golay and Butterworth filtering; fourth-order and spline differentiation |
 | `combusta.io` | ANSYS Forte `thermo.csv`, `spray.csv`, `dynamic.csv` readers and a generic crank-angle table reader, with unit detection, explicit column mapping (`ColumnSpec`), and `inspect_columns`; ECN spray data loader |
 | `combusta.ignition` | Wolfer, Assanis et al. and Hardenberg-Hase ignition delay; Livengood-Wu integral; CFD ignition and two-stage heat-release detection |
-| `combusta.spray` | Hiroyasu-Arai and Naber-Siebers tip penetration; altitude density scaling; penetration error norms |
+| `combusta.spray` | Hiroyasu-Arai and Naber-Siebers tip penetration; variable-profile steady jet (local mixture fraction and penetration, Pickett et al., 2011); altitude density scaling; penetration error norms |
 | `combusta.exergy` | Dead state from the standard atmosphere; fuel chemical exergy; thermomechanical exergy; Gouy-Stodola destruction; cycle exergy budget |
 | `combusta.plotting` | Headless publication figures (cycle diagnostics, case overlay, sweep overview, pre-chamber diagnostics, log P-V, spray, GCI) |
 | `combusta.constants` | Physical constants, unit conversion tables, ISO 2533 standard atmosphere |
@@ -289,7 +289,7 @@ T^{(k)}(\theta) = \frac{P\,V}{m\left[\big(1 - x_b^{(k)}\big) R_u + x_b^{(k)} R_b
 
 A constant unburned $`R_u`$ would overestimate the post-combustion temperature when combustion reduces the number of moles; for hydrogen ($`2\,\mathrm{H_2} + \mathrm{O_2} \to 2\,\mathrm{H_2O}`$) at $`\lambda = 2`$ it overstates the gross heat release of the manufactured test case by 0.4 %.
 
-The equation for $`dQ_n/d\theta`$ above treats the charge as one gas whose composition does not change. When unburned gas turns into burned gas, the gas constant and the sensible energy change as well. With absolute (formation-inclusive) internal energies $`u_u(T)`$, $`u_b(T)`$, the First Law $`d(mu) = -P\,dV - \delta Q_w`$ and $`PV = mR(x_b)T`$ give the chemical heat release at the reference state, $`dQ_{ch} = m\,\Delta h_c\,dx_b`$ with $`\Delta h_c = h_u(T_0) - h_b(T_0)`$ and $`T_0 = 298.15`$ K:
+The equation for $`dQ_n/d\theta`$ above treats the charge as one gas whose composition does not change: Heywood (2018, Sec. 9.2.2) derives it from the ideal-gas law "neglecting the change in gas constant $`R`$", on the grounds that the molecular weights of burned and unburned gas are essentially the same. For hydrogen they are not. When unburned gas turns into burned gas, the gas constant and the sensible energy change as well. With absolute (formation-inclusive) internal energies $`u_u(T)`$, $`u_b(T)`$, the First Law $`d(mu) = -P\,dV - \delta Q_w`$ and $`PV = mR(x_b)T`$ give the chemical heat release at the reference state, $`dQ_{ch} = m\,\Delta h_c\,dx_b`$ with $`\Delta h_c = h_u(T_0) - h_b(T_0)`$ and $`T_0 = 298.15`$ K:
 
 ```math
 \frac{dQ_{ch}}{d\theta} = f\,\frac{dQ_g}{d\theta},
@@ -547,7 +547,29 @@ t^+ = \frac{x^+}{C_v\sqrt{2\Delta P/\rho_l}},
 \tilde t = \frac{\tilde S}{2} + \frac{\tilde S}{4}\sqrt{1 + 16\tilde S^2} + \frac{1}{16}\ln\!\left(4\tilde S + \sqrt{1 + 16\tilde S^2}\right)
 ```
 
-solved for $`\tilde S`$ by Newton iteration, with $`a = 0.66`$. Both correlations describe the tip of a non-vaporizing jet; liquid wall wetting in an evaporating spray is governed by the liquid length (Siebers, 1999), which is not modeled.
+solved for $`\tilde S`$ by Newton iteration, with $`a = 0.66`$ by default. Pickett et al. (2011) note that $`a`$ was later revised to 0.75 after new measurements of the orifice coefficients, and that a comparison with the variable-profile model below suggests $`a < 0.70`$. Both correlations describe the tip of a non-vaporizing jet; liquid wall wetting in an evaporating spray is governed by the liquid length (Siebers, 1999), which is not modeled.
+
+**Variable-profile steady jet** (Musculus and Kattke, as given by Pickett et al., 2011, Eqs. 1–3, 11, 12, A6, A8). Fuel liquid-volume fraction and velocity share the radial profile $`(1 - \xi^\alpha)^2`$ with $`\xi = r/R`$, $`R = \tan(\theta/2)\,x'`$, and $`x' = x + x_0`$ measured from the virtual origin $`x_0 = \sqrt{C_a}\,d_0/(2\tan(\theta/2))`$. Mass and momentum conservation for a steady injection rate give the cross-section average, the centreline value, and the local mixture fraction:
+
+```math
+\bar{\bar\chi}_f = \frac{2}{(\tilde\rho - 1)\left[\sqrt{1 + 16\beta\tilde x^2} - 1\right]},
+\qquad
+\bar\chi_{f,c} = \frac{(\alpha+1)(\alpha+2)}{\alpha^2}\,\bar{\bar\chi}_f,
+\qquad
+Z = \frac{\rho_f\bar\chi_f}{\rho_f\bar\chi_f + \rho_a(1 - \bar\chi_f)}
+```
+
+with $`\tilde\rho = \rho_f/\rho_a`$, $`\beta = 6(\alpha+1)(\alpha+2)/\big((3\alpha+2)(2\alpha+1)\big)`$ ($`\beta = 105/52`$ for the fully developed $`\alpha = 1.5`$), $`\tilde x = x'/x^+`$, and the penetration
+
+```math
+x^+ = \tilde\rho^{1/2}\,\frac{\tilde\rho - 1}{\tilde\rho}\,\frac{\sqrt{C_a}\,d_0}{\tan(\theta/2)},
+\quad
+t^+ = \frac{\tilde\rho - 1}{\tilde\rho}\,\frac{x^+}{\bar{\bar u}_0},
+\quad
+\tilde t = \frac{\tilde S}{2\beta} + \frac{\tilde S}{4\beta}\sqrt{1 + 16\beta\tilde S^2} + \frac{1}{16\beta^{3/2}}\ln\!\left(4\sqrt\beta\,\tilde S + \sqrt{1 + 16\beta\tilde S^2}\right)
+```
+
+which reduces to the Naber–Siebers form for $`\beta = 1`$. The spreading angle $`\theta`$ is that of the outer jet edge. Schlieren-based angles depend on the optical setup, so Pickett et al. (2011) recommend choosing $`\theta`$ such that the model reproduces the measured vapour penetration. The model has no droplet slip and no temperature input, and it applies downstream of the short near-nozzle transition region. The implementation (`steady_jet_mixing`, `variable_profile_penetration`) is verified against numerical quadrature of the profile averages and of the penetration-rate equation (Appendix B, Eq. B2); it has not been compared with measured mixture fractions.
 
 ### 14. Standard atmosphere
 
@@ -586,8 +608,9 @@ Verification checks that the equations are implemented correctly; it says nothin
 | `test_15_measurement_uncertainty` | Pegging offset leaves BDC-to-BDC IMEP unchanged and shifts peak pressure by the offset; gain scales IMEP and peak pressure exactly; TDC phasing shifts the angle of peak pressure by the error; IMEP sensitivity to phasing equals the integral of dP/dθ·dV/dθ; Monte Carlo standard deviation within 3 standard errors of linear propagation (M = 1000) | JCGM 100:2008, JCGM 101:2008 |
 | `test_16_forte_real_data` | Forte header layout (in-cylinder volume and mass, headers mapped with their unit); crank angle measured from TDC with a pin offset (minimum volume at 0°, compression ratio and swept volume preserved, BDC position); `engine_summary.csv` reader with burn angles mapped to deg ATDC; composition-change factor equal to 1 for gases differing only in formation enthalpy; heat release of an energy-conserving forward model integrated in temperature recovered to 0.02 % for hydrogen and methane, against a classical bias of −8.8 % and +1.1 % | Heywood (2018), Ch. 2 and 9 |
 | `test_17_forte_validation` | Runs only with `COMBUSTA_FORTE_DATA` pointing to Forte run directories: gross IMEP, peak pressure, and integrated wall heat loss from `thermo.csv` agree with the solver's `engine_summary.csv` (0.5 %, 0.01 %, 1 %); burn angles ordered and in deg ATDC | Solver output (not distributed) |
+| `test_18_variable_profile_jet` | Variable-profile jet: $`\beta`$ equals the momentum shape factor of the radial profile (quadrature); the area average of the local volume fraction equals the closed-form mean (Eq. A8); Eq. A6 equals the dimensionless Eq. A7; pure fuel at the nozzle for a uniform profile; $`O(1/x)`$ far-field decay; penetration equals the quadrature of the penetration-rate equation B2 and reduces to Naber–Siebers for $`\beta = 1`$ | Pickett et al. (2011) |
 
-At the time of writing, 246 tests pass on Python 3.11, 3.12 and 3.13 (one further module runs only on local ANSYS Forte output, see below), and the package type-checks cleanly with pyrefly.
+At the time of writing, 270 tests pass on Python 3.11, 3.12 and 3.13 (one further module runs only on local ANSYS Forte output, see below), and the package type-checks cleanly with pyrefly.
 
 ## Example: synthetic altitude sweep
 
@@ -742,33 +765,34 @@ ANSYS and Forte are trademarks of their respective owner; Combusta is an indepen
 22. Hiroyasu, H., & Arai, M. (1990). Structures of fuel sprays in diesel engines. *SAE Technical Paper* 900475. https://doi.org/10.4271/900475
 23. Naber, J. D., & Siebers, D. L. (1996). Effects of gas density and vaporization on penetration and dispersion of diesel sprays. *SAE Technical Paper* 960034. https://doi.org/10.4271/960034
 24. Siebers, D. L. (1999). Scaling liquid-phase fuel penetration in diesel sprays based on mixing-limited vaporization. *SAE Technical Paper* 1999-01-0528. https://doi.org/10.4271/1999-01-0528
+25. Pickett, L. M., Manin, J., Genzale, C. L., Siebers, D. L., Musculus, M. P. B., & Idicheria, C. A. (2011). Relationship between diesel fuel spray vapor penetration/dispersion and local fuel mixture fraction. *SAE International Journal of Engines*, 4(1), 764–799. https://doi.org/10.4271/2011-01-0686
 
 **Second-Law analysis**
 
-25. Kotas, T. J. (1995). *The Exergy Method of Thermal Plant Analysis* (reprint ed.). Krieger Publishing.
-26. Caton, J. A. (2000). A review of investigations using the second law of thermodynamics to study internal-combustion engines. *SAE Technical Paper* 2000-01-1081. https://doi.org/10.4271/2000-01-1081
-27. Rakopoulos, C. D., & Giakoumis, E. G. (2006). Second-law analyses applied to internal combustion engines operation. *Progress in Energy and Combustion Science*, 32(1), 2–47.
+26. Kotas, T. J. (1995). *The Exergy Method of Thermal Plant Analysis* (reprint ed.). Krieger Publishing.
+27. Caton, J. A. (2000). A review of investigations using the second law of thermodynamics to study internal-combustion engines. *SAE Technical Paper* 2000-01-1081. https://doi.org/10.4271/2000-01-1081
+28. Rakopoulos, C. D., & Giakoumis, E. G. (2006). Second-law analyses applied to internal combustion engines operation. *Progress in Energy and Combustion Science*, 32(1), 2–47.
 
 **Verification, validation, and uncertainty**
 
-28. Roache, P. J. (1998). *Verification and Validation in Computational Science and Engineering*. Hermosa Publishers.
-29. Celik, I. B., Ghia, U., Roache, P. J., Freitas, C. J., Coleman, H., & Raad, P. E. (2008). Procedure for estimation and reporting of uncertainty due to discretization in CFD applications. *Journal of Fluids Engineering*, 130(7), 078001. https://doi.org/10.1115/1.2960953
-30. ASME (2009). *V&V 20-2009: Standard for Verification and Validation in Computational Fluid Dynamics and Heat Transfer*. American Society of Mechanical Engineers.
-31. JCGM (2008). *JCGM 100:2008 — Evaluation of measurement data: Guide to the expression of uncertainty in measurement*. Joint Committee for Guides in Metrology.
-32. JCGM (2008). *JCGM 101:2008 — Evaluation of measurement data: Supplement 1 to the "Guide to the expression of uncertainty in measurement" — Propagation of distributions using a Monte Carlo method*. Joint Committee for Guides in Metrology.
-33. National Institute of Standards and Technology (2020). *A Summary of Industrial Verification, Validation, and Uncertainty Quantification Procedures in Computational Fluid Dynamics*. NIST IR 8298. https://doi.org/10.6028/NIST.IR.8298
-34. Eça, L., & Hoekstra, M. (2014). A procedure for the estimation of the numerical uncertainty of CFD calculations based on grid refinement studies. *Journal of Computational Physics*, 262, 104–130. https://doi.org/10.1016/j.jcp.2014.01.006
+29. Roache, P. J. (1998). *Verification and Validation in Computational Science and Engineering*. Hermosa Publishers.
+30. Celik, I. B., Ghia, U., Roache, P. J., Freitas, C. J., Coleman, H., & Raad, P. E. (2008). Procedure for estimation and reporting of uncertainty due to discretization in CFD applications. *Journal of Fluids Engineering*, 130(7), 078001. https://doi.org/10.1115/1.2960953
+31. ASME (2009). *V&V 20-2009: Standard for Verification and Validation in Computational Fluid Dynamics and Heat Transfer*. American Society of Mechanical Engineers.
+32. JCGM (2008). *JCGM 100:2008 — Evaluation of measurement data: Guide to the expression of uncertainty in measurement*. Joint Committee for Guides in Metrology.
+33. JCGM (2008). *JCGM 101:2008 — Evaluation of measurement data: Supplement 1 to the "Guide to the expression of uncertainty in measurement" — Propagation of distributions using a Monte Carlo method*. Joint Committee for Guides in Metrology.
+34. National Institute of Standards and Technology (2020). *A Summary of Industrial Verification, Validation, and Uncertainty Quantification Procedures in Computational Fluid Dynamics*. NIST IR 8298. https://doi.org/10.6028/NIST.IR.8298
+35. Eça, L., & Hoekstra, M. (2014). A procedure for the estimation of the numerical uncertainty of CFD calculations based on grid refinement studies. *Journal of Computational Physics*, 262, 104–130. https://doi.org/10.1016/j.jcp.2014.01.006
 
 **Signal processing and interpolation**
 
-35. Savitzky, A., & Golay, M. J. E. (1964). Smoothing and differentiation of data by simplified least squares procedures. *Analytical Chemistry*, 36(8), 1627–1639. https://doi.org/10.1021/ac60214a047
-36. Fornberg, B. (1988). Generation of finite difference formulas on arbitrarily spaced grids. *Mathematics of Computation*, 51(184), 699–706. https://doi.org/10.1090/S0025-5718-1988-0935077-0
-37. Fritsch, F. N., & Carlson, R. E. (1980). Monotone piecewise cubic interpolation. *SIAM Journal on Numerical Analysis*, 17(2), 238–246. https://doi.org/10.1137/0717021
+36. Savitzky, A., & Golay, M. J. E. (1964). Smoothing and differentiation of data by simplified least squares procedures. *Analytical Chemistry*, 36(8), 1627–1639. https://doi.org/10.1021/ac60214a047
+37. Fornberg, B. (1988). Generation of finite difference formulas on arbitrarily spaced grids. *Mathematics of Computation*, 51(184), 699–706. https://doi.org/10.1090/S0025-5718-1988-0935077-0
+38. Fritsch, F. N., & Carlson, R. E. (1980). Monotone piecewise cubic interpolation. *SIAM Journal on Numerical Analysis*, 17(2), 238–246. https://doi.org/10.1137/0717021
 
 **Standards and data sources**
 
-38. ISO 2533:1975. *Standard Atmosphere*. International Organization for Standardization.
-39. ISO 8178-1. *Reciprocating internal combustion engines — Exhaust emission measurement — Part 1: Test-bed measurement systems of gaseous and particulate emissions*. International Organization for Standardization.
-40. U.S. Code of Federal Regulations, Title 40, Part 1065. *Engine-Testing Procedures*.
-41. Thompson, A., & Taylor, B. N. (2008). *Guide for the Use of the International System of Units (SI)*. NIST Special Publication 811.
-42. Engine Combustion Network. Sandia National Laboratories. https://ecn.sandia.gov
+39. ISO 2533:1975. *Standard Atmosphere*. International Organization for Standardization.
+40. ISO 8178-1. *Reciprocating internal combustion engines — Exhaust emission measurement — Part 1: Test-bed measurement systems of gaseous and particulate emissions*. International Organization for Standardization.
+41. U.S. Code of Federal Regulations, Title 40, Part 1065. *Engine-Testing Procedures*.
+42. Thompson, A., & Taylor, B. N. (2008). *Guide for the Use of the International System of Units (SI)*. NIST Special Publication 811.
+43. Engine Combustion Network. Sandia National Laboratories. https://ecn.sandia.gov

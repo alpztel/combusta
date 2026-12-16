@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 First contact with real data: four ANSYS Forte closed-cycle runs of a hydrogen engine (open chamber and pre-chamber, two spark timings each). Solver output is not distributed; the checks run locally.
 
+### Added (sprays)
+- `combusta.spray.variable_profile`: steady variable-profile fuel jet of Musculus and Kattke as given by Pickett et al. (2011, SAE 2011-01-0686): `steady_jet_mixing` (cross-section-averaged, centreline, and local fuel volume fraction, fuel-ambient ratio, mixture fraction, equivalence ratio; Eqs. 1-3, 11, A6, A8), `variable_profile_penetration` and `variable_profile_time` (constant-beta penetration, Eq. 12), `profile_momentum_factor` (Eq. 11).
+- `tests/test_18_variable_profile_jet.py`: profile averages and the penetration-rate equation (Eq. B2) checked by numerical quadrature; uniform-profile limit against Naber and Siebers (1996).
+
+### Documentation (sources)
+- README Section 3 and `composition_change_factor`: Heywood (2018, Sec. 9.2.2) derives the classical heat-release rate neglecting the change of the gas constant, which is justified only when burned and unburned gas have nearly the same molecular weight.
+- README Section 13 and `naber_siebers_penetration`: the later revision of the dispersion constant `a` reported by Pickett et al. (2011); reference added.
+
 ### Fixed
 - Forte `thermo.csv`: the `In-cylinder volume` and `In-cylinder mass` columns are now recognized, so a stock export no longer needs a column mapping.
 - `ColumnSpec` (and `[trace.columns]`) accepts a header written with its unit, for example `"In-cylinder volume (cm3)"`, as the documentation already implied.
