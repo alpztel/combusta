@@ -68,4 +68,11 @@ Practical consequences for the sweep:
    - run `combusta inspect thermo.csv` and map unrecognized headers in `[trace.columns]`,
    - check the wall heat-loss sign: with the correct sign the cumulative wall heat loss is positive and the gross heat release is close to fuel energy times combustion efficiency; with the wrong sign the gross heat release is low by about twice the wall heat loss,
    - check the volume warning of the report (traced vs. declared geometry, threshold 1 %),
-   - compare Combusta's gross heat release with the solver's own heat-release output.
+   - compare Combusta's gross heat release with the solver's own heat-release output,
+   - read the solver's cycle summary with `combusta.parse_engine_summary` (ANSYS Forte: `engine_summary.csv`) and compare IMEP, peak pressure, and wall heat loss; `tests/test_17_forte_validation.py` does this for every run below the folder in `COMBUSTA_FORTE_DATA`.
+
+## 6. Energy balance of the CFD run
+
+A pressure-based heat release can only recover the energy that is still in the gas. If the solver writes the cylinder mass, the mass-averaged specific enthalpy (formation-inclusive), the pressure, and the volume, the closure $`\Delta(m u) + \int p\,dV + Q_w`$ with $`u = h - pV/m`$ should be close to zero over the closed cycle; a negative value is energy that left the gas without being reported as wall heat. Combusta's gross heat release should then agree with the solver's chemical heat release **minus** this residual, not with the chemical heat release itself.
+
+On the first four hydrogen runs analyzed with Combusta (ANSYS Forte, closed cycle IVC to +134° ATDC) the residual was −171 J for the open chamber and −93 J for the pre-chamber at spark timing −15° (about 20 % and 10 % of the chemical heat release; an independent NASA-polynomial evaluation of the end state with the exported species gave the same values). Combusta's gross heat release agreed with the chemical heat release minus the residual within 0.5 % and 1 %. The cause of the residual (for example numerical dissipation at immersed boundaries or a heat flux that is not included in the reported wall heat) is not known; a motored run of the same mesh shows whether it is linked to combustion, and a mesh-refinement study whether it is numerical.

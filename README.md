@@ -10,7 +10,7 @@
 **Combusta** is a Python library for the analysis of internal combustion engine cycles from simulation and test-bench data. It reduces crank-angle-resolved pressure traces to standard cycle metrics, compares engine configurations side by side, post-processes exhaust emissions, and quantifies numerical and validation uncertainty following ASME V&V 20. Thermodynamic properties are fuel-agnostic: any C<sub>x</sub>H<sub>y</sub>O<sub>z</sub> fuel, including hydrogen, is supported at any air-excess ratio, and every quantity is held in SI units.
 
 > [!IMPORTANT]
-> **Project status — 0.4.0 (alpha).** Every model is verified against closed-form solutions and published reference data (see [Verification](#verification)). The library has **not yet been validated against engine or CFD measurements**, and its readers have not yet been exercised on real ANSYS Forte output. Treat results as research-grade until such validation is available.
+> **Project status — 0.4.0 (alpha).** Every model is verified against closed-form solutions and published reference data (see [Verification](#verification)). The readers and the single-zone analysis have been checked against four ANSYS Forte runs of a hydrogen engine (IMEP, peak pressure, and wall heat loss agree with the solver's own summary within 0.5 %, 0.01 %, and 1 %), but the library has **not yet been validated against engine measurements**. Treat results as research-grade until such validation is available.
 
 <details>
 <summary><b>Türkçe özet</b></summary>
@@ -23,7 +23,7 @@ Combusta, içten yanmalı motor çevrimlerini simülasyon (ör. ANSYS Forte) ve 
 - **Ölçüm belirsizliği:** ÜÖN faz hatası, seviyeleme ofseti, kazanç hatası ve gürültünün metriklere etkisi hesaplanır (`combusta measurement`).
 - Emisyon son işleme (ppm → g/kWh, emisyon indeksi, yanma verimi) ve ASME V&V 20 doğrulama (E = S − D, u<sub>val</sub>).
 
-Termodinamik özellikler yakıttan bağımsızdır; hidrojen dahil her C<sub>x</sub>H<sub>y</sub>O<sub>z</sub> yakıtı her λ değerinde desteklenir. Tüm modeller analitik çözümlere ve literatür verisine karşı doğrulanmıştır; gerçek motor veya CFD verisiyle validasyon henüz yapılmamıştır.
+Termodinamik özellikler yakıttan bağımsızdır; hidrojen dahil her C<sub>x</sub>H<sub>y</sub>O<sub>z</sub> yakıtı her λ değerinde desteklenir. Tüm modeller analitik çözümlere ve literatür verisine karşı doğrulanmıştır. Okuyucular ve tek bölgeli analiz, bir hidrojen motorunun dört ANSYS Forte koşusunda çözücünün kendi özetiyle karşılaştırılmıştır; motor ölçümleriyle validasyon henüz yapılmamıştır.
 
 </details>
 
@@ -227,7 +227,7 @@ V_d = A_p\left[\sqrt{(l+a)^2 - e^2} - \sqrt{(l-a)^2 - e^2}\right], \qquad V_c = 
 \qquad A_w(\theta) = 2 c_A A_p + \pi B\left(\frac{V_c}{A_p} + s(\theta)\right)
 ```
 
-where $`c_A`$ scales the head and piston-crown area relative to a flat bore.
+where $`c_A`$ scales the head and piston-crown area relative to a flat bore. The crank angle $`\theta`$ in these equations is the crank position measured from the cylinder axis. With a pin offset, TDC (minimum volume, crank and rod aligned) lies at $`\theta_0 = \arcsin\big(e/(l+a)\big)`$, and Combusta evaluates the geometry at $`\theta + \theta_0`$ so that crank angles are measured from TDC, as in engine solvers such as ANSYS Forte. Without this shift, a 1.57 mm offset moved TDC by 0.43° and the traced volume of a Forte export deviated from the geometry by 1.5 %.
 
 ### 2. Gas properties, fuels, and stoichiometry
 
@@ -288,6 +288,16 @@ T^{(k)}(\theta) = \frac{P\,V}{m\left[\big(1 - x_b^{(k)}\big) R_u + x_b^{(k)} R_b
 ```
 
 A constant unburned $`R_u`$ would overestimate the post-combustion temperature when combustion reduces the number of moles; for hydrogen ($`2\,\mathrm{H_2} + \mathrm{O_2} \to 2\,\mathrm{H_2O}`$) at $`\lambda = 2`$ it overstates the gross heat release of the manufactured test case by 0.4 %.
+
+The equation for $`dQ_n/d\theta`$ above treats the charge as one gas whose composition does not change. When unburned gas turns into burned gas, the gas constant and the sensible energy change as well. With absolute (formation-inclusive) internal energies $`u_u(T)`$, $`u_b(T)`$, the First Law $`d(mu) = -P\,dV - \delta Q_w`$ and $`PV = mR(x_b)T`$ give the chemical heat release at the reference state, $`dQ_{ch} = m\,\Delta h_c\,dx_b`$ with $`\Delta h_c = h_u(T_0) - h_b(T_0)`$ and $`T_0 = 298.15`$ K:
+
+```math
+\frac{dQ_{ch}}{d\theta} = f\,\frac{dQ_g}{d\theta},
+\qquad
+f = \frac{\Delta h_c}{u_u(T) - u_b(T) + c_v\,T\,(R_b - R_u)/R}
+```
+
+with $`c_v`$ and $`R`$ blended at $`x_b`$. The factor is derived for Combusta from the First Law and the ideal-gas law. It equals 1 when both gases have the same $`c_v(T)`$ and $`R`$. Hydrogen combustion reduces the number of moles ($`R_b < R_u`$), so $`f > 1`$ and grows with temperature. At $`\lambda = 2`$ it is 1.02 at compression temperatures and 1.16 at the peak temperature of the manufactured test cycle. There the classical rate underestimates the heat release by 8.8 %, and on the four Forte runs by 5.7–7.3 %. For stoichiometric methane, which nearly conserves moles, $`f`$ stays within 0.975–1.003 and the classical bias is 1.1 %. Combusta applies $`f`$ whenever burned-gas properties are used (`composition_change=True`, the default), and the gross heat release is then directly comparable with $`m_f Q_\mathrm{LHV}`$. A forward model that integrates the energy equation in temperature, independently of the closed form of $`f`$, verifies the recovered heat release to 0.02 %.
 
 Burn fractions CA10, CA50 and CA90 are the roots of $`x_b(\theta) = 0.1, 0.5, 0.9`$ on a cubic-spline interpolant. Burn fractions are reported only if the window contains net heat release, $`\int dQ_g \ge 0.5 \int |dQ_g|`$; this plausibility threshold is a Combusta heuristic that prevents spurious CA50 values on motored or misfiring traces.
 
@@ -574,8 +584,10 @@ Verification checks that the equations are implemented correctly; it says nothin
 | `test_14_prechamber` | Critical pressure ratio 0.5283 and choked flow function 0.6847 (γ = 1.4); continuity at the critical ratio; isentropic blowdown of a rigid zone; a manufactured two-volume cycle inverted from zone masses, zone temperatures, and the orifice model recovers both heat releases (pre-chamber within 0.1 %, main chamber within 0.01 %) and the discharge coefficient (0.700); case file, report, and command line | Heywood (2018) App. C; manufactured solution |
 
 | `test_15_measurement_uncertainty` | Pegging offset leaves BDC-to-BDC IMEP unchanged and shifts peak pressure by the offset; gain scales IMEP and peak pressure exactly; TDC phasing shifts the angle of peak pressure by the error; IMEP sensitivity to phasing equals the integral of dP/dθ·dV/dθ; Monte Carlo standard deviation within 3 standard errors of linear propagation (M = 1000) | JCGM 100:2008, JCGM 101:2008 |
+| `test_16_forte_real_data` | Forte header layout (in-cylinder volume and mass, headers mapped with their unit); crank angle measured from TDC with a pin offset (minimum volume at 0°, compression ratio and swept volume preserved, BDC position); `engine_summary.csv` reader with burn angles mapped to deg ATDC; composition-change factor equal to 1 for gases differing only in formation enthalpy; heat release of an energy-conserving forward model integrated in temperature recovered to 0.02 % for hydrogen and methane, against a classical bias of −8.8 % and +1.1 % | Heywood (2018), Ch. 2 and 9 |
+| `test_17_forte_validation` | Runs only with `COMBUSTA_FORTE_DATA` pointing to Forte run directories: gross IMEP, peak pressure, and integrated wall heat loss from `thermo.csv` agree with the solver's `engine_summary.csv` (0.5 %, 0.01 %, 1 %); burn angles ordered and in deg ATDC | Solver output (not distributed) |
 
-At the time of writing, 222 tests pass on Python 3.11, 3.12 and 3.13, and the package type-checks cleanly with pyrefly.
+At the time of writing, 246 tests pass on Python 3.11, 3.12 and 3.13 (one further module runs only on local ANSYS Forte output, see below), and the package type-checks cleanly with pyrefly.
 
 ## Example: synthetic altitude sweep
 

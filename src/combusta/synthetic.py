@@ -32,6 +32,7 @@ from combusta.case import CycleTrace, EngineCase, OperatingPoint
 from combusta.exceptions import PhysicalBoundsError
 from combusta.prechamber import PreChamberGeometry, transfer_rate
 from combusta.thermo.fuels import Fuel, make_product_mixture, make_reactant_mixture
+from combusta.thermo.heat_release import REFERENCE_TEMPERATURE_K
 from combusta.thermo.kinematics import SliderCrankGeometry
 from combusta.thermo.nasa_polynomials import NASAGasMixture
 
@@ -88,6 +89,13 @@ def manufactured_cycle(
     ignition_timing_deg: float | None = None,
 ) -> ManufacturedCycle:
     """Integrate a single-zone cycle with a prescribed Wiebe heat release.
+
+    The charge conserves energy, $d(mu)/d\\theta = -p\\,dV/d\\theta - dQ_{ht}/d\\theta$, with
+    absolute internal energies of unburned and burned gas: the prescribed chemical heat
+    release converts unburned into burned gas, and the pressure follows from the change
+    of the gas constant and of the sensible energy as well (see
+    :func:`combusta.thermo.heat_release.composition_change_factor`). The burned-gas
+    property blend follows the normalized Wiebe function.
 
     Parameters
     ----------
@@ -158,6 +166,7 @@ def manufactured_cycle(
     # linearly in x_b); see the note in manufactured_pre_chamber_cycle.
     gas_u, gas_b = _ScalarNasa(unburned), _ScalarNasa(burned)
     crank = _ScalarSliderCrank(geometry)
+    dh_ref = gas_u.enthalpy(REFERENCE_TEMPERATURE_K) - gas_b.enthalpy(REFERENCE_TEMPERATURE_K)
 
     def rhs(th: float, y: FloatArray) -> list[float]:
         v, dv = crank(th)
@@ -165,8 +174,13 @@ def manufactured_cycle(
         r_mix = (1.0 - xb) * r_u + xb * r_b
         t = float(y[0]) * v / (mass * r_mix)
         cp = (1.0 - xb) * gas_u.cp(t) + xb * gas_b.cp(t)
-        g = cp / (cp - r_mix)
-        return [((g - 1.0) * (dq_g(th) - dq_w(th)) - g * float(y[0]) * dv) / v]
+        cv = cp - r_mix
+        g = cp / cv
+        # Energy-conserving charge: the prescribed chemical heat release dQ_ch changes
+        # the composition, dx = dQ_ch / (m dh_ref); the pressure responds through
+        # D = u_u - u_b + c_v T (R_b - R_u) / R (see composition_change_factor).
+        d = (gas_u.enthalpy(t) - r_u * t) - (gas_b.enthalpy(t) - r_b * t) + cv * t * (r_b - r_u) / r_mix
+        return [((g - 1.0) * (dq_g(th) * d / dh_ref - dq_w(th)) - g * float(y[0]) * dv) / v]
 
     sol = solve_ivp(
         rhs, (float(theta[0]), float(theta[-1])), [p_ivc_pa], t_eval=theta,
@@ -387,9 +401,10 @@ class _ScalarSliderCrank:
         self.a_p = geometry.piston_area_m2
         self.v_c = geometry.clearance_volume_m3
         self.y_max = math.sqrt((self.l_rod + self.a) ** 2 - self.e**2)
+        self.theta0_deg = geometry.tdc_crank_offset_deg
 
     def __call__(self, theta_deg: float) -> tuple[float, float]:
-        th = math.radians(theta_deg)
+        th = math.radians(theta_deg + self.theta0_deg)
         sin_t, cos_t = math.sin(th), math.cos(th)
         lateral = self.a * sin_t - self.e
         rod = math.sqrt(self.l_rod**2 - lateral**2)

@@ -54,13 +54,13 @@ _PRESSURE_ALIASES: Final[tuple[str, ...]] = (
     "pressure", "cyl_pressure", "cylinder_pressure", "cyl_press", "mean_pressure", "p",
 )
 _VOLUME_ALIASES: Final[tuple[str, ...]] = (
-    "volume", "cyl_volume", "cylinder_volume", "total_volume", "v",
+    "volume", "cyl_volume", "cylinder_volume", "in_cylinder_volume", "total_volume", "v",
 )
 _TEMP_ALIASES: Final[tuple[str, ...]] = (
     "temperature", "temp", "mean_temp", "mean_temperature", "cyl_temp", "t",
 )
 _MASS_ALIASES: Final[tuple[str, ...]] = (
-    "mass", "total_mass", "trapped_mass", "gas_mass", "cyl_mass",
+    "mass", "total_mass", "trapped_mass", "gas_mass", "cyl_mass", "in_cylinder_mass",
 )
 _WALL_HEAT_LOSS_ALIASES: Final[tuple[str, ...]] = (
     "wall_heat_loss", "dq_ht", "dq_wall", "heat_loss",
@@ -94,9 +94,10 @@ class ColumnSpec:
     Parameters
     ----------
     column : str
-        Header name as written in the file. Matching ignores case and treats runs of
-        non-alphanumeric characters as one underscore, so ``"Cyl. Pressure"`` and
-        ``"cyl_pressure"`` are equivalent.
+        Header name as written in the file, with or without its unit in brackets or
+        parentheses (``"In-cylinder volume (cm3)"`` or ``"In-cylinder volume"``).
+        Matching ignores case and treats runs of non-alphanumeric characters as one
+        underscore, so ``"Cyl. Pressure"`` and ``"cyl_pressure"`` are equivalent.
     unit : str | None, default=None
         Unit token (for example ``"MPa"``) that overrides the unit in the header. Required
         when the file has no unit for this column.
@@ -422,6 +423,11 @@ def _locate(
     """Find a column by explicit spec or alias; return (name, values, unit token)."""
     if override is not None:
         name = _normalize_name(override.column)
+        if name not in columns:
+            # The header may be given as written in the file, unit included.
+            match = _HEADER_UNIT_RE.match(override.column)
+            if match:
+                name = _normalize_name(match.group(1))
         if name not in columns:
             raise ForteParseError(
                 f"Column '{override.column}' mapped to '{canonical_name}' not found. "

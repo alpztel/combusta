@@ -21,6 +21,7 @@ from combusta.io.forte_parser import (
     parse_spray_csv,
     parse_thermo_csv,
 )
+from combusta.io.forte_summary import ForteEngineSummary, parse_engine_summary
 from combusta.io.trace_csv import TRACE_FIELDS, TraceTableData, parse_trace_csv
 
 __all__ = [
@@ -33,12 +34,14 @@ __all__ = [
     "ColumnSpec",
     "ECNSprayDataset",
     "ForteDynamicData",
+    "ForteEngineSummary",
     "ForteSprayData",
     "ForteThermoData",
     "TraceTableData",
     "inspect_columns",
     "load_ecn_spray_data",
     "parse_dynamic_csv",
+    "parse_engine_summary",
     "parse_spray_csv",
     "parse_thermo_csv",
     "parse_trace_csv",
