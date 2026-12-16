@@ -61,7 +61,9 @@ def composition_change_factor(
     $f = 1$ when the two gases have equal $c_v(T)$ and $R$. The second term of $D$ is
     the change of the number of moles: hydrogen combustion reduces it (2 H2 + O2 ->
     2 H2O), so $R_b < R_u$, $D < \\Delta h_c$, and the classical rate underestimates
-    the heat release, by 5-9 % for hydrogen at $\\lambda = 2$. The relation
+    the heat release, by 5-9 % for hydrogen at $\\lambda = 2$. Heywood (2018, Sec. 9.2.2)
+    derives the classical rate neglecting the change of $R$, since burned and unburned
+    gas usually have nearly the same molecular weight; for hydrogen they do not. The relation
     follows from the First Law and the ideal-gas law (derived for Combusta); it uses
     the same frozen-composition unburned and burned mixtures as the property blend.
 

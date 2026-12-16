@@ -293,7 +293,10 @@ def naber_siebers_penetration(
     spray_angle_deg : float
         Full spreading cone angle $\\theta_{\\text{spray}}$ [deg] ($0 < \\theta_{\\text{spray}} < 180$).
     dispersion_const_a : float, default=0.66
-        Naber & Siebers dispersion constant $a$ [-].
+        Naber & Siebers dispersion constant $a$ [-]. Pickett et al. (2011, SAE
+        2011-01-0686) report that $a$ was later revised to 0.75 after new orifice-coefficient
+        measurements and that their variable-profile model suggests $a < 0.70$; see
+        :func:`combusta.spray.variable_profile_penetration` for a model without $a$.
     ca : float, default=1.0
         Orifice area-contraction coefficient $C_a \\in (0, 1]$ [-].
     cv : float, default=1.0
