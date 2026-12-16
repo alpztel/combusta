@@ -49,6 +49,8 @@ Fields of `combusta.thermo.kinematics.SliderCrankGeometry`.
 | `pin_offset_m` | m | no (0) |
 | `crown_area_multiplier` | – | no (1) |
 
+Crank angles are measured from TDC (minimum volume). With a pin offset, TDC lies a little after the crank passes the cylinder axis; the geometry accounts for this, so `pin_offset_m` can be taken directly from the solver setup (ANSYS Forte reports it as "piston pin offset distance").
+
 ### `[operating_point]`
 
 Fields of `combusta.case.OperatingPoint`.
@@ -93,6 +95,7 @@ Explicit header (and unit) per canonical field, for files whose headers are not 
 crank_angle = { column = "Crank Angle", unit = "deg" }
 pressure = { column = "Mean Pressure", unit = "MPa" }
 volume = "Total Volume"           # header name only; the unit comes from the file
+trapped_mass = "In-cylinder mass (g)"  # the header may also be given with its unit
 ```
 
 Canonical fields: `crank_angle`, `pressure`, `volume`, `temperature`, `wall_heat_loss`; `time` and `trapped_mass` are also accepted for `forte_thermo`. Run `combusta inspect <file>` to see the headers, units, and current matches of a file. Accepted unit tokens are listed in `combusta.constants` (`PRESSURE_TO_PA`, `VOLUME_TO_M3`, `TEMP_TO_K`, `ANGLE_TO_DEG`, `HEAT_RATE_TO_J_PER_DEG`, ...).

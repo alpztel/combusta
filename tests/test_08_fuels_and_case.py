@@ -198,6 +198,7 @@ class TestVariableCompositionHeatRelease:
             mixture=unburned,
             burned_mixture=burned,
             combustion_window_deg=(start - 5.0, start + duration + 5.0),
+            composition_change=False,  # the forward model above is the classical equation
         )
         frozen = compute_heat_release(
             theta, p, kin.volume_m3,

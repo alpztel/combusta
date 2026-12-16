@@ -28,6 +28,74 @@ from combusta.thermo.nasa_polynomials import (
 
 FloatArray = NDArray[np.float64]
 
+REFERENCE_TEMPERATURE_K: float = 298.15
+"""Reference temperature of the heat of combustion [K] (standard state, as for the LHV)."""
+
+
+def composition_change_factor(
+    temperature_k: FloatArray,
+    mass_fraction_burned: FloatArray,
+    unburned: NASAGasMixture,
+    burned: NASAGasMixture,
+    reference_temperature_k: float = REFERENCE_TEMPERATURE_K,
+) -> FloatArray:
+    """Ratio of the chemical heat release to the classical gross heat release, $f(T, x_b)$.
+
+    For a closed single-zone charge of unburned and burned ideal gas at a common
+    temperature $T$, with absolute (formation-inclusive) internal energies $u_u(T)$,
+    $u_b(T)$ and the burned fraction rising by $dx_b$, the First Law
+    $d(m u) = -p\\,dV - \\delta Q_{ht}$ together with $pV = m R(x_b) T$ gives
+
+    $$\\underbrace{\\frac{\\gamma}{\\gamma-1} p \\frac{dV}{d\\theta}
+      + \\frac{1}{\\gamma-1} V \\frac{dp}{d\\theta} + \\frac{dQ_{ht}}{d\\theta}}_{
+      \\text{classical gross rate}}
+      = m D(T, x_b) \\frac{dx_b}{d\\theta}, \\qquad
+      D = u_u(T) - u_b(T) + c_v T \\frac{R_b - R_u}{R}$$
+
+    with $c_v$, $R$, $\\gamma$ blended at $x_b$. The chemical heat release at the
+    reference state, $dQ_{ch} = m \\Delta h_c\\, dx_b$ with
+    $\\Delta h_c = h_u(T_0) - h_b(T_0)$, is therefore the classical rate times
+
+    $$f = \\frac{\\Delta h_c}{D(T, x_b)}.$$
+
+    $f = 1$ when the two gases have equal $c_v(T)$ and $R$. The second term of $D$ is
+    the change of the number of moles: hydrogen combustion reduces it (2 H2 + O2 ->
+    2 H2O), so $R_b < R_u$, $D < \\Delta h_c$, and the classical rate underestimates
+    the heat release, by 5-9 % for hydrogen at $\\lambda = 2$. The relation
+    follows from the First Law and the ideal-gas law (derived for Combusta); it uses
+    the same frozen-composition unburned and burned mixtures as the property blend.
+
+    Parameters
+    ----------
+    temperature_k : NDArray[np.float64]
+        Gas temperature $T$ [K].
+    mass_fraction_burned : NDArray[np.float64]
+        Burned mass fraction $x_b$ [-] used for the property blend.
+    unburned, burned : NASAGasMixture
+        Unburned charge and complete-combustion products.
+    reference_temperature_k : float, default=298.15
+        Reference temperature $T_0$ of the heat of combustion [K].
+
+    Returns
+    -------
+    NDArray[np.float64]
+        Factor $f$ [-].
+    """
+    t = np.asarray(temperature_k, dtype=np.float64)
+    props = blend_burned_unburned(t, mass_fraction_burned, unburned, burned)
+    r_u, r_b = unburned.specific_gas_constant, burned.specific_gas_constant
+    t0 = np.array([reference_temperature_k])
+    dh_ref = float((unburned.enthalpy(t0) - burned.enthalpy(t0))[0])
+    if dh_ref <= 0.0:
+        raise PhysicalBoundsError("Unburned and burned mixtures give no heat of combustion.")
+    d = (
+        unburned.internal_energy(t) - burned.internal_energy(t)
+        + props.cv_j_per_kg_k * t * (r_b - r_u) / props.r_specific_j_per_kg_k
+    )
+    if np.any(d <= 0.0):
+        raise PhysicalBoundsError("Composition-change factor undefined: D(T, x_b) <= 0.")
+    return np.asarray(dh_ref / d, dtype=np.float64)
+
 
 @dataclass(frozen=True, slots=True)
 class HeatReleaseResult:
@@ -59,6 +127,9 @@ class HeatReleaseResult:
     property_iterations : int
         Fixed-point iterations needed for the $x_b$-dependent $\\gamma$ to converge
         (0 for a single mixture).
+    composition_factor : NDArray[np.float64] | None
+        Factor $f(T, x_b)$ of :func:`composition_change_factor` applied to the gross
+        rate, or ``None`` when it was not applied.
     """
 
     crank_angle_deg: FloatArray
@@ -72,6 +143,7 @@ class HeatReleaseResult:
     cumulative_gross_j: FloatArray
     mass_fraction_burned: FloatArray | None = None
     property_iterations: int = 0
+    composition_factor: FloatArray | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,6 +241,7 @@ def compute_heat_release(
     property_tolerance: float = 1.0e-9,
     derivative_method: DerivativeMethod = "auto",
     trapped_mass_kg: float | None = None,
+    composition_change: bool = True,
 ) -> HeatReleaseResult:
     """Compute single-zone Apparent & Gross Heat Release Rate (Heywood, 2018).
 
@@ -225,6 +298,13 @@ def compute_heat_release(
         $R = (1 - x_b) R_u + x_b R_b$, and $T$ is updated in every fixed-point
         iteration. A constant unburned $R_u$ would bias $T$ when combustion changes the
         number of moles, as it does for hydrogen (2 H2 + O2 -> 2 H2O, a 1/3 mole reduction).
+    composition_change : bool, default=True
+        With ``burned_mixture``, multiply the gross rate by the factor of
+        :func:`composition_change_factor`, which accounts for the change of the gas
+        constant and of the sensible energy as unburned gas turns into burned gas. The
+        gross heat release is then the chemical heat release at 298.15 K, directly
+        comparable with $m_f Q_{LHV}$; the net rate is gross minus wall heat loss.
+        ``False`` gives the classical rates above. Ignored without ``burned_mixture``.
 
     Returns
     -------
@@ -296,6 +376,7 @@ def compute_heat_release(
 
     dq_net, dq_gross = first_law(gamma_arr)
     x_b_result: FloatArray | None = None
+    composition_factor: FloatArray | None = None
     iterations = 0
 
     if burned_mixture is not None:
@@ -312,12 +393,22 @@ def compute_heat_release(
         converged = False
         change = float("inf")
         r_u, r_b = mixture.specific_gas_constant, burned_mixture.specific_gas_constant
+        burned_gas = burned_mixture
+
+        def blended_rates(t_vals: FloatArray, x_vals: FloatArray) -> tuple[FloatArray, FloatArray, FloatArray]:
+            g_vals = blend_burned_unburned(t_vals, x_vals, mixture, burned_gas).gamma
+            net, gross = first_law(g_vals)
+            if not composition_change:
+                return g_vals, net, gross
+            factor = composition_change_factor(t_vals, x_vals, mixture, burned_gas)
+            gross = factor * gross
+            return g_vals, gross - dq_ht, gross
+
         while iterations < max_property_iterations:
             iterations += 1
             if temperature_from_mass:
                 t_arr = ideal_gas_temperature((1.0 - x_b) * r_u + x_b * r_b)
-            gamma_arr = blend_burned_unburned(t_arr, x_b, mixture, burned_mixture).gamma
-            dq_net, dq_gross = first_law(gamma_arr)
+            gamma_arr, dq_net, dq_gross = blended_rates(t_arr, x_b)
             x_b_new = _mass_fraction_burned(theta, dq_gross, w_start, w_end)
             change = float(np.max(np.abs(x_b_new - x_b)))
             x_b = x_b_new
@@ -331,8 +422,9 @@ def compute_heat_release(
             )
         if temperature_from_mass:
             t_arr = ideal_gas_temperature((1.0 - x_b) * r_u + x_b * r_b)
-        gamma_arr = blend_burned_unburned(t_arr, x_b, mixture, burned_mixture).gamma
-        dq_net, dq_gross = first_law(gamma_arr)
+        gamma_arr, dq_net, dq_gross = blended_rates(t_arr, x_b)
+        if composition_change:
+            composition_factor = composition_change_factor(t_arr, x_b, mixture, burned_mixture)
         x_b_result = x_b
 
     net_anti = CubicSpline(theta, dq_net, bc_type="not-a-knot").antiderivative()
@@ -352,6 +444,7 @@ def compute_heat_release(
         cumulative_gross_j=cum_gross,
         mass_fraction_burned=x_b_result,
         property_iterations=iterations,
+        composition_factor=composition_factor,
     )
 
 

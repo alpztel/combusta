@@ -99,6 +99,18 @@ class SliderCrankGeometry:
         return self.piston_area_m2 * (y_max - y_min)
 
     @property
+    def tdc_crank_offset_deg(self) -> float:
+        """Crank position of TDC from the cylinder axis, $\\theta_0 = \\arcsin(e/(l+a))$ [deg].
+
+        At TDC the crank and the connecting rod are aligned, so with a pin offset $e$ the
+        crank is not on the cylinder axis. Crank angles in Combusta, as in engine
+        solvers such as ANSYS Forte, are measured from TDC (minimum volume); the
+        geometry evaluates the crank position $\\theta + \\theta_0$.
+        """
+        a = 0.5 * self.stroke_m
+        return math.degrees(math.asin(self.pin_offset_m / (self.conrod_m + a)))
+
+    @property
     def clearance_volume_m3(self) -> float:
         """Minimum clearance volume $V_c = V_d / (r_c - 1)$ [$\\text{m}^3$]."""
         return self.displaced_volume_m3 / (self.compression_ratio - 1.0)
@@ -106,14 +118,19 @@ class SliderCrankGeometry:
     def evaluate(self, crank_angle_deg: FloatArray) -> KinematicsState:
         """Evaluate $V(\\theta)$, $dV/d\\theta$, and $A_w(\\theta)$ across crank angles.
 
-        Implements exact offset slider-crank kinematics (Heywood, 2018, Eq. 2.4–2.7):
+        Implements exact offset slider-crank kinematics (Heywood, 2018, Eq. 2.4–2.7,
+        extended by the pin offset $e$), with the crank position $\\phi = \\theta +
+        \\theta_0$ measured from the cylinder axis:
 
-        $$s(\\theta) = \\sqrt{(l + a)^2 - e^2} - a \\cos\\theta - \\sqrt{l^2 - (a \\sin\\theta - e)^2}$$
+        $$s(\\theta) = \\sqrt{(l + a)^2 - e^2} - a \\cos\\phi - \\sqrt{l^2 - (a \\sin\\phi - e)^2}$$
+
+        $\\theta_0$ is :attr:`tdc_crank_offset_deg`, so $s = 0$ and $V = V_c$ at
+        $\\theta = 0$ for any offset. Without an offset $\\phi = \\theta$.
 
         Parameters
         ----------
         crank_angle_deg : NDArray[np.float64]
-            Crank angle array $\\theta$ [deg].
+            Crank angle array $\\theta$ [deg ATDC].
 
         Returns
         -------
@@ -123,7 +140,7 @@ class SliderCrankGeometry:
         theta_deg = np.asarray(crank_angle_deg, dtype=np.float64)
         if not np.all(np.isfinite(theta_deg)):
             raise ValueError("crank_angle_deg contains NaN or infinite values.")
-        theta_rad = np.deg2rad(theta_deg)
+        theta_rad = np.deg2rad(theta_deg + self.tdc_crank_offset_deg)
 
         a = 0.5 * self.stroke_m
         l_rod = self.conrod_m

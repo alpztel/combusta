@@ -7,7 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+First contact with real data: four ANSYS Forte closed-cycle runs of a hydrogen engine (open chamber and pre-chamber, two spark timings each). Solver output is not distributed; the checks run locally.
+
+### Fixed
+- Forte `thermo.csv`: the `In-cylinder volume` and `In-cylinder mass` columns are now recognized, so a stock export no longer needs a column mapping.
+- `ColumnSpec` (and `[trace.columns]`) accepts a header written with its unit, for example `"In-cylinder volume (cm3)"`, as the documentation already implied.
+- Slider-crank geometry with a pin offset: crank angles are now measured from TDC (minimum volume) instead of from the crank position on the cylinder axis. A 1.57 mm offset had shifted TDC by 0.43 deg and the volume check of a Forte export by 1.5 %. **Changes results for cases with `pin_offset_m` != 0.**
+- Single-zone heat release with burned-gas properties now accounts for the change of the gas constant and of the sensible energy as unburned gas turns into burned gas (`composition_change_factor`, `compute_heat_release(composition_change=True)`, the default). The classical equation underestimated the heat release of hydrogen by 5.7-7.3 % on the Forte runs and by 8.8 % in a manufactured cycle at lambda = 2; for stoichiometric methane the change is about 1 %. **Changes gross heat release, burn fractions, and heat-release fraction for all cases with `lambda_air`**; `composition_change=False` restores the classical rate.
+- `manufactured_cycle` now conserves energy with absolute internal energies (the pressure responds to the change of composition), so its heat release is no longer recovered exactly by the classical equation it was built from.
+
+### Added
+- `parse_engine_summary` and `ForteEngineSummary`: reader for Forte `engine_summary.csv`, with SI conversion and burn angles mapped from the 0-720 deg cycle to deg ATDC.
+- `SliderCrankGeometry.tdc_crank_offset_deg`, `REFERENCE_TEMPERATURE_K`.
+- `tests/test_16_forte_real_data.py` (Forte header layout, TDC reference, summary reader, energy-conserving heat release) and `tests/test_17_forte_validation.py` (runs on local Forte output when `COMBUSTA_FORTE_DATA` is set: IMEP, peak pressure, and wall heat loss against the solver summary).
+
 ### Documentation
+- README: TDC reference with pin offset (Section 1), composition-change factor (Section 3), project status, verification table.
+- `docs/forte-output-checklist.md`: comparison with the solver summary and a new section on the energy balance of the CFD run (the first Forte runs lost about 10-20 % of the chemical heat release without reporting it as wall heat; Combusta's heat release matched the chemical heat release minus this residual within 1 %).
+- `docs/case-file.md`: pin-offset convention and headers with units in `[trace.columns]`.
 - README: the GCI sign function uses `\mathrm{sgn}` (GitHub math does not allow `\operatorname`, so the equation block did not render); scope, Turkish summary, quick start (measurement uncertainty), package table, limitations, development notes, and citation version brought up to date.
 - CONTRIBUTING: module map, SI boundary rules for case files and reports, test-speed guidance; SECURITY: scope covers case files, generic traces, and written reports, and states that case files are trusted input; CODE_OF_CONDUCT: private reporting path clarified.
 - Issue and pull-request templates updated; a contact link to the case-file reference added.
