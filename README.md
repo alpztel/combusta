@@ -200,7 +200,7 @@ print(result.summary())
 | `combusta.signal` | Zero-phase Savitzky-Golay and Butterworth filtering; fourth-order and spline differentiation |
 | `combusta.io` | ANSYS Forte `thermo.csv`, `spray.csv`, `dynamic.csv` readers and a generic crank-angle table reader, with unit detection, explicit column mapping (`ColumnSpec`), and `inspect_columns`; ECN spray data loader |
 | `combusta.ignition` | Wolfer, Assanis et al. and Hardenberg-Hase ignition delay; Livengood-Wu integral; CFD ignition and two-stage heat-release detection |
-| `combusta.spray` | Hiroyasu-Arai and Naber-Siebers tip penetration; variable-profile steady jet (local mixture fraction and penetration, Pickett et al., 2011); altitude density scaling; penetration error norms |
+| `combusta.spray` | Hiroyasu-Arai and Naber-Siebers tip penetration; variable-profile steady jet (local mixture fraction and penetration, Pickett et al., 2011); liquid length (Siebers, 1999); altitude density scaling; penetration error norms |
 | `combusta.exergy` | Dead state from the standard atmosphere; fuel chemical exergy; thermomechanical exergy; Gouy-Stodola destruction; cycle exergy budget |
 | `combusta.plotting` | Headless publication figures (cycle diagnostics, case overlay, sweep overview, pre-chamber diagnostics, log P-V, spray, GCI) |
 | `combusta.constants` | Physical constants, unit conversion tables, ISO 2533 standard atmosphere |
@@ -547,7 +547,18 @@ t^+ = \frac{x^+}{C_v\sqrt{2\Delta P/\rho_l}},
 \tilde t = \frac{\tilde S}{2} + \frac{\tilde S}{4}\sqrt{1 + 16\tilde S^2} + \frac{1}{16}\ln\!\left(4\tilde S + \sqrt{1 + 16\tilde S^2}\right)
 ```
 
-solved for $`\tilde S`$ by Newton iteration, with $`a = 0.66`$ by default. Pickett et al. (2011) note that $`a`$ was later revised to 0.75 after new measurements of the orifice coefficients, and that a comparison with the variable-profile model below suggests $`a < 0.70`$. Both correlations describe the tip of a non-vaporizing jet; liquid wall wetting in an evaporating spray is governed by the liquid length (Siebers, 1999), which is not modeled.
+solved for $`\tilde S`$ by Newton iteration, with $`a = 0.66`$ by default. Pickett et al. (2011) note that $`a`$ was later revised to 0.75 after new measurements of the orifice coefficients, and that a comparison with the variable-profile model below suggests $`a < 0.70`$. Both correlations describe the tip of a non-vaporizing jet; liquid wall wetting in an evaporating spray is governed by the liquid length.
+
+**Liquid length** (Siebers, 1999, Eqs. 3, 8, 11, 12, 17, 18). An idealized spray with uniform profiles, a constant spreading angle, and no velocity slip vaporizes the fuel completely where the fuel-to-ambient mass flow ratio, $`\dot m_f/\dot m_a = 2/(\sqrt{1 + 16\tilde x^2} - 1)`$, has fallen to the value $`B`$ at which the mixture reaches the saturated state:
+
+```math
+B = \frac{Z_a(T_s, P_a - P_s)\,P_s\,M_f}{Z_f(T_s, P_s)\,(P_a - P_s)\,M_a}
+  = \frac{h_a(T_a, P_a) - h_a(T_s, P_a - P_s)}{h_f(T_s) - h_f(T_f, P_a)},
+\qquad
+L = \frac{b}{a}\sqrt{\frac{\rho_f}{\rho_a}}\,\frac{\sqrt{C_a}\,d}{\tan(\theta/2)}\sqrt{\left(\frac{2}{B} + 1\right)^2 - 1}
+```
+
+$`T_s`$ is the mixture temperature at the liquid length and $`P_s(T_s)`$ the fuel vapour pressure; Eq. (8) is solved for $`T_s`$ by bracketing, since its equation-of-state side rises and its energy side falls with $`T_s`$. The analysis gives $`b = 0.25`$; Siebers recommends $`b = 0.41`$ from a fit to cetane and HMN data (standard deviation 4 %), with $`a = 0.66`$. The liquid length does not depend on the injection pressure. The vaporizing-spray angle can be taken from Siebers' empirical fit (Eq. A2), $`\tan(\theta/2) = c\,[(\rho_a/\rho_f)^{0.19} - 0.0043\sqrt{\rho_f/\rho_a}]`$ with $`c = 0.260`$ for his 246 µm orifice (0.255–0.276 for the others). The law is for single-component fuels; diesel fuel needs a single-component surrogate. Siebers used real-gas (Lee–Kesler) properties. Combusta takes the fuel properties from the user (`FuelVaporizationProperties`: vapour pressure, liquid and vapour enthalpy, optional compressibility) and treats the ambient gas as an ideal-gas NASA mixture unless a compressibility is supplied; the effect of this simplification at diesel pressures has not been quantified. No fuel property data are shipped.
 
 **Variable-profile steady jet** (Musculus and Kattke, as given by Pickett et al., 2011, Eqs. 1–3, 11, 12, A6, A8). Fuel liquid-volume fraction and velocity share the radial profile $`(1 - \xi^\alpha)^2`$ with $`\xi = r/R`$, $`R = \tan(\theta/2)\,x'`$, and $`x' = x + x_0`$ measured from the virtual origin $`x_0 = \sqrt{C_a}\,d_0/(2\tan(\theta/2))`$. Mass and momentum conservation for a steady injection rate give the cross-section average, the centreline value, and the local mixture fraction:
 
@@ -609,8 +620,9 @@ Verification checks that the equations are implemented correctly; it says nothin
 | `test_16_forte_real_data` | Forte header layout (in-cylinder volume and mass, headers mapped with their unit); crank angle measured from TDC with a pin offset (minimum volume at 0°, compression ratio and swept volume preserved, BDC position); `engine_summary.csv` reader with burn angles mapped to deg ATDC; composition-change factor equal to 1 for gases differing only in formation enthalpy; heat release of an energy-conserving forward model integrated in temperature recovered to 0.02 % for hydrogen and methane, against a classical bias of −8.8 % and +1.1 % | Heywood (2018), Ch. 2 and 9 |
 | `test_17_forte_validation` | Runs only with `COMBUSTA_FORTE_DATA` pointing to Forte run directories: gross IMEP, peak pressure, and integrated wall heat loss from `thermo.csv` agree with the solver's `engine_summary.csv` (0.5 %, 0.01 %, 1 %); burn angles ordered and in deg ATDC | Solver output (not distributed) |
 | `test_18_variable_profile_jet` | Variable-profile jet: $`\beta`$ equals the momentum shape factor of the radial profile (quadrature); the area average of the local volume fraction equals the closed-form mean (Eq. A8); Eq. A6 equals the dimensionless Eq. A7; pure fuel at the nozzle for a uniform profile; $`O(1/x)`$ far-field decay; penetration equals the quadrature of the penetration-rate equation B2 and reduces to Naber–Siebers for $`\beta = 1`$ | Pickett et al. (2011) |
+| `test_19_liquid_length` | Siebers liquid length: Eq. 17 from the mass and momentum balances; $`b = 0.25`$ inverts Eq. 17; $`\tilde L`$ over the $`B`$ range described by Heywood (2018); Eq. 18b and linear scaling with orifice diameter; spreading-angle fit (A2); both sides of Eq. 8 agree at the solved $`T_s`$; liquid length falls with ambient temperature and density and rises with lower fuel volatility, as Siebers reports (synthetic fuel properties) | Siebers (1999) |
 
-At the time of writing, 270 tests pass on Python 3.11, 3.12 and 3.13 (one further module runs only on local ANSYS Forte output, see below), and the package type-checks cleanly with pyrefly.
+At the time of writing, 288 tests pass on Python 3.11, 3.12 and 3.13 (one further module runs only on local ANSYS Forte output, see below), and the package type-checks cleanly with pyrefly.
 
 ## Example: synthetic altitude sweep
 
@@ -660,12 +672,12 @@ Within 0.85 ms after injection the Hiroyasu-Arai tip does not reach the 38 mm bo
 
 Planned work is tracked as issues in the [v0.5.0 milestone](https://github.com/alpztel/combusta/milestone/1).
 
-- Validation on real ANSYS Forte cases and test-bench data.
+- Validation on test-bench data and further ANSYS Forte cases (grid studies, pre-chamber region outputs).
 - Pre-chamber analysis with burned/unburned composition tracking in both volumes (the current two-volume analysis uses frozen composition).
 - Thermal-shock error of piezoelectric transducers in the measurement-uncertainty model.
 - Multi-cycle test-bench analysis: cycle averaging, coefficient of variation, pressure pegging.
 - Readers for further CFD and 1D formats.
-- Liquid-length scaling (Siebers, 1999) and least-squares grid uncertainty (Eça & Hoekstra, 2014) for noisy or adaptive-mesh studies.
+- Least-squares grid uncertainty (Eça & Hoekstra, 2014) for noisy or adaptive-mesh studies.
 
 ## Development
 

@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 First contact with real data: four ANSYS Forte closed-cycle runs of a hydrogen engine (open chamber and pre-chamber, two spark timings each). Solver output is not distributed; the checks run locally.
 
 ### Added (sprays)
+- `combusta.spray.liquid_length`: liquid-length scaling law of Siebers (1999, SAE 1999-01-0528) — `siebers_saturation_state` (solves Eq. 8 for the saturation temperature and B), `liquid_length_from_b` and `siebers_liquid_length` (Eq. 18b), `dimensionless_liquid_length` (Eq. 18a), `fuel_ambient_flow_ratio` (Eq. 17), `siebers_spreading_angle_deg` (Eq. A2), constants `SIEBERS_A`, `SIEBERS_B`, `SIEBERS_B_THEORETICAL`, `SIEBERS_ANGLE_C`. Fuel properties are supplied by the user (`FuelVaporizationProperties`); no property data are shipped. Closes #18.
+- `tests/test_19_liquid_length.py`.
 - `combusta.spray.variable_profile`: steady variable-profile fuel jet of Musculus and Kattke as given by Pickett et al. (2011, SAE 2011-01-0686): `steady_jet_mixing` (cross-section-averaged, centreline, and local fuel volume fraction, fuel-ambient ratio, mixture fraction, equivalence ratio; Eqs. 1-3, 11, A6, A8), `variable_profile_penetration` and `variable_profile_time` (constant-beta penetration, Eq. 12), `profile_momentum_factor` (Eq. 11).
 - `tests/test_18_variable_profile_jet.py`: profile averages and the penetration-rate equation (Eq. B2) checked by numerical quadrature; uniform-profile limit against Naber and Siebers (1996).
 
