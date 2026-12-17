@@ -121,7 +121,7 @@ H2 = 4.0e-8
 
 ### `[uncertainty]`
 
-Absolute numerical uncertainty $U$ in SI units per metric key (`p_max` in Pa, `ca50` in deg, `imep_gross` in Pa, ...). `compare_cases` flags a difference as significant when it exceeds $\sqrt{U_a^2 + U_b^2}$; the test is made only when both cases give an uncertainty for that metric. Typical sources are a three-grid GCI study (`uncertainty_from_gci`) or a time-step study. Keys that match no reported metric are listed as a warning in the report.
+Absolute numerical uncertainty $U$ in SI units per metric key (`p_max` in Pa, `ca50` in deg, `imep_gross` in Pa, ...). `compare_cases` flags a difference as significant when it exceeds $\sqrt{U_a^2 + U_b^2}$; the test is made only when both cases give an uncertainty for that metric. Typical sources are a three-grid GCI study (`uncertainty_from_gci`), a study on four or more grids (`least_squares_uncertainty(...).uncertainty_fine`, Eça & Hoekstra, 2014), or a time-step study. Keys that match no reported metric are listed as a warning in the report.
 
 ```toml
 [uncertainty]
