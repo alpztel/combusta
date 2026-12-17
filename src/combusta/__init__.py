@@ -252,6 +252,11 @@ from combusta.vv import (
     PowerSeriesFit,
     least_squares_uncertainty,
     numerical_uncertainty_from_least_squares,
+    NumericalUncertaintyBudget,
+    SpaceTimeErrorTerms,
+    combine_numerical_uncertainties,
+    matched_time_refinement_ratio,
+    space_time_error_terms,
 )
 
 __version__ = "0.4.0"
@@ -437,6 +442,11 @@ __all__ = [
     "PowerSeriesFit",
     "least_squares_uncertainty",
     "numerical_uncertainty_from_least_squares",
+    "NumericalUncertaintyBudget",
+    "SpaceTimeErrorTerms",
+    "combine_numerical_uncertainties",
+    "matched_time_refinement_ratio",
+    "space_time_error_terms",
     "compute_grid_size",
     "composition_change_factor",
     "compute_heat_release",

@@ -17,6 +17,13 @@ from combusta.vv.least_squares import (
     grid_weights,
     least_squares_uncertainty,
 )
+from combusta.vv.space_time import (
+    NumericalUncertaintyBudget,
+    SpaceTimeErrorTerms,
+    combine_numerical_uncertainties,
+    matched_time_refinement_ratio,
+    space_time_error_terms,
+)
 from combusta.vv.validation import (
     DEFAULT_GCI_COVERAGE_FACTOR,
     DEFAULT_VALIDATION_COVERAGE_FACTOR,
@@ -30,6 +37,11 @@ from combusta.vv.validation import (
 )
 
 __all__ = [
+    "NumericalUncertaintyBudget",
+    "SpaceTimeErrorTerms",
+    "combine_numerical_uncertainties",
+    "matched_time_refinement_ratio",
+    "space_time_error_terms",
     "DEFAULT_GCI_COVERAGE_FACTOR",
     "DEFAULT_VALIDATION_COVERAGE_FACTOR",
     "ValidationResult",
