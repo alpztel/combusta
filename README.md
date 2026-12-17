@@ -199,7 +199,7 @@ print(result.summary())
 | `combusta.synthetic` | Manufactured single-zone and two-volume pre-chamber cycles with known heat release, and their case files, for testing a pipeline before real data exist |
 | `combusta.thermo` | Fuels and stoichiometry, NASA 7-coefficient polynomials, slider-crank kinematics, heat release, burn fractions, IMEP, Woschni and Hohenberg heat transfer, knock metrics, TDC phasing check |
 | `combusta.emissions` | Exhaust composition, ppm to mass (wet/dry), specific emissions, emission indices, combustion efficiency |
-| `combusta.vv` | Grid Convergence Index (`compute_gci`, `compute_grid_size`), least-squares uncertainty from four or more grids (`least_squares_uncertainty`, Eça & Hoekstra, 2014), and ASME V&V 20 validation (`validate` and uncertainty helpers) |
+| `combusta.vv` | Grid Convergence Index (`compute_gci`, `compute_grid_size`), least-squares uncertainty from four or more grids (`least_squares_uncertainty`, Eça & Hoekstra, 2014), spatial and temporal error terms and their combination (`space_time_error_terms`, `combine_numerical_uncertainties`), and ASME V&V 20 validation (`validate` and uncertainty helpers) |
 | `combusta.signal` | Zero-phase Savitzky-Golay and Butterworth filtering; fourth-order and spline differentiation |
 | `combusta.io` | ANSYS Forte `thermo.csv`, `spray.csv`, `dynamic.csv` readers and a generic crank-angle table reader, with unit detection, explicit column mapping (`ColumnSpec`), and `inspect_columns`; ECN spray data loader |
 | `combusta.ignition` | Wolfer, Assanis et al. and Hardenberg-Hase ignition delay; Livengood-Wu integral; CFD ignition and two-stage heat-release detection |
@@ -411,6 +411,20 @@ U_\phi = 3\,\frac{\sigma}{\Delta_\phi}\left(\epsilon_\phi + \sigma + |\phi_i - \
 ```
 
 with $`F_s = 1.25`$ if $`0.5 \le p < 2.1`$ and $`\sigma < \Delta_\phi`$, otherwise $`F_s = 3`$. $`U_\phi`$ is meant to contain the exact solution with 95 % coverage; for monotonic data without scatter it equals the GCI. The procedure assumes a discretization of at most second order, geometrically similar grids characterized by one cell size, and negligible iterative and round-off errors. Where the paper's Section 2.4 and its summary (Appendix A) differ in the choice between the weighted and unweighted fits of $`\delta_{RE}`$, Appendix A is followed. `numerical_uncertainty_from_least_squares` divides $`U_\phi`$ by a coverage factor of the user's choice for V&V 20.
+
+**Time step.** For a transient computation the error has separate spatial and temporal terms (Oberkampf & Roy, 2010, Eqs. 5.27 and 8.87; Roy, 2005),
+
+```math
+f(h, \Delta t) = \tilde f + g_x h^{\,p} + g_t\,\Delta t^{\,q} + \ldots
+```
+
+A grid study at a fixed time step carries the constant term $`g_t \Delta t^{q}`$, which cancels from the observed order; it estimates the spatial error and extrapolates to $`\tilde f + g_t \Delta t^{q}`$. A time-step study on a fixed grid is the same analysis with $`\Delta t`$ in place of $`h`$: for unsteady RANS the time step "is treated just as another mesh parameter" (Celik et al., 2006). Both studies therefore use `compute_gci` or `least_squares_uncertainty` unchanged, with the time-step sizes as `h` and the temporal order as the formal order. Adaptive time stepping must be disabled so that the time step is controlled explicitly (Oberkampf & Roy, Sec. 5.5.3). When runs are expensive, `space_time_error_terms` estimates both terms from three solutions with assumed formal orders, $`g_x h^{p} = (f_2 - f_1)/(r_x^{p} - 1)`$ and $`g_t \Delta t^{q} = (f_3 - f_1)/(r_t^{q} - 1)`$ (Eqs. 8.91–8.92), which shows where refinement pays off; `matched_time_refinement_ratio` gives $`r_t = r_x^{p/q}`$, which reduces both terms by the same factor when space and time are refined together (Eq. 5.35). `combine_numerical_uncertainties` adds the contributions,
+
+```math
+U_N = |U_S| + |U_T| + |U_I|,
+```
+
+as Oberkampf & Roy (2010, Eq. 13.24) and NIST IR 8298 (Eq. 14) recommend because the contributions cannot be assumed independent; the root-sum-square of Stern et al. (2001) is available with `method="rss"` and is never larger. All contributions must share units and coverage. Celik et al. (2006) found in practice that the safer route is to make the time-step error small first, checked on the finest grid, and then to run the grid study at that time step.
 
 ### 8. Validation: ASME V&V 20
 
@@ -665,11 +679,12 @@ Verification checks that the equations are implemented correctly; it says nothin
 | `test_16_forte_real_data` | Forte header layout (in-cylinder volume and mass, headers mapped with their unit); crank angle measured from TDC with a pin offset (minimum volume at 0°, compression ratio and swept volume preserved, BDC position); `engine_summary.csv` reader with burn angles mapped to deg ATDC; composition-change factor equal to 1 for gases differing only in formation enthalpy; heat release of an energy-conserving forward model integrated in temperature recovered to 0.02 % for hydrogen and methane, against a classical bias of −8.8 % and +1.1 % | Heywood (2018), Ch. 2 and 9 |
 | `test_17_forte_validation` | Runs only with `COMBUSTA_FORTE_DATA` pointing to Forte run directories: gross IMEP, peak pressure, and integrated wall heat loss from `thermo.csv` agree with the solver's `engine_summary.csv` (0.5 %, 0.01 %, 1 %); burn angles ordered and in deg ATDC | Solver output (not distributed) |
 | `test_18_variable_profile_jet` | Variable-profile jet: $`\beta`$ equals the momentum shape factor of the radial profile (quadrature); the area average of the local volume fraction equals the closed-form mean (Eq. A8); Eq. A6 equals the dimensionless Eq. A7; pure fuel at the nozzle for a uniform profile; $`O(1/x)`$ far-field decay; penetration equals the quadrature of the penetration-rate equation B2 and reduces to Naber–Siebers for $`\beta = 1`$ | Pickett et al. (2011) |
+| `test_22_space_time_uncertainty` | Manufactured solution $`f = \tilde f + g_x h^2 + g_t \Delta t`$: a grid study at fixed time step recovers $`p = 2`$ and extrapolates to $`\tilde f + g_t \Delta t`$, a time-step study recovers $`q = 1`$ (GCI and least squares); three solutions give both error terms and $`\tilde f`$ exactly; $`r_t = r_x^{p/q}`$ reproduces Table 5.3 of Oberkampf & Roy and reduces both terms equally; the linear sum is never below the root-sum-square | Oberkampf & Roy (2010), Roy (2005) |
 | `test_21_least_squares_uncertainty` | Least-squares fits against `numpy.polyfit` with and without weights and standard deviations against their definitions (Appendix B); exact power laws recover $`\phi_0`$, $`\alpha`$, and $`p`$ in any length unit; estimator selection for $`p`$ in range, above 2, below 0.5, and for divergent data (Appendix A); without scatter the uncertainty equals the GCI of `compute_gci`; Eqs. 20 and 21; for second-order series with scatter, $`\phi_1 \pm U_\phi`$ covers the exact solution in at least 95 % of 300 samples | Eça & Hoekstra (2014) |
 | `test_20_thermal_shock` | Thermal-shock correlations: hand calculations of Rai et al. (1999) Eq. 2 and Lee et al. (2005) Eq. 3; the Kistler 6125A correction is one third of the 6123 correction, as Rai et al. state; the speed polynomial reproduces their per-speed regressions (Fig. 18) within 0.07 bar; the correction and the rectangular residual reach exactly the gross-work metrics, and the Monte Carlo standard deviation of the residual matches $`(r_\mathrm{high} - r_\mathrm{low})/\sqrt{12}`$ | Rai et al. (1999), Lee et al. (2005), JCGM 100:2008 |
 | `test_19_liquid_length` | Siebers liquid length: Eq. 17 from the mass and momentum balances; $`b = 0.25`$ inverts Eq. 17; $`\tilde L`$ over the $`B`$ range described by Heywood (2018); Eq. 18b and linear scaling with orifice diameter; spreading-angle fit (A2); both sides of Eq. 8 agree at the solved $`T_s`$; liquid length falls with ambient temperature and density and rises with lower fuel volatility, as Siebers reports (synthetic fuel properties) | Siebers (1999) |
 
-At the time of writing, 332 tests pass on Python 3.11, 3.12 and 3.13 (one further module runs only on local ANSYS Forte output, see below), and the package type-checks cleanly with pyrefly.
+At the time of writing, 347 tests pass on Python 3.11, 3.12 and 3.13 (one further module runs only on local ANSYS Forte output, see below), and the package type-checks cleanly with pyrefly.
 
 ## Example: synthetic altitude sweep
 
@@ -708,7 +723,7 @@ Within 0.85 ms after injection the Hiroyasu-Arai tip does not reach the 38 mm bo
 - **Ignition.** The delay correlations were fitted to diesel engines; applying them to kerosene through cetane-number scaling is a heuristic. The Livengood-Wu integral is exact only for homogeneous mixtures.
 - **Spray.** Tip-penetration correlations do not predict liquid wall wetting (Section 13).
 - **Knock.** MAPO and ringing intensity need a local pressure signal; spatially averaged CFD pressure removes the acoustic modes.
-- **GCI with adaptive meshing.** Adaptive mesh refinement is not a systematic refinement, and both the GCI and the least-squares procedure assume geometrically similar grids characterized by one cell size. The least-squares procedure tolerates the resulting scatter but cannot remove a lack of similarity; uncertainties from cell counts of AMR runs should be interpreted with care.
+- **GCI with adaptive meshing.** Adaptive mesh refinement is not a systematic refinement, and both the GCI and the least-squares procedure assume geometrically similar grids characterized by one cell size. The least-squares procedure tolerates the resulting scatter but cannot remove a lack of similarity; uncertainties from cell counts of AMR runs should be interpreted with care. A time-step study needs an explicitly controlled time step; with CFL-limited adaptive time stepping (as in ANSYS Forte), scaling the CFL limits is not by itself a systematic refinement.
 - **Exergy.** The budget uses a single gas model of constant composition.
 - **Pre-chamber.** Each volume is one zone with the frozen unburned-charge gas model; the orifice flow is quasi-steady with a constant discharge coefficient; the main-chamber trace must exclude the pre-chamber volume.
 - **Matched comparison.** MBT is defined on gross IMEP, assuming friction and pumping work independent of spark timing; the MBT-timing uncertainty is not propagated into the metric uncertainties; targets outside a sweep are rejected.
@@ -841,17 +856,21 @@ ANSYS and Forte are trademarks of their respective owner; Combusta is an indepen
 35. JCGM (2008). *JCGM 101:2008 — Evaluation of measurement data: Supplement 1 to the "Guide to the expression of uncertainty in measurement" — Propagation of distributions using a Monte Carlo method*. Joint Committee for Guides in Metrology.
 36. National Institute of Standards and Technology (2020). *A Summary of Industrial Verification, Validation, and Uncertainty Quantification Procedures in Computational Fluid Dynamics*. NIST IR 8298. https://doi.org/10.6028/NIST.IR.8298
 37. Eça, L., & Hoekstra, M. (2014). A procedure for the estimation of the numerical uncertainty of CFD calculations based on grid refinement studies. *Journal of Computational Physics*, 262, 104–130. https://doi.org/10.1016/j.jcp.2014.01.006
+38. Celik, I., Klein, M., Freitag, M., & Janicka, J. (2006). Assessment measures for URANS/DES/LES: an overview with applications. *Journal of Turbulence*, 7, N48. https://doi.org/10.1080/14685240600794379
+39. Roy, C. J. (2005). Review of code and solution verification procedures for computational simulation. *Journal of Computational Physics*, 205(1), 131–156. https://doi.org/10.1016/j.jcp.2004.10.036
+40. Oberkampf, W. L., & Roy, C. J. (2010). *Verification and Validation in Scientific Computing*. Cambridge University Press.
+41. Stern, F., Wilson, R. V., Coleman, H. W., & Paterson, E. G. (2001). Comprehensive approach to verification and validation of CFD simulations—Part 1: Methodology and procedures. *Journal of Fluids Engineering*, 123, 793–802.
 
 **Signal processing and interpolation**
 
-38. Savitzky, A., & Golay, M. J. E. (1964). Smoothing and differentiation of data by simplified least squares procedures. *Analytical Chemistry*, 36(8), 1627–1639. https://doi.org/10.1021/ac60214a047
-39. Fornberg, B. (1988). Generation of finite difference formulas on arbitrarily spaced grids. *Mathematics of Computation*, 51(184), 699–706. https://doi.org/10.1090/S0025-5718-1988-0935077-0
-40. Fritsch, F. N., & Carlson, R. E. (1980). Monotone piecewise cubic interpolation. *SIAM Journal on Numerical Analysis*, 17(2), 238–246. https://doi.org/10.1137/0717021
+42. Savitzky, A., & Golay, M. J. E. (1964). Smoothing and differentiation of data by simplified least squares procedures. *Analytical Chemistry*, 36(8), 1627–1639. https://doi.org/10.1021/ac60214a047
+43. Fornberg, B. (1988). Generation of finite difference formulas on arbitrarily spaced grids. *Mathematics of Computation*, 51(184), 699–706. https://doi.org/10.1090/S0025-5718-1988-0935077-0
+44. Fritsch, F. N., & Carlson, R. E. (1980). Monotone piecewise cubic interpolation. *SIAM Journal on Numerical Analysis*, 17(2), 238–246. https://doi.org/10.1137/0717021
 
 **Standards and data sources**
 
-41. ISO 2533:1975. *Standard Atmosphere*. International Organization for Standardization.
-42. ISO 8178-1. *Reciprocating internal combustion engines — Exhaust emission measurement — Part 1: Test-bed measurement systems of gaseous and particulate emissions*. International Organization for Standardization.
-43. U.S. Code of Federal Regulations, Title 40, Part 1065. *Engine-Testing Procedures*.
-44. Thompson, A., & Taylor, B. N. (2008). *Guide for the Use of the International System of Units (SI)*. NIST Special Publication 811.
-45. Engine Combustion Network. Sandia National Laboratories. https://ecn.sandia.gov
+45. ISO 2533:1975. *Standard Atmosphere*. International Organization for Standardization.
+46. ISO 8178-1. *Reciprocating internal combustion engines — Exhaust emission measurement — Part 1: Test-bed measurement systems of gaseous and particulate emissions*. International Organization for Standardization.
+47. U.S. Code of Federal Regulations, Title 40, Part 1065. *Engine-Testing Procedures*.
+48. Thompson, A., & Taylor, B. N. (2008). *Guide for the Use of the International System of Units (SI)*. NIST Special Publication 811.
+49. Engine Combustion Network. Sandia National Laboratories. https://ecn.sandia.gov

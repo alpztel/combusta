@@ -31,6 +31,8 @@ A Grid Convergence Index needs the **same outputs** from at least three systemat
 
 Adaptive mesh refinement does not give a systematic refinement by itself; keep the refinement criteria proportional between the three runs and record them. The resulting uncertainty goes into `[uncertainty]` of each case.
 
+For the time-step part, run at least three time steps on the finest grid with the adaptive time-step control disabled (Oberkampf & Roy, 2010, Sec. 5.5.3) and record the time step of each run. If the solver only offers CFL-limited adaptive stepping, scaling the CFL limits does not by itself give a systematic refinement; report this. Analyse the time-step runs with `compute_gci` or `least_squares_uncertainty` using the time steps as `h`, and combine the spatial and temporal uncertainties with `combine_numerical_uncertainties`.
+
 ## 3. Pre-chamber (turbulent jet ignition) cases
 
 The pre-chamber analysis (`combusta prechamber`, `[pre_chamber]` in [case-file.md](case-file.md)) treats the pre-chamber and the main chamber as two control volumes connected by the orifices. It needs, **separately for each volume**:

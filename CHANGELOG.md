@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 First contact with real data: four ANSYS Forte closed-cycle runs of a hydrogen engine (open chamber and pre-chamber, two spark timings each). Solver output is not distributed; the checks run locally.
 
 ### Added (verification)
+- `combusta.vv.space_time`: time-step uncertainty and its combination with the grid uncertainty — `space_time_error_terms` (spatial and temporal error terms from three solutions, Oberkampf & Roy, 2010, Eqs. 8.87-8.92; Roy, 2005), `matched_time_refinement_ratio` (r_t = r_x^(p/q), Eq. 5.35), `combine_numerical_uncertainties` (linear sum, Oberkampf & Roy Eq. 13.24 and NIST IR 8298 Eq. 14; root-sum-square of Stern et al., 2001, as an option). Time-step studies use `compute_gci` and `least_squares_uncertainty` with the time steps as cell sizes (Celik et al., 2006). Closes #28.
+- `tests/test_22_space_time_uncertainty.py`.
 - `combusta.vv.least_squares`: numerical uncertainty from four or more grids by the least-squares procedure of Eça & Hoekstra (2014, J. Comput. Phys. 262, 104-130) — `least_squares_uncertainty` (power-series fits with and without weights, estimator selection, safety factor, and Eqs. 20-21), `PowerSeriesFit`, `LeastSquaresUncertaintyResult`, `grid_weights`; `numerical_uncertainty_from_least_squares` for V&V 20 with a user-chosen coverage factor. Closes #15.
 - `tests/test_21_least_squares_uncertainty.py`.
 
