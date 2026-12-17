@@ -32,12 +32,14 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+import math
 from typing import Final, TypeAlias
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from combusta.exceptions import PhysicalBoundsError
+from combusta.vv.least_squares import LeastSquaresUncertaintyResult
 from combusta.vv.gci import GCIResult
 
 FloatArray: TypeAlias = NDArray[np.float64]
@@ -74,6 +76,22 @@ def numerical_uncertainty_from_gci(
     if gci.convergence_regime == "DIVERGENT" or not np.isfinite(gci.gci_fine_21):
         raise PhysicalBoundsError("A divergent or non-finite GCI is not a valid uncertainty.")
     return float(gci.gci_fine_21 * abs(gci.phi1) / coverage_factor)
+
+
+def numerical_uncertainty_from_least_squares(
+    result: LeastSquaresUncertaintyResult,
+    *,
+    coverage_factor: float,
+) -> float:
+    """Standard numerical uncertainty $u_{num} = U_\\phi(\\phi_1) / k$ of the finest grid.
+
+    $U_\\phi$ of Eça & Hoekstra (2014) is meant to cover the exact solution with 95 %
+    probability; they give no distribution, so the coverage factor $k$ is the user's
+    choice and should be reported.
+    """
+    if not (math.isfinite(coverage_factor) and coverage_factor > 0.0):
+        raise PhysicalBoundsError("coverage_factor must be finite and > 0.")
+    return result.uncertainty_fine / coverage_factor
 
 
 def sensitivity_coefficient(

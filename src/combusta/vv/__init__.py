@@ -11,6 +11,12 @@ from combusta.vv.gci import (
     compute_gci,
     compute_grid_size,
 )
+from combusta.vv.least_squares import (
+    LeastSquaresUncertaintyResult,
+    PowerSeriesFit,
+    grid_weights,
+    least_squares_uncertainty,
+)
 from combusta.vv.validation import (
     DEFAULT_GCI_COVERAGE_FACTOR,
     DEFAULT_VALIDATION_COVERAGE_FACTOR,
@@ -18,6 +24,7 @@ from combusta.vv.validation import (
     experimental_uncertainty,
     input_uncertainty,
     numerical_uncertainty_from_gci,
+    numerical_uncertainty_from_least_squares,
     sensitivity_coefficient,
     validate,
 )
@@ -29,6 +36,11 @@ __all__ = [
     "experimental_uncertainty",
     "input_uncertainty",
     "numerical_uncertainty_from_gci",
+    "numerical_uncertainty_from_least_squares",
+    "LeastSquaresUncertaintyResult",
+    "PowerSeriesFit",
+    "grid_weights",
+    "least_squares_uncertainty",
     "sensitivity_coefficient",
     "validate",
     "ASME_MIN_REFINEMENT_RATIO",

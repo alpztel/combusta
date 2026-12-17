@@ -171,6 +171,8 @@ comparison = compare_cases(
 )
 ```
 
+With four or more grids, `least_squares_uncertainty(phi, h)` gives the uncertainty of Eça & Hoekstra (2014), which tolerates scatter ([Section 7](#7-verification-grid-convergence-index)); its `uncertainty_fine` replaces `uncertainty_from_gci(gci)` above.
+
 ### Validate a simulation against an experiment (ASME V&V 20)
 
 ```python
@@ -197,7 +199,7 @@ print(result.summary())
 | `combusta.synthetic` | Manufactured single-zone and two-volume pre-chamber cycles with known heat release, and their case files, for testing a pipeline before real data exist |
 | `combusta.thermo` | Fuels and stoichiometry, NASA 7-coefficient polynomials, slider-crank kinematics, heat release, burn fractions, IMEP, Woschni and Hohenberg heat transfer, knock metrics, TDC phasing check |
 | `combusta.emissions` | Exhaust composition, ppm to mass (wet/dry), specific emissions, emission indices, combustion efficiency |
-| `combusta.vv` | Grid Convergence Index (`compute_gci`, `compute_grid_size`) and ASME V&V 20 validation (`validate` and uncertainty helpers) |
+| `combusta.vv` | Grid Convergence Index (`compute_gci`, `compute_grid_size`), least-squares uncertainty from four or more grids (`least_squares_uncertainty`, Eça & Hoekstra, 2014), and ASME V&V 20 validation (`validate` and uncertainty helpers) |
 | `combusta.signal` | Zero-phase Savitzky-Golay and Butterworth filtering; fourth-order and spline differentiation |
 | `combusta.io` | ANSYS Forte `thermo.csv`, `spray.csv`, `dynamic.csv` readers and a generic crank-angle table reader, with unit detection, explicit column mapping (`ColumnSpec`), and `inspect_columns`; ECN spray data loader |
 | `combusta.ignition` | Wolfer, Assanis et al. and Hardenberg-Hase ignition delay; Livengood-Wu integral; CFD ignition and two-stage heat-release detection |
@@ -387,6 +389,28 @@ e_a^{21} = \left|\frac{\phi_1 - \phi_2}{\phi_1}\right|,
 ```
 
 The convergence regime is monotonic for $`0 < R < 1`$, oscillatory for $`R < 0`$, and divergent for $`R \ge 1`$; a divergent triplet raises a warning because its GCI is not a valid uncertainty. When a formal order $`p_f`$ is given and $`p > p_f`$, $`p_f`$ replaces $`p`$ in the extrapolation and the GCI, which avoids an optimistic uncertainty (Roache, 1998). The absolute uncertainty of the fine-grid value is $`U_\mathrm{num} = \mathrm{GCI}_\mathrm{fine}^{21}\,|\phi_1|`$.
+
+**Four or more grids with scatter.** A grid triplet gives exactly one value of $`p`$, and small perturbations of the data change it strongly. Unstructured or adaptive meshes, flux limiters, and turbulence-model switches produce such scatter (Eça & Hoekstra, 2014). `least_squares_uncertainty` follows their procedure: the power series
+
+```math
+\delta_{RE} = \alpha h_i^{\,p},
+\qquad
+\delta_1 = \alpha h_i,
+\qquad
+\delta_2 = \alpha h_i^{2},
+\qquad
+\delta_{12} = \alpha_1 h_i + \alpha_2 h_i^{2}
+```
+
+of $`\phi_i - \phi_0`$ are fitted in the least-squares sense, without weights and with $`w_i \propto 1/h_i`$, and the fit with the smallest standard deviation $`\sigma`$ is selected. $`\delta_{RE}`$ is used when its observed order lies in $`0.5 \le p \le 2`$; for $`p > 2`$ the fixed-order fits $`\delta_1`$ and $`\delta_2`$ replace it, and for $`p < 0.5`$ or for data without a fit with $`p > 0`$ the fits $`\delta_1`$, $`\delta_2`$, and $`\delta_{12}`$. With the data range $`\Delta_\phi = (\phi_\max - \phi_\min)/(n_g - 1)`$ and the error estimate $`\epsilon_\phi = |\delta(h_i)|`$,
+
+```math
+U_\phi = F_s\,\epsilon_\phi + \sigma + |\phi_i - \phi_\mathrm{fit}| \quad (\sigma < \Delta_\phi),
+\qquad
+U_\phi = 3\,\frac{\sigma}{\Delta_\phi}\left(\epsilon_\phi + \sigma + |\phi_i - \phi_\mathrm{fit}|\right) \quad (\sigma \ge \Delta_\phi),
+```
+
+with $`F_s = 1.25`$ if $`0.5 \le p < 2.1`$ and $`\sigma < \Delta_\phi`$, otherwise $`F_s = 3`$. $`U_\phi`$ is meant to contain the exact solution with 95 % coverage; for monotonic data without scatter it equals the GCI. The procedure assumes a discretization of at most second order, geometrically similar grids characterized by one cell size, and negligible iterative and round-off errors. Where the paper's Section 2.4 and its summary (Appendix A) differ in the choice between the weighted and unweighted fits of $`\delta_{RE}`$, Appendix A is followed. `numerical_uncertainty_from_least_squares` divides $`U_\phi`$ by a coverage factor of the user's choice for V&V 20.
 
 ### 8. Validation: ASME V&V 20
 
@@ -641,10 +665,11 @@ Verification checks that the equations are implemented correctly; it says nothin
 | `test_16_forte_real_data` | Forte header layout (in-cylinder volume and mass, headers mapped with their unit); crank angle measured from TDC with a pin offset (minimum volume at 0°, compression ratio and swept volume preserved, BDC position); `engine_summary.csv` reader with burn angles mapped to deg ATDC; composition-change factor equal to 1 for gases differing only in formation enthalpy; heat release of an energy-conserving forward model integrated in temperature recovered to 0.02 % for hydrogen and methane, against a classical bias of −8.8 % and +1.1 % | Heywood (2018), Ch. 2 and 9 |
 | `test_17_forte_validation` | Runs only with `COMBUSTA_FORTE_DATA` pointing to Forte run directories: gross IMEP, peak pressure, and integrated wall heat loss from `thermo.csv` agree with the solver's `engine_summary.csv` (0.5 %, 0.01 %, 1 %); burn angles ordered and in deg ATDC | Solver output (not distributed) |
 | `test_18_variable_profile_jet` | Variable-profile jet: $`\beta`$ equals the momentum shape factor of the radial profile (quadrature); the area average of the local volume fraction equals the closed-form mean (Eq. A8); Eq. A6 equals the dimensionless Eq. A7; pure fuel at the nozzle for a uniform profile; $`O(1/x)`$ far-field decay; penetration equals the quadrature of the penetration-rate equation B2 and reduces to Naber–Siebers for $`\beta = 1`$ | Pickett et al. (2011) |
+| `test_21_least_squares_uncertainty` | Least-squares fits against `numpy.polyfit` with and without weights and standard deviations against their definitions (Appendix B); exact power laws recover $`\phi_0`$, $`\alpha`$, and $`p`$ in any length unit; estimator selection for $`p`$ in range, above 2, below 0.5, and for divergent data (Appendix A); without scatter the uncertainty equals the GCI of `compute_gci`; Eqs. 20 and 21; for second-order series with scatter, $`\phi_1 \pm U_\phi`$ covers the exact solution in at least 95 % of 300 samples | Eça & Hoekstra (2014) |
 | `test_20_thermal_shock` | Thermal-shock correlations: hand calculations of Rai et al. (1999) Eq. 2 and Lee et al. (2005) Eq. 3; the Kistler 6125A correction is one third of the 6123 correction, as Rai et al. state; the speed polynomial reproduces their per-speed regressions (Fig. 18) within 0.07 bar; the correction and the rectangular residual reach exactly the gross-work metrics, and the Monte Carlo standard deviation of the residual matches $`(r_\mathrm{high} - r_\mathrm{low})/\sqrt{12}`$ | Rai et al. (1999), Lee et al. (2005), JCGM 100:2008 |
 | `test_19_liquid_length` | Siebers liquid length: Eq. 17 from the mass and momentum balances; $`b = 0.25`$ inverts Eq. 17; $`\tilde L`$ over the $`B`$ range described by Heywood (2018); Eq. 18b and linear scaling with orifice diameter; spreading-angle fit (A2); both sides of Eq. 8 agree at the solved $`T_s`$; liquid length falls with ambient temperature and density and rises with lower fuel volatility, as Siebers reports (synthetic fuel properties) | Siebers (1999) |
 
-At the time of writing, 308 tests pass on Python 3.11, 3.12 and 3.13 (one further module runs only on local ANSYS Forte output, see below), and the package type-checks cleanly with pyrefly.
+At the time of writing, 332 tests pass on Python 3.11, 3.12 and 3.13 (one further module runs only on local ANSYS Forte output, see below), and the package type-checks cleanly with pyrefly.
 
 ## Example: synthetic altitude sweep
 
@@ -683,7 +708,7 @@ Within 0.85 ms after injection the Hiroyasu-Arai tip does not reach the 38 mm bo
 - **Ignition.** The delay correlations were fitted to diesel engines; applying them to kerosene through cetane-number scaling is a heuristic. The Livengood-Wu integral is exact only for homogeneous mixtures.
 - **Spray.** Tip-penetration correlations do not predict liquid wall wetting (Section 13).
 - **Knock.** MAPO and ringing intensity need a local pressure signal; spatially averaged CFD pressure removes the acoustic modes.
-- **GCI with adaptive meshing.** Adaptive mesh refinement is not a systematic refinement; a GCI computed from cell counts of AMR runs should be interpreted with care.
+- **GCI with adaptive meshing.** Adaptive mesh refinement is not a systematic refinement, and both the GCI and the least-squares procedure assume geometrically similar grids characterized by one cell size. The least-squares procedure tolerates the resulting scatter but cannot remove a lack of similarity; uncertainties from cell counts of AMR runs should be interpreted with care.
 - **Exergy.** The budget uses a single gas model of constant composition.
 - **Pre-chamber.** Each volume is one zone with the frozen unburned-charge gas model; the orifice flow is quasi-steady with a constant discharge coefficient; the main-chamber trace must exclude the pre-chamber volume.
 - **Matched comparison.** MBT is defined on gross IMEP, assuming friction and pumping work independent of spark timing; the MBT-timing uncertainty is not propagated into the metric uncertainties; targets outside a sweep are rejected.
@@ -698,7 +723,6 @@ Planned work is tracked as issues in the [v0.5.0 milestone](https://github.com/a
 - Pre-chamber analysis with burned/unburned composition tracking in both volumes (the current two-volume analysis uses frozen composition).
 - Multi-cycle test-bench analysis: cycle averaging, coefficient of variation, pressure pegging.
 - Readers for further CFD and 1D formats.
-- Least-squares grid uncertainty (Eça & Hoekstra, 2014) for noisy or adaptive-mesh studies.
 
 ## Development
 

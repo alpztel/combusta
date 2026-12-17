@@ -248,6 +248,10 @@ from combusta.vv import (
     GridSizeResult,
     compute_gci,
     compute_grid_size,
+    LeastSquaresUncertaintyResult,
+    PowerSeriesFit,
+    least_squares_uncertainty,
+    numerical_uncertainty_from_least_squares,
 )
 
 __version__ = "0.4.0"
@@ -429,6 +433,10 @@ __all__ = [
     "compute_fuel_chemical_exergy",
     "compute_gamma",
     "compute_gci",
+    "LeastSquaresUncertaintyResult",
+    "PowerSeriesFit",
+    "least_squares_uncertainty",
+    "numerical_uncertainty_from_least_squares",
     "compute_grid_size",
     "composition_change_factor",
     "compute_heat_release",
