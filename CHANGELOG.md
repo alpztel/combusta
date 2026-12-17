@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 First contact with real data: four ANSYS Forte closed-cycle runs of a hydrogen engine (open chamber and pre-chamber, two spark timings each). Solver output is not distributed; the checks run locally.
 
+### Added (measurement)
+- `combusta.thermal_shock`: thermal-shock error of piezoelectric pressure transducers. `ThermalShockImepCorrelation` with the gross-IMEP corrections of Rai et al. (1999, SAE 1999-01-1329, Eq. 2) for the Kistler 6123 and 6125A (`RAI_1999_KISTLER_6123`, `RAI_1999_KISTLER_6125A`, `THERMAL_SHOCK_CORRELATIONS`), and `thermal_shock_pressure_error`, the crank-angle-resolved error from the diaphragm surface temperature of Lee et al. (2005, SAE 2005-01-2092, Eq. 3).
+- `PressureMeasurementUncertainty(thermal_shock=...)`, the `[measurement] thermal_shock` case-file key, and `combusta measurement --thermal-shock`: the budget reports the correction of the gross-work metrics (not applied to the nominal values) and the residual of the corrected IMEP as a rectangular source; out-of-range operating points are noted. Closes #14.
+- `tests/test_20_thermal_shock.py`.
+
 ### Added (sprays)
 - `combusta.spray.liquid_length`: liquid-length scaling law of Siebers (1999, SAE 1999-01-0528) — `siebers_saturation_state` (solves Eq. 8 for the saturation temperature and B), `liquid_length_from_b` and `siebers_liquid_length` (Eq. 18b), `dimensionless_liquid_length` (Eq. 18a), `fuel_ambient_flow_ratio` (Eq. 17), `siebers_spreading_angle_deg` (Eq. A2), constants `SIEBERS_A`, `SIEBERS_B`, `SIEBERS_B_THEORETICAL`, `SIEBERS_ANGLE_C`. Fuel properties are supplied by the user (`FuelVaporizationProperties`); no property data are shipped. Closes #18.
 - `tests/test_19_liquid_length.py`.

@@ -54,6 +54,7 @@ from combusta.exceptions import CaseFileError, CombustaError
 from combusta.io.forte_parser import THERMO_FIELDS, ColumnSpec, parse_thermo_csv
 from combusta.io.trace_csv import TRACE_FIELDS, parse_trace_csv
 from combusta.measurement import PressureMeasurementUncertainty
+from combusta.thermal_shock import THERMAL_SHOCK_CORRELATIONS
 from combusta.prechamber import PreChamberGeometry
 from combusta.thermo.fuels import (
     DIESEL_SURROGATE,
@@ -399,7 +400,15 @@ def _measurement(data: Mapping[str, Any], where: str) -> PressureMeasurementUnce
     if not table:
         return None
     m_where = f"{where} [measurement]"
-    return _build(PressureMeasurementUncertainty, _numbers(table, m_where), m_where)
+    values = dict(table)
+    shock_key = values.pop("thermal_shock", None)
+    shock = None
+    if shock_key is not None:
+        if not isinstance(shock_key, str) or shock_key not in THERMAL_SHOCK_CORRELATIONS:
+            raise CaseFileError(f"{m_where}: 'thermal_shock' must be one of "
+                                f"{sorted(THERMAL_SHOCK_CORRELATIONS)}, got {shock_key!r}.")
+        shock = THERMAL_SHOCK_CORRELATIONS[shock_key]
+    return _build(PressureMeasurementUncertainty, _numbers(values, m_where), m_where, thermal_shock=shock)
 
 
 def _pre_chamber(

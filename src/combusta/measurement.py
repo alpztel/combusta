@@ -27,16 +27,23 @@ Two estimates are reported:
   deviation are reported, the latter with its standard error
   $u_\\mathrm{MC} / \\sqrt{2(M - 1)}$.
 
-Not modelled: thermal shock (an intra-cycle, load-dependent error), crank-angle
-encoder resolution, and errors of the volume or geometry. Noise is added to the
-pressure before the analysis; if real data are filtered, pass the same filter as
-``noise_filter`` so that its effect on the noise is reproduced.
+Thermal shock of the transducer is optional and enters at the metric level: a
+gross-IMEP correlation of the form of Rai et al. (1999) (see
+:mod:`combusta.thermal_shock`) gives the correction to add to every gross-work metric
+and, as a further source, the relative residual of the corrected IMEP, rectangular
+between the published bounds and centred on zero. Metrics not proportional to the gross
+indicated work (net IMEP, heat release, burn angles, peak pressure) receive no
+thermal-shock contribution because the correlation does not describe them.
+
+Not modelled: crank-angle encoder resolution and errors of the volume or geometry.
+Noise is added to the pressure before the analysis; if real data are filtered, pass the
+same filter as ``noise_filter`` so that its effect on the noise is reproduced.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 import math
 from typing import Final, Literal, TypeAlias
 
@@ -47,9 +54,11 @@ from scipy.interpolate import CubicSpline
 from combusta.case import EngineCase
 from combusta.compare import METRIC_SPECS, compute_cycle_metrics
 from combusta.exceptions import PhysicalBoundsError
+from combusta.thermal_shock import ThermalShockImepCorrelation
 
 FloatArray: TypeAlias = NDArray[np.float64]
 Source: TypeAlias = Literal["tdc", "offset", "gain"]
+BudgetSource: TypeAlias = Literal["tdc", "offset", "gain", "thermal_shock"]
 NoiseFilter: TypeAlias = Callable[[FloatArray, FloatArray], FloatArray]
 
 DEFAULT_METRICS: Final[tuple[str, ...]] = (
@@ -62,7 +71,13 @@ SOURCE_LABELS: Final[Mapping[str, str]] = {
     "tdc": "TDC phasing",
     "offset": "Pegging offset",
     "gain": "Transducer gain",
+    "thermal_shock": "Thermal shock (residual)",
 }
+
+GROSS_WORK_EXPONENTS: Final[Mapping[str, int]] = {
+    "imep_gross": 1, "indicated_power_gross": 1, "eta_indicated_gross": 1, "isfc_gross": -1,
+}
+"""Metrics proportional to a power of the gross indicated work (thermal-shock correction)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,12 +94,16 @@ class PressureMeasurementUncertainty:
         Relative transducer sensitivity error [-] (0.01 = 1 %).
     noise_pa : float, default=0
         Standard deviation of uncorrelated sample-to-sample noise [Pa].
+    thermal_shock : ThermalShockImepCorrelation | None, default=None
+        Gross-IMEP thermal-shock correlation of the transducer, e.g.
+        :data:`combusta.thermal_shock.RAI_1999_KISTLER_6125A`.
     """
 
     tdc_offset_deg: float = 0.0
     pegging_offset_pa: float = 0.0
     gain_relative: float = 0.0
     noise_pa: float = 0.0
+    thermal_shock: ThermalShockImepCorrelation | None = None
 
     def __post_init__(self) -> None:
         for name in ("tdc_offset_deg", "pegging_offset_pa", "gain_relative", "noise_pa"):
@@ -100,6 +119,13 @@ class PressureMeasurementUncertainty:
             "tdc": self.tdc_offset_deg, "offset": self.pegging_offset_pa, "gain": self.gain_relative,
         }
         return {k: v for k, v in values.items() if v > 0.0}
+
+    def budget_sources(self) -> list[BudgetSource]:
+        """Sources with a column in the uncertainty budget."""
+        sources: list[BudgetSource] = list(self.systematic())
+        if self.thermal_shock is not None:
+            sources.append("thermal_shock")
+        return sources
 
 
 def perturb_pressure(
@@ -181,6 +207,9 @@ class MeasurementUncertaintyResult:
         Random seed of the Monte Carlo trials.
     notes : tuple[str, ...]
         Assumptions applied (e.g. temperature reconstruction).
+    corrections : Mapping[str, float]
+        Thermal-shock correction to add to the nominal metric [SI]; empty without a
+        thermal-shock correlation.
     """
 
     case_name: str
@@ -189,6 +218,7 @@ class MeasurementUncertaintyResult:
     n_samples: int
     seed: int | None
     notes: tuple[str, ...] = ()
+    corrections: Mapping[str, float] = field(default_factory=dict)
 
     def uncertainties(self) -> dict[str, float]:
         """Standard uncertainty per metric [SI], e.g. as ``u_D`` for :func:`combusta.vv.validate`."""
@@ -197,8 +227,11 @@ class MeasurementUncertaintyResult:
 
     def to_markdown(self, *, digits: int = 3) -> str:
         """Uncertainty budget in display units."""
-        sources = list(self.inputs.systematic())
-        header = ["Metric", "Unit", "Nominal"] + [SOURCE_LABELS[s] for s in sources] + ["u (linear)"]
+        sources = self.inputs.budget_sources()
+        header = ["Metric", "Unit", "Nominal"]
+        if self.corrections:
+            header += ["Thermal-shock correction"]
+        header += [SOURCE_LABELS[s] for s in sources] + ["u (linear)"]
         if self.n_samples:
             header += [f"u (Monte Carlo, M = {self.n_samples})"]
         lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
@@ -210,6 +243,9 @@ class MeasurementUncertaintyResult:
                 return "–" if not math.isfinite(v) else f"{v * factor:.{digits}g}"
 
             cells = [spec.label if spec else key, unit, fmt(m.nominal)]
+            if self.corrections:
+                corr = self.corrections.get(key)
+                cells.append("–" if corr is None else f"{corr * factor:+.{digits}g}")
             cells += [fmt(m.contributions.get(s, math.nan)) for s in sources] + [fmt(m.u_linear)]
             if self.n_samples:
                 cells.append("–" if not math.isfinite(m.mc_std)
@@ -227,6 +263,8 @@ class MeasurementUncertaintyResult:
                                       "mc_mean_si": m.mc_mean, "mc_std_si": m.mc_std,
                                       "mc_std_se_si": m.mc_std_se, "mc_valid": m.mc_valid}
             row.update({f"contribution_{s}_si": v for s, v in m.contributions.items()})
+            if self.corrections:
+                row["thermal_shock_correction_si"] = self.corrections.get(key, math.nan)
             rows.append(row)
         return pd.DataFrame(rows)
 
@@ -278,19 +316,27 @@ def pressure_measurement_uncertainty(
     point has a trapped mass, the temperature is dropped and reconstructed from the
     perturbed pressure; otherwise the traced temperature is kept, which understates the
     effect of the pressure errors on the gas properties (stated in ``notes``).
+
+    With ``inputs.thermal_shock``, the correction is evaluated at the nominal peak
+    pressure and engine speed and reported in ``corrections``; it is not applied to
+    ``nominal``. The residual enters every metric $y \\propto W_\\mathrm{gross}^e$ as
+    $y\\,(1 + r)^e$ with $r$ rectangular on $\\pm(r_\\mathrm{high} - r_\\mathrm{low})/2$.
     """
     if n_samples < 0:
         raise ValueError("n_samples must be >= 0.")
     if n_samples == 1:
         raise ValueError("n_samples must be 0 or at least 2.")
     systematic = inputs.systematic()
-    if not systematic and inputs.noise_pa == 0.0:
+    shock = inputs.thermal_shock
+    trace_perturbed = bool(systematic) or inputs.noise_pa > 0.0
+    if not trace_perturbed and shock is None:
         raise ValueError("All standard uncertainties are zero; nothing to propagate.")
     if inputs.noise_pa > 0.0 and n_samples == 0:
         raise ValueError("Noise is propagated by Monte Carlo only; set n_samples >= 2.")
 
     theta = case.trace.crank_angle_deg
     p_nominal = case.trace.pressure_pa
+    eval_keys = list(metrics) if shock is None else list(dict.fromkeys([*metrics, "imep_gross", "p_max"]))
     notes: list[str] = []
     drop_temperature = case.trace.temperature_k is not None and case.operating_point.trapped_mass_kg is not None
     if drop_temperature:
@@ -306,10 +352,31 @@ def pressure_measurement_uncertainty(
         p = perturb_pressure(theta, p_nominal, tdc_shift_deg=tdc, offset_pa=offset, gain=gain, noise_pa=noise)
         if noise_filter is not None:
             p = np.asarray(noise_filter(theta, p), dtype=np.float64)
-        return _evaluate(_perturbed_case(case, p, drop_temperature), metrics, metric_kwargs)
+        return _evaluate(_perturbed_case(case, p, drop_temperature), eval_keys, metric_kwargs)
 
     nominal = run()
     contributions: dict[str, dict[str, float]] = {k: {} for k in metrics}
+    corrections: dict[str, float] = {}
+    shock_keys = {k: e for k, e in GROSS_WORK_EXPONENTS.items() if k in metrics}
+    half_width = 0.0
+    if shock is not None:
+        imep, p_max, rpm = nominal["imep_gross"], nominal["p_max"], case.operating_point.rpm
+        if not (math.isfinite(imep) and imep > 0.0):
+            raise ValueError("Thermal-shock correction needs a positive gross IMEP.")
+        relative = shock.correction_pa(p_max, rpm) / imep
+        u_r = shock.residual_standard_uncertainty
+        half_width = (shock.residual_high - shock.residual_low) / 2.0
+        for k, e in shock_keys.items():
+            if math.isfinite(nominal[k]):
+                corrections[k] = nominal[k] * ((1.0 + relative) ** e - 1.0)
+                contributions[k]["thermal_shock"] = abs(e * nominal[k]) * u_r
+        notes.append(f"Thermal shock: {shock.name}; gross IMEP correction {relative * 100:+.2g} % "
+                     f"(not applied to the nominal values), residual u = {u_r * 100:.2g} % of the gross-work "
+                     "metrics. Net IMEP, heat release, burn angles, and peak pressure are not corrected.")
+        notes.append(f"Thermal-shock correlation valid for: {shock.validity}.")
+        reasons = shock.out_of_range(p_max, rpm)
+        if reasons:
+            notes.append("Thermal-shock correlation extrapolated: " + "; ".join(reasons) + ".")
     def run_source(source: Source, value: float) -> dict[str, float]:
         if source == "tdc":
             return run(tdc=value)
@@ -327,13 +394,20 @@ def pressure_measurement_uncertainty(
     if n_samples:
         rng = np.random.default_rng(seed)
         for _ in range(n_samples):
-            noise = rng.normal(0.0, inputs.noise_pa, theta.size) if inputs.noise_pa > 0.0 else None
-            values = run(
-                tdc=float(rng.normal(0.0, inputs.tdc_offset_deg)) if inputs.tdc_offset_deg else 0.0,
-                offset=float(rng.normal(0.0, inputs.pegging_offset_pa)) if inputs.pegging_offset_pa else 0.0,
-                gain=float(rng.normal(0.0, inputs.gain_relative)) if inputs.gain_relative else 0.0,
-                noise=noise,
-            )
+            if trace_perturbed:
+                noise = rng.normal(0.0, inputs.noise_pa, theta.size) if inputs.noise_pa > 0.0 else None
+                values = run(
+                    tdc=float(rng.normal(0.0, inputs.tdc_offset_deg)) if inputs.tdc_offset_deg else 0.0,
+                    offset=float(rng.normal(0.0, inputs.pegging_offset_pa)) if inputs.pegging_offset_pa else 0.0,
+                    gain=float(rng.normal(0.0, inputs.gain_relative)) if inputs.gain_relative else 0.0,
+                    noise=noise,
+                )
+            else:
+                values = dict(nominal)
+            if shock is not None:
+                r = float(rng.uniform(-half_width, half_width))
+                for k, e in shock_keys.items():
+                    values[k] *= (1.0 + r) ** e
             for k in metrics:
                 samples[k].append(values[k])
 
@@ -355,4 +429,5 @@ def pressure_measurement_uncertainty(
         )
     return MeasurementUncertaintyResult(
         case_name=case.name, inputs=inputs, metrics=result, n_samples=n_samples, seed=seed, notes=tuple(notes),
+        corrections=corrections,
     )

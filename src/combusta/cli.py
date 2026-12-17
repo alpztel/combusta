@@ -15,7 +15,7 @@ matched CA50 or at their own MBT timing (see :mod:`combusta.sweep`).
 with a ``[pre_chamber]`` table (see :mod:`combusta.prechamber`).
 
 ``combusta measurement CASE`` propagates pressure-measurement errors (TDC phasing,
-pegging offset, gain, noise) into the cycle metrics (see :mod:`combusta.measurement`).
+pegging offset, gain, noise, optionally thermal shock) into the cycle metrics (see :mod:`combusta.measurement`).
 """
 
 from __future__ import annotations
@@ -113,9 +113,14 @@ def _measurement(args: argparse.Namespace) -> int:
     from combusta.measurement import PressureMeasurementUncertainty
     from combusta.report import write_measurement_report
 
-    given = {k: v for k, v in (("tdc_offset_deg", args.tdc), ("pegging_offset_pa", args.offset),
-                               ("gain_relative", args.gain), ("noise_pa", args.noise)) if v is not None}
-    inputs = PressureMeasurementUncertainty(**given) if given else None
+    from combusta.thermal_shock import THERMAL_SHOCK_CORRELATIONS
+
+    given: dict[str, object] = {
+        k: v for k, v in (("tdc_offset_deg", args.tdc), ("pegging_offset_pa", args.offset),
+                          ("gain_relative", args.gain), ("noise_pa", args.noise)) if v is not None}
+    if args.thermal_shock is not None:
+        given["thermal_shock"] = THERMAL_SHOCK_CORRELATIONS[args.thermal_shock]
+    inputs = PressureMeasurementUncertainty(**given) if given else None  # type: ignore[arg-type]
     report = write_measurement_report(
         args.case, args.out, inputs=inputs, n_samples=args.samples, seed=args.seed,
         savgol_window=args.savgol,
@@ -188,6 +193,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_m.add_argument("--offset", type=float, help="Standard uncertainty of the pegging offset [Pa].")
     p_m.add_argument("--gain", type=float, help="Relative standard uncertainty of the transducer gain [-].")
     p_m.add_argument("--noise", type=float, help="Standard deviation of sample noise [Pa].")
+    p_m.add_argument("--thermal-shock", choices=("rai1999_kistler_6123", "rai1999_kistler_6125a"),
+                     help="Gross-IMEP thermal-shock correlation of the transducer (Rai et al., 1999).")
     p_m.add_argument("--samples", type=int, default=500, help="Monte Carlo trials (0 = linear only).")
     p_m.add_argument("--seed", type=int, default=0, help="Random seed.")
     p_m.add_argument("--savgol", type=int, metavar="WINDOW",

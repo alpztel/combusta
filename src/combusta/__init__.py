@@ -113,6 +113,13 @@ from combusta.measurement import (
     perturb_pressure,
     pressure_measurement_uncertainty,
 )
+from combusta.thermal_shock import (
+    RAI_1999_KISTLER_6123,
+    RAI_1999_KISTLER_6125A,
+    THERMAL_SHOCK_CORRELATIONS,
+    ThermalShockImepCorrelation,
+    thermal_shock_pressure_error,
+)
 from combusta.prechamber import (
     PreChamberGeometry,
     PreChamberMetrics,
@@ -253,6 +260,11 @@ __all__ = [
     "perturb_pressure",
     "pressure_measurement_uncertainty",
     "write_measurement_report",
+    "RAI_1999_KISTLER_6123",
+    "RAI_1999_KISTLER_6125A",
+    "THERMAL_SHOCK_CORRELATIONS",
+    "ThermalShockImepCorrelation",
+    "thermal_shock_pressure_error",
     "ManufacturedPreChamberCycle",
     "PreChamberGeometry",
     "PreChamberInput",

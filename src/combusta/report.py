@@ -676,8 +676,15 @@ def write_measurement_report(
               f"- Transducer gain: {meas.gain_relative * 100:g} %",
               f"- Sample noise: {meas.noise_pa * 1e-5:g} bar"
               + (f" (filtered with a {savgol_window}-point zero-phase Savitzky-Golay filter)" if savgol_window else ""),
+              "- Thermal shock: " + (f"{meas.thermal_shock.name}, residual rectangular between "
+                                     f"{meas.thermal_shock.residual_low * 100:+g} % and "
+                                     f"{meas.thermal_shock.residual_high * 100:+g} % of gross IMEP"
+                                     if meas.thermal_shock else "not given"),
               ""]
     lines += ["## Uncertainty budget", "", result.to_markdown(), ""]
+    if result.corrections:
+        lines += ["The thermal-shock correction is the estimated systematic error of the measured gross-work "
+                  "metrics; add it to the nominal value. It is not included in the uncertainty.", ""]
     lines += ["Contribution columns are |c_i u_i| from central differences (linear propagation, JCGM 100:2008). "
               "The Monte Carlo column combines all sources including noise; its ± value is the standard error "
               "of the standard deviation. The number of trials is far below what JCGM 101:2008 recommends for "
@@ -685,7 +692,10 @@ def write_measurement_report(
     if result.notes:
         lines += ["## Notes", ""] + [f"- {n}" for n in result.notes] + [""]
     lines += ["## Not included", "",
-              "- Thermal shock of the transducer (an intra-cycle, load-dependent error).",
+              ("- Thermal shock of the transducer (an intra-cycle, load-dependent error)."
+               if meas.thermal_shock is None else
+               "- Thermal shock in metrics other than gross work (net IMEP, heat release, burn angles, "
+               "peak pressure): the correlation describes gross IMEP only."),
               "- Crank-angle encoder resolution and errors of the declared geometry or volume.",
               "- Cycle-to-cycle variation: combine with the Type A uncertainty of the cycle mean "
               "(`combusta.vv.experimental_uncertainty`).", ""]
