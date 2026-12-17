@@ -131,7 +131,7 @@ ca50 = 0.3
 
 ### `[measurement]`
 
-Standard uncertainties of the cylinder-pressure measurement, used by `combusta measurement` (command-line options override them). All keys are optional; each error is treated as normally distributed and independent of the others.
+Standard uncertainties of the cylinder-pressure measurement, used by `combusta measurement` (command-line options override them). All keys are optional; each numeric error is treated as normally distributed and independent of the others.
 
 | Key | Unit | Meaning |
 | :--- | :--- | :--- |
@@ -139,6 +139,7 @@ Standard uncertainties of the cylinder-pressure measurement, used by `combusta m
 | `pegging_offset_pa` | Pa | Absolute pressure referencing error |
 | `gain_relative` | – | Relative transducer sensitivity error (0.01 = 1 %) |
 | `noise_pa` | Pa | Standard deviation of uncorrelated sample noise |
+| `thermal_shock` | – | Gross-IMEP thermal-shock correlation of the transducer: `"rai1999_kistler_6123"` or `"rai1999_kistler_6125a"` (Rai et al., 1999) |
 
 ```toml
 [measurement]
@@ -153,6 +154,8 @@ combusta measurement bench_case --samples 500 --savgol 21 --out meas
 ```
 
 The report gives the contribution of each systematic source (linear propagation) and the Monte Carlo standard deviation of all sources including noise. Use `--savgol WINDOW` when the real data are filtered, so that the noise is filtered the same way. The result is the measurement part of the experimental uncertainty; combine it with the cycle-to-cycle (Type A) uncertainty of the mean (`experimental_uncertainty`) before using it as $u_D$ in a validation.
+
+With `thermal_shock`, the report adds the estimated thermal-shock correction of the gross-work metrics (gross IMEP, gross indicated power and efficiency, ISFC) and the residual of the corrected IMEP as a further source, rectangular between the bounds Rai et al. report after correction (Kistler 6123: −1.5 % to +1.4 %; Kistler 6125A: −0.4 % to +0.8 %). The correction is not applied to the nominal values. The correlations were calibrated on one spark-ignition engine at 1000–5000 rpm with flush-mounted transducers and 300-cycle averages; the report notes when a case lies outside that range. For another engine or transducer, calibrate a `ThermalShockImepCorrelation` against a water-cooled reference transducer, as Rai et al. did, and pass it from Python.
 
 ### `[pre_chamber]`
 
