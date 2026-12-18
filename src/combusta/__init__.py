@@ -257,6 +257,11 @@ from combusta.vv import (
     combine_numerical_uncertainties,
     matched_time_refinement_ratio,
     space_time_error_terms,
+    SpaceTimeFit,
+    TWO_GRID_SAFETY_FACTOR,
+    space_time_least_squares,
+    IterativeErrorFit,
+    iterative_error_estimate,
 )
 
 __version__ = "0.4.0"
@@ -447,6 +452,11 @@ __all__ = [
     "combine_numerical_uncertainties",
     "matched_time_refinement_ratio",
     "space_time_error_terms",
+    "SpaceTimeFit",
+    "TWO_GRID_SAFETY_FACTOR",
+    "space_time_least_squares",
+    "IterativeErrorFit",
+    "iterative_error_estimate",
     "compute_grid_size",
     "composition_change_factor",
     "compute_heat_release",
