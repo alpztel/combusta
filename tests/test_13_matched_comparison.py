@@ -13,6 +13,7 @@ Verification strategy:
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any, cast
 
@@ -248,3 +249,68 @@ class TestManufacturedSweeps:
                 for c in delay_sweeps["short_delay"][:4]]
         assert main(["matched", *map(str, dirs), "--mbt", "--out", str(tmp_path / "x")]) == 1
         assert "without 'configuration'" in capsys.readouterr().err
+
+
+@pytest.mark.unit
+class TestMbtTimingPropagation:
+    """Issue #22: first-order propagation of u(theta_MBT) into the metrics at MBT (JCGM 100:2008, Sec. 5.1)."""
+
+    T = [-36.0, -31.0, -26.0, -21.0, -16.0, -11.0, -6.0]
+
+    def sweep(self, name: str, imep: list[float], unc: float | None = None) -> Sweep:
+        rows = [{"ignition_timing": t, "imep_gross": y, "ca50": 0.8 * t + 25.0} for t, y in zip(self.T, imep)]
+        uncertainties = None if unc is None else [{"ca50": unc} for _ in rows]
+        return fake_sweep(name, rows, uncertainties)
+
+    def imep(self, rng: np.random.Generator, vertex: float = -21.0) -> list[float]:
+        return [float(9.0e5 - 300.0 * (t - vertex) ** 2 + rng.normal(0.0, 2.0e3)) for t in self.T]
+
+    def test_sensitivities_are_pchip_slopes(self) -> None:
+        p = metrics_at(self.sweep("s", [9.0e5] * 7), control="ignition_timing", target=-23.5)
+        assert p.sensitivities["ca50"] == pytest.approx(0.8, rel=1e-12)
+        assert p.sensitivities["ignition_timing"] == 1.0
+        assert p.sensitivities["imep_gross"] == pytest.approx(0.0, abs=1e-12)
+
+    def test_coverage_factor_is_student_t(self) -> None:
+        rng = np.random.default_rng(1)
+        res = find_mbt(self.sweep("s", self.imep(rng)), fit_points=5)
+        assert res.residual_dof == 2
+        assert res.coverage_factor == pytest.approx(4.303, abs=1e-3)  # JCGM 100:2008, Table G.2
+
+    def test_propagated_and_combined(self) -> None:
+        rng = np.random.default_rng(2)
+        a = self.sweep("a", self.imep(rng), unc=0.3)
+        b = self.sweep("b", self.imep(rng, vertex=-24.0), unc=0.3)
+        cmp_ = compare_matched([a, b], at_mbt=True, fit_points=7)
+        for i, res in enumerate(cmp_.mbt):
+            assert res is not None and res.u_theta_mbt_deg is not None and res.coverage_factor is not None
+            u_ca50 = cmp_.timing_uncertainties[i]["ca50"]
+            assert u_ca50 == pytest.approx(res.coverage_factor * 0.8 * res.u_theta_mbt_deg, rel=1e-9)
+            assert cmp_.row("ca50").uncertainties[i] == pytest.approx(math.hypot(0.3, u_ca50), rel=1e-12)
+            # The timing itself carries its own expanded uncertainty.
+            assert cmp_.row("ignition_timing").uncertainties[i] == pytest.approx(
+                res.coverage_factor * res.u_theta_mbt_deg, rel=1e-9)
+        text = cmp_.to_markdown()
+        assert "MBT-timing contribution" in text and "k (95 %)" in text
+        assert "u_mbt_timing_si" in cmp_.to_dataframe().columns
+
+    def test_three_point_fit_propagates_nothing(self) -> None:
+        rng = np.random.default_rng(3)
+        a, b = self.sweep("a", self.imep(rng)), self.sweep("b", self.imep(rng, vertex=-24.0))
+        cmp_ = compare_matched([a, b], at_mbt=True, fit_points=3)
+        assert all(t == {} for t in cmp_.timing_uncertainties)
+        assert "nothing is propagated" in cmp_.to_markdown()
+
+    @pytest.mark.strict_audit
+    def test_matches_monte_carlo(self) -> None:
+        """E[u_theta(ca50)^2] equals the sampling variance of CA50 interpolated at the fitted MBT."""
+        rng = np.random.default_rng(20261218)
+        ca50_at_mbt, u2 = [], []
+        for _ in range(3000):
+            s = self.sweep("s", self.imep(rng))
+            res = find_mbt(s, fit_points=7)
+            assert res.u_theta_mbt_deg is not None
+            p = metrics_at(s, control="ignition_timing", target=res.theta_mbt_deg)
+            ca50_at_mbt.append(p.values["ca50"])
+            u2.append((p.sensitivities["ca50"] * res.u_theta_mbt_deg) ** 2)
+        assert float(np.mean(u2)) == pytest.approx(float(np.var(ca50_at_mbt, ddof=1)), rel=0.15)

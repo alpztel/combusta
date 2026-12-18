@@ -411,7 +411,9 @@ def write_matched_report(
     lines += ["## Results", "", comparison.to_markdown(), ""]
     lines += ["Values are interpolated with a monotone cubic (PCHIP) between the bracketing cases; "
               "numerical uncertainties are interpolated linearly between them. "
-              + ("The MBT timing uncertainty is not propagated into the metric uncertainties. " if at_mbt else "")
+              + ("The MBT timing uncertainty is propagated into every metric through the slope of its "
+                 "interpolant (95 % expanded with Student's t for the fit's residual degrees of freedom) and "
+                 "combined in quadrature with the numerical uncertainty. " if at_mbt else "")
               + "`interpolation_spread_si` in the CSV file shows how much linear and cubic interpolation "
               "differ; large values mean the sweep is too coarse.", ""]
     lines += ["## Analysis settings", ""]

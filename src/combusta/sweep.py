@@ -28,18 +28,31 @@ propagation, JCGM 100:2008, Sec. 5.1). MBT is defined on gross IMEP, which assum
 friction and pumping work do not change with spark timing.
 :func:`compare_matched` tabulates several configurations at the matched condition with
 the same significance test as :func:`combusta.compare.compare_cases`.
+
+At MBT the metrics are interpolated to a fitted timing, so the timing uncertainty
+carries over to every metric $y$ to first order (JCGM 100:2008, Sec. 5.1),
+
+$$u_\\theta(y) = \\left|\\frac{\\mathrm{d}y}{\\mathrm{d}\\theta_s}\\right| u(\\theta_\\mathrm{MBT}),$$
+
+with the slope from the PCHIP interpolant at $\\theta_\\mathrm{MBT}$. The residual
+variance of the fit has $\\nu = n - 3$ degrees of freedom, so the 95 % expanded part is
+$U_\\theta = t_{0.975}(\\nu)\\, u_\\theta$ (JCGM 100:2008, Annex G). It is combined
+in quadrature with the numerical uncertainty $U$ of the cases, both being treated as
+95 % intervals of independent errors, $U^2 = U_\\mathrm{num}^2 + U_\\theta^2$; the
+fitted metric itself (gross IMEP) has nearly zero slope at its maximum and gains little.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 from typing import Final, Literal, TypeAlias
 
 import numpy as np
 from numpy.typing import NDArray
 from scipy.interpolate import PchipInterpolator
+from scipy.stats import t as student_t
 
 from combusta.case import EngineCase
 from combusta.compare import (
@@ -57,6 +70,9 @@ Control: TypeAlias = Literal["ca50", "ignition_timing"]
 
 DEFAULT_MBT_FIT_POINTS: Final[int] = 5
 """Number of sweep points around the IMEP maximum used for the quadratic MBT fit."""
+
+MBT_TIMING_COVERAGE: Final[float] = 0.95
+"""Coverage probability of the expanded MBT-timing contribution."""
 
 
 class SweepError(CombustaError, ValueError):
@@ -152,6 +168,8 @@ class MBTResult:
         Root-mean-square fit residual [SI].
     metric : str
         Fitted metric key (``"imep_gross"`` by default).
+    residual_dof : int
+        Degrees of freedom of the residual variance, $n - 3$.
     """
 
     theta_mbt_deg: float
@@ -161,6 +179,14 @@ class MBTResult:
     fit_case_names: tuple[str, ...]
     residual_rms: float
     metric: str
+    residual_dof: int = 0
+
+    @property
+    def coverage_factor(self) -> float | None:
+        """$t_{0.975}(\\nu)$ for the 95 % expanded timing uncertainty (``None`` without residual dof)."""
+        if self.u_theta_mbt_deg is None or self.residual_dof < 1:
+            return None
+        return float(student_t.ppf(0.5 + MBT_TIMING_COVERAGE / 2.0, self.residual_dof))
 
 
 def fit_quadratic_vertex(
@@ -263,6 +289,7 @@ def find_mbt(
         fit_case_names=names,
         residual_rms=rms,
         metric=metric,
+        residual_dof=len(names) - 3,
     )
 
 
@@ -291,6 +318,9 @@ class MatchedPoint:
         Names of the cases on either side of the target.
     notes : tuple[str, ...]
         Warnings, e.g. CA50 not monotonic in spark timing.
+    sensitivities : Mapping[str, float]
+        Slope $\\mathrm{d}y/\\mathrm{d}x$ of the PCHIP interpolant at the target per
+        metric [SI per deg]; 1 for the control variable itself.
     """
 
     sweep_name: str
@@ -301,6 +331,7 @@ class MatchedPoint:
     interpolation_spread: Mapping[str, float]
     bracket: tuple[str, str]
     notes: tuple[str, ...] = ()
+    sensitivities: Mapping[str, float] = field(default_factory=dict)
 
 
 def metrics_at(sweep: Sweep, *, control: Control, target: float) -> MatchedPoint:
@@ -347,16 +378,20 @@ def metrics_at(sweep: Sweep, *, control: Control, target: float) -> MatchedPoint
     keys = sorted({k for m in sweep.metrics for k in m.values})
     values: dict[str, float] = {}
     spread: dict[str, float] = {}
+    slopes: dict[str, float] = {}
     for key in keys:
         y = sweep.values(key)[order]
         if not np.all(np.isfinite(y)):
             continue
-        pchip = float(PchipInterpolator(xs, y)(target))
+        interpolant = PchipInterpolator(xs, y)
+        pchip = float(interpolant(target))
         linear = float(np.interp(target, xs, y))
         values[key] = pchip
         spread[key] = abs(pchip - linear)
+        slopes[key] = float(interpolant.derivative()(target))
     values[control] = float(target)
     spread[control] = 0.0
+    slopes[control] = 1.0
 
     hi = int(np.searchsorted(xs, target, side="left"))
     hi = min(max(hi, 1), xs.size - 1)
@@ -378,6 +413,7 @@ def metrics_at(sweep: Sweep, *, control: Control, target: float) -> MatchedPoint
         interpolation_spread=spread,
         bracket=(sweep.case_names[i_lo], sweep.case_names[i_hi]),
         notes=tuple(notes),
+        sensitivities=slopes,
     )
 
 
@@ -401,6 +437,10 @@ class MatchedComparison:
         Metric rows with differences and significance.
     contains_synthetic : bool
         ``True`` if any sweep contains synthetic cases.
+    timing_uncertainties : tuple[Mapping[str, float], ...]
+        95 % expanded contribution of the MBT-timing uncertainty per configuration and
+        metric [SI] (empty in CA50 mode or for a three-point fit). The row
+        uncertainties combine it with the numerical uncertainty in quadrature.
     """
 
     mode: Literal["ca50", "mbt"]
@@ -410,6 +450,7 @@ class MatchedComparison:
     mbt: tuple[MBTResult | None, ...]
     rows: tuple[ComparisonRow, ...]
     contains_synthetic: bool
+    timing_uncertainties: tuple[Mapping[str, float], ...] = ()
 
     def row(self, key: str) -> ComparisonRow:
         """Return the row of metric ``key``."""
@@ -433,21 +474,40 @@ class MatchedComparison:
         for p in self.points:
             lines.append(f"| {p.sweep_name} | {p.bracket[0]}, {p.bracket[1]} | {' '.join(p.notes) or '–'} |")
         if self.mode == "mbt":
-            lines += ["", "| Configuration | MBT timing [deg ATDC] | u [deg] | Fit points | RMS residual [bar] |",
-                      "|---|---|---|---|---|"]
+            lines += ["", "| Configuration | MBT timing [deg ATDC] | u [deg] | Fit points | k (95 %) | "
+                      "RMS residual [bar] |", "|---|---|---|---|---|---|"]
             for name, res in zip(self.case_names, self.mbt):
                 if res is None:
                     continue
                 u = "–" if res.u_theta_mbt_deg is None else f"{res.u_theta_mbt_deg:.2f}"
+                k = res.coverage_factor
                 lines.append(f"| {name} | {res.theta_mbt_deg:.2f} | {u} | {len(res.fit_case_names)} | "
-                             f"{res.residual_rms * 1e-5:.3g} |")
+                             f"{'–' if k is None else f'{k:.2f}'} | {res.residual_rms * 1e-5:.3g} |")
+            lines += self._timing_table(digits)
         return "\n".join(lines)
+
+    def _timing_table(self, digits: int) -> list[str]:
+        """Expanded MBT-timing contribution per metric (rows where any configuration has one)."""
+        if not any(self.timing_uncertainties):
+            return ["", "The MBT timing has no uncertainty estimate (three-point fits); nothing is propagated."]
+        out = ["", "MBT-timing contribution $U_\\theta$ (95 %), included in the uncertainties above:", "",
+               "| Metric | Unit | " + " | ".join(self.case_names) + " |",
+               "|" + "---|" * (len(self.case_names) + 2)]
+        for r in self.rows:
+            cells = [t.get(r.key) for t in self.timing_uncertainties]
+            if not any(c is not None and c > 0.0 for c in cells):
+                continue
+            fmt = ["–" if c is None else f"{c * r.si_to_display:.{digits}g}" for c in cells]
+            out.append(f"| {r.label} | {r.display_unit} | " + " | ".join(fmt) + " |")
+        return out
 
     def to_dataframe(self):  # noqa: ANN201 - pandas imported at call time
         """Tidy ``pandas.DataFrame`` with one row per metric and configuration."""
         frame = rows_to_dataframe(self.case_names, self.rows)
         spread = {(p.sweep_name, k): v for p in self.points for k, v in p.interpolation_spread.items()}
         frame["interpolation_spread_si"] = [spread.get((c, m), math.nan) for c, m in zip(frame["case"], frame["metric"])]
+        timing = {(name, k): v for name, t in zip(self.case_names, self.timing_uncertainties) for k, v in t.items()}
+        frame["u_mbt_timing_si"] = [timing.get((c, m), math.nan) for c, m in zip(frame["case"], frame["metric"])]
         return frame
 
 
@@ -465,7 +525,8 @@ def compare_matched(
 
     Exactly one of ``ca50_deg`` and ``at_mbt`` must be given. In MBT mode each
     configuration is evaluated at its own fitted MBT timing (:func:`find_mbt`) by
-    interpolating all metrics to that spark timing.
+    interpolating all metrics to that spark timing; the timing uncertainty is
+    propagated into the metric uncertainties (see the module description).
     """
     if (ca50_deg is None) == (not at_mbt):
         raise SweepError("Give exactly one of ca50_deg and at_mbt=True.")
@@ -491,9 +552,19 @@ def compare_matched(
         mbt_out = tuple(None for _ in sweeps)
         mode = "ca50"
 
+    timing: list[dict[str, float]] = []
+    combined: list[dict[str, float]] = []
+    for p, r in zip(points, mbt_out):
+        t_unc: dict[str, float] = {}
+        k = None if r is None else r.coverage_factor
+        if r is not None and k is not None and r.u_theta_mbt_deg is not None:
+            t_unc = {key: k * abs(slope) * r.u_theta_mbt_deg for key, slope in p.sensitivities.items()
+                     if math.isfinite(slope)}
+        timing.append(t_unc)
+        keys = set(p.uncertainties) | {key for key, v in t_unc.items() if v > 0.0}
+        combined.append({key: math.hypot(p.uncertainties.get(key, 0.0), t_unc.get(key, 0.0)) for key in keys})
     rows = build_comparison_rows(
-        names, [p.values for p in points], base_idx, [p.uncertainties for p in points],
-        scalar_units=scalar_units,
+        names, [p.values for p in points], base_idx, combined, scalar_units=scalar_units,
     )
     return MatchedComparison(
         mode=mode,
@@ -503,4 +574,5 @@ def compare_matched(
         mbt=mbt_out,
         rows=rows,
         contains_synthetic=any(s.contains_synthetic for s in sweeps),
+        timing_uncertainties=tuple(timing) if at_mbt else (),
     )
