@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 First contact with real data: four ANSYS Forte closed-cycle runs of a hydrogen engine (open chamber and pre-chamber, two spark timings each). Solver output is not distributed; the checks run locally.
 
+### Continuous integration
+- Python 3.14 added to the test matrix and the classifiers. The Python 3.12 job measures line coverage with `pytest-cov` and writes the total and the per-module table to the job summary; no floor is enforced yet. Closes #27.
+
 ### Added (emissions)
 - `[emissions_ppm]` case-file table with `basis = "wet" | "dry"`, converted to mass per cycle with `species_mass_from_mole_fraction`; the comparison and matched reports list the unit each species was given in. `mole_fraction_from_species_mass` is the inverse conversion. Closes #23.
 - `tests/test_24_emissions_ppm.py`.

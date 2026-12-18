@@ -68,12 +68,13 @@ pip install -e ".[dev]"
 
 ## Before you open a pull request
 
-Run these from the repository root; CI runs the same steps on Python 3.11, 3.12, and 3.13:
+Run these from the repository root; CI runs the same steps on Python 3.11, 3.12, 3.13, and 3.14, and measures line coverage on 3.12:
 
 ```bash
 pyrefly check            # static type check, 0 errors
 pytest                   # full test suite (also runs examples/altitude_sweep_demo.py)
 pytest -m unit           # fast subset while iterating
+pytest --cov=combusta     # with line coverage (pytest-cov)
 ```
 
 The full suite takes under a minute locally. Keep it that way: forward models that an ODE solver calls many times should use plain-float arithmetic (see `combusta.synthetic`), and expensive fixtures should have module scope. CI prints the 15 slowest tests.
@@ -86,7 +87,7 @@ Then:
 
 ## Review and merging
 
-`main` is protected. Pull requests are merged after the three test jobs pass and the maintainer has reviewed the change; CodeQL runs on every pull request as well. Review concentrates on physical correctness, traceability to the literature, and test coverage, in that order. Planned work is tracked in the [milestones](https://github.com/alpztel/combusta/milestones); issues labelled `roadmap` describe their scope and the verification expected.
+`main` is protected. Pull requests are merged after the test jobs pass and the maintainer has reviewed the change; CodeQL runs on every pull request as well. Review concentrates on physical correctness, traceability to the literature, and test coverage, in that order. Planned work is tracked in the [milestones](https://github.com/alpztel/combusta/milestones); issues labelled `roadmap` describe their scope and the verification expected.
 
 ## Releases
 

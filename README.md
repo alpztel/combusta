@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/alpztel/combusta/actions/workflows/ci_validation.yml/badge.svg)](https://github.com/alpztel/combusta/actions/workflows/ci_validation.yml)
 [![Release](https://img.shields.io/github/v/release/alpztel/combusta?color=4477AA)](https://github.com/alpztel/combusta/releases/latest)
-[![Python 3.11 | 3.12 | 3.13](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-004488.svg)](pyproject.toml)
+[![Python 3.11 | 3.12 | 3.13 | 3.14](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-004488.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-117733.svg)](LICENSE)
 [![Typed: PEP 561](https://img.shields.io/badge/typing-PEP%20561%20%7C%20pyrefly-DDAA33.svg)](src/combusta/py.typed)
 [![Citation: CFF](https://img.shields.io/badge/cite-CITATION.cff-44AA99.svg)](CITATION.cff)
@@ -696,7 +696,7 @@ Verification checks that the equations are implemented correctly; it says nothin
 | `test_20_thermal_shock` | Thermal-shock correlations: hand calculations of Rai et al. (1999) Eq. 2 and Lee et al. (2005) Eq. 3; the Kistler 6125A correction is one third of the 6123 correction, as Rai et al. state; the speed polynomial reproduces their per-speed regressions (Fig. 18) within 0.07 bar; the correction and the rectangular residual reach exactly the gross-work metrics, and the Monte Carlo standard deviation of the residual matches $`(r_\mathrm{high} - r_\mathrm{low})/\sqrt{12}`$ | Rai et al. (1999), Lee et al. (2005), JCGM 100:2008 |
 | `test_19_liquid_length` | Siebers liquid length: Eq. 17 from the mass and momentum balances; $`b = 0.25`$ inverts Eq. 17; $`\tilde L`$ over the $`B`$ range described by Heywood (2018); Eq. 18b and linear scaling with orifice diameter; spreading-angle fit (A2); both sides of Eq. 8 agree at the solved $`T_s`$; liquid length falls with ambient temperature and density and rises with lower fuel volatility, as Siebers reports (synthetic fuel properties) | Siebers (1999) |
 
-At the time of writing, 389 tests pass on Python 3.11, 3.12 and 3.13 (one further module runs only on local ANSYS Forte output, see below), and the package type-checks cleanly with pyrefly.
+At the time of writing, 389 tests pass on Python 3.11 to 3.14 (one further module runs only on local ANSYS Forte output, see below), the package type-checks cleanly with pyrefly, and the tests execute about 92 % of the lines of `combusta` (measured with `pytest-cov`; the Python 3.12 job publishes the figure in its summary).
 
 ## Example: synthetic altitude sweep
 
@@ -760,7 +760,7 @@ pytest -m strict_audit # analytical audits
 pyrefly check          # static type check
 ```
 
-Continuous integration runs the type check and the test suite (which also runs the altitude example end to end) on Python 3.11, 3.12, and 3.13 for every pull request and every push to `main`; CodeQL scans the code and Dependabot keeps dependencies current. Pull requests into `main` require all three test jobs to pass. Releases are built and attested by the release workflow. See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for the code of conduct, [SECURITY.md](SECURITY.md) for reporting vulnerabilities, [ACCESSIBILITY.md](ACCESSIBILITY.md) for the accessibility of outputs and documentation, and [CHANGELOG.md](CHANGELOG.md) and the [releases page](https://github.com/alpztel/combusta/releases) for the version history.
+Continuous integration runs the type check and the test suite (which also runs the altitude example end to end) on Python 3.11, 3.12, 3.13, and 3.14 for every pull request and every push to `main`; the Python 3.12 job also measures line coverage and writes it to the job summary. CodeQL scans the code and Dependabot keeps dependencies current. Pull requests into `main` require the test jobs to pass. Releases are built and attested by the release workflow. See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for the code of conduct, [SECURITY.md](SECURITY.md) for reporting vulnerabilities, [ACCESSIBILITY.md](ACCESSIBILITY.md) for the accessibility of outputs and documentation, and [CHANGELOG.md](CHANGELOG.md) and the [releases page](https://github.com/alpztel/combusta/releases) for the version history.
 
 ## How to cite
 
