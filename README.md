@@ -193,7 +193,7 @@ print(result.summary())
 | `combusta.compare` | `compute_cycle_metrics`, `compare_cases`, `uncertainty_from_gci`; Markdown and pandas output |
 | `combusta.measurement` | Uncertainty of cycle metrics from pressure-measurement errors (TDC phasing, pegging offset, gain, noise, optional thermal shock): linear budget and Monte Carlo |
 | `combusta.thermal_shock` | Thermal-shock error of piezoelectric transducers: gross-IMEP correlations (Rai et al., 1999) and the pressure error from the diaphragm temperature (Lee et al., 2005) |
-| `combusta.prechamber` | Two-volume pre-chamber analysis: isentropic orifice flow, open-system heat release of both volumes, jet timing and mass, discharge-coefficient fit |
+| `combusta.prechamber` | Two-volume pre-chamber analysis: isentropic orifice flow, open-system heat release of both volumes with burned/unburned composition and burned gas carried by the jet, jet timing and mass, discharge-coefficient fit |
 | `combusta.sweep` | Spark-timing sweeps: `metrics_at` (interpolation to a target CA50 or spark timing), `find_mbt` (quadratic MBT fit with uncertainty), `compare_matched` |
 | `combusta.report`, `combusta.cli` | `write_comparison_report`, `write_matched_report`, `write_pre_chamber_report`, `write_measurement_report`; the `combusta inspect`, `compare`, `matched`, `prechamber`, and `measurement` commands |
 | `combusta.synthetic` | Manufactured single-zone and two-volume pre-chamber cycles with known heat release, and their case files, for testing a pipeline before real data exist |
@@ -532,7 +532,23 @@ Below the critical pressure ratio the flow is choked and the ratio is replaced b
 dQ = \frac{V\,dp}{\gamma - 1} + \frac{\gamma\,p\,dV}{\gamma - 1} + \left(u - c_v T - h_f\right)dm
 ```
 
-For outflow the bracket equals $`-c_p T`$, and a rigid adiabatic zone then follows isentropic blowdown, $`dp/p = \gamma\,dm/m`$ (checked in the tests). Zone masses come from exported zone masses or temperatures; otherwise the pre-chamber mass is integrated with the orifice model from a uniform initial temperature and the trapped mass. When masses are exported, `estimate_discharge_coefficient` fits the effective $`C_D`$ that maps the orifice model onto the exported mass exchange. Reported metrics are the peak and minimum pressure difference, jet start and end (zero crossings of $`\Delta p`$ around its maximum), jet mass and peak jet flow, the choked share of the jet, the heat release of each volume and the pre-chamber share, and the burn fractions of both volumes. Each volume uses the frozen unburned-charge gas model; with hydrogen this biases the absolute heat release (Section 3), while timing quantities are less sensitive.
+For outflow the bracket equals $`-c_p T`$, and a rigid adiabatic zone then follows isentropic blowdown, $`dp/p = \gamma\,dm/m`$ (checked in the tests). Zone masses come from exported zone masses or temperatures; otherwise the pre-chamber mass is integrated with the orifice model from a uniform initial temperature and the trapped mass. When masses are exported, `estimate_discharge_coefficient` fits the effective $`C_D`$ that maps the orifice model onto the exported mass exchange. Reported metrics are the peak and minimum pressure difference, jet start and end (zero crossings of $`\Delta p`$ around its maximum), jet mass and peak jet flow, the choked share of the jet, the heat release of each volume and the pre-chamber share, and the burn fractions of both volumes.
+
+With a burned-gas mixture (the default in reports when `lambda_air` is given), each volume is a mixture of unburned charge and complete-combustion products with burned mass fraction $`y`$, and $`c_v`$, $`R`$, $`\gamma`$ and the absolute energy $`u`$ are blended by $`y`$ as in Section 3. The flow carries the enthalpy $`h_f`$ and burned fraction $`y_f`$ of the zone it leaves. With $`dU = u\,dm + m c_v\,dT + m(u_b - u_u)\,dy`$ and $`pV = mRT`$, the First Law of each volume becomes
+
+```math
+L \equiv \frac{V\,dp}{\gamma - 1} + \frac{\gamma\,p\,dV}{\gamma - 1} + \left(u - c_v T - h_f\right)dm + \delta Q_{ht} = m D\,dy,
+\qquad
+D = u_u(T) - u_b(T) + c_v T\,\frac{R_b - R_u}{R}
+```
+
+The burned mass changes by inflow and by combustion, $`m\,dy = (y_f - y)\,dm + m\,d\xi`$, so the chemical heat release at 298.15 K, $`dQ_{ch} = m\,\Delta h_c\,d\xi`$, is
+
+```math
+dQ_{ch} = \frac{\Delta h_c}{D}\,L - \Delta h_c\,(y_f - y)\,dm
+```
+
+The second term keeps burned gas brought in by the jet from being counted as heat release of the receiving volume. $`y`$ follows from $`dy = L/(mD)`$, integrated from $`y = 0`$ in both volumes and found by fixed-point iteration, since the properties (and, without exported masses, the zone masses) depend on it. These relations follow from the First Law and the ideal-gas law; they extend the composition factor of Section 3 to open zones (derived for Combusta). Both volumes must share one charge (a passive or homogeneously fuelled pre-chamber), and residual gas at the first crank angle counts as unburned charge. On a manufactured hydrogen cycle at $`\lambda = 2`$ with burned gas in the jet, the frozen unburned-charge model (`burned_mixture=None`, or `variable_composition=False` in reports) misses the heat release of the main chamber by about 6 % and that of the pre-chamber by 2–6 %, depending on the mass source; the composition model recovers it within 0.02 % from exported masses or temperatures and within 0.2 % with the orifice model.
 
 ### 11. Auto-ignition
 
@@ -693,10 +709,11 @@ Verification checks that the equations are implemented correctly; it says nothin
 | `test_22_space_time_uncertainty` | Manufactured solution $`f = \tilde f + g_x h^2 + g_t \Delta t`$: a grid study at fixed time step recovers $`p = 2`$ and extrapolates to $`\tilde f + g_t \Delta t`$, a time-step study recovers $`q = 1`$ (GCI and least squares); three solutions give both error terms and $`\tilde f`$ exactly; $`r_t = r_x^{p/q}`$ reproduces Table 5.3 of Oberkampf & Roy and reduces both terms equally; the linear sum is never below the root-sum-square | Oberkampf & Roy (2010), Roy (2005) |
 | `test_21_least_squares_uncertainty` | Least-squares fits against `numpy.polyfit` with and without weights and standard deviations against their definitions (Appendix B); exact power laws recover $`\phi_0`$, $`\alpha`$, and $`p`$ in any length unit; estimator selection for $`p`$ in range, above 2, below 0.5, and for divergent data (Appendix A); without scatter the uncertainty equals the GCI of `compute_gci`; Eqs. 20 and 21; for second-order series with scatter, $`\phi_1 \pm U_\phi`$ covers the exact solution in at least 95 % of 300 samples | Eça & Hoekstra (2014) |
 | `test_24_emissions_ppm` | Round trip ppm → mass → ppm on wet and dry basis for hydrogen and iso-octane; dry basis gives $`(1 - x_\mathrm{H_2O})`$ times the wet mass; an `[emissions_ppm]` case table gives the same masses, emission indices, and specific emissions as the direct conversion and a mass input; the report shows each source unit; invalid tables are rejected | Closed form |
+| `test_25_prechamber_composition` | A manufactured two-volume hydrogen cycle with burned/unburned composition and burned gas in the jet conserves mass and absolute energy, and its burned mass times $`\Delta h_c`$ equals the prescribed heat release; the frozen-composition analysis is biased by more than 3 % (main chamber), the composition analysis recovers both heat releases (within 0.02 % from masses or temperatures, 0.2 % with the orifice model), the burned fractions, and CA50; the main chamber is not credited with jet burned gas before its own ignition; case-file report | Manufactured solution; First Law |
 | `test_20_thermal_shock` | Thermal-shock correlations: hand calculations of Rai et al. (1999) Eq. 2 and Lee et al. (2005) Eq. 3; the Kistler 6125A correction is one third of the 6123 correction, as Rai et al. state; the speed polynomial reproduces their per-speed regressions (Fig. 18) within 0.07 bar; the correction and the rectangular residual reach exactly the gross-work metrics, and the Monte Carlo standard deviation of the residual matches $`(r_\mathrm{high} - r_\mathrm{low})/\sqrt{12}`$ | Rai et al. (1999), Lee et al. (2005), JCGM 100:2008 |
 | `test_19_liquid_length` | Siebers liquid length: Eq. 17 from the mass and momentum balances; $`b = 0.25`$ inverts Eq. 17; $`\tilde L`$ over the $`B`$ range described by Heywood (2018); Eq. 18b and linear scaling with orifice diameter; spreading-angle fit (A2); both sides of Eq. 8 agree at the solved $`T_s`$; liquid length falls with ambient temperature and density and rises with lower fuel volatility, as Siebers reports (synthetic fuel properties) | Siebers (1999) |
 
-At the time of writing, 389 tests pass on Python 3.11 to 3.14 (one further module runs only on local ANSYS Forte output, see below), the package type-checks cleanly with pyrefly, and the tests execute about 92 % of the lines of `combusta` (measured with `pytest-cov`; the Python 3.12 job publishes the figure in its summary).
+At the time of writing, 407 tests pass on Python 3.11 to 3.14 (one further module runs only on local ANSYS Forte output, see below), the package type-checks cleanly with pyrefly, and the tests execute about 92 % of the lines of `combusta` (measured with `pytest-cov`; the Python 3.12 job publishes the figure in its summary).
 
 ## Example: synthetic altitude sweep
 
@@ -737,7 +754,7 @@ Within 0.85 ms after injection the Hiroyasu-Arai tip does not reach the 38 mm bo
 - **Knock.** MAPO and ringing intensity need a local pressure signal; spatially averaged CFD pressure removes the acoustic modes.
 - **GCI with adaptive meshing.** Adaptive mesh refinement is not a systematic refinement, and both the GCI and the least-squares procedure assume geometrically similar grids characterized by one cell size. The least-squares procedure tolerates the resulting scatter but cannot remove a lack of similarity; uncertainties from cell counts of AMR runs should be interpreted with care. A time-step study needs an explicitly controlled time step; with CFL-limited adaptive time stepping (as in ANSYS Forte), scaling the CFL limits is not by itself a systematic refinement. Roache (2009, Sec. 8.11) instead repeats the run with the stored adaptive time-step sequence scaled by a factor, which requires a solver that accepts a prescribed time-step history.
 - **Exergy.** The budget uses a single gas model of constant composition.
-- **Pre-chamber.** Each volume is one zone with the frozen unburned-charge gas model; the orifice flow is quasi-steady with a constant discharge coefficient; the main-chamber trace must exclude the pre-chamber volume.
+- **Pre-chamber.** Each volume is one zone of uniform state; burned/unburned composition assumes one charge for both volumes (no separately fuelled pre-chamber) and counts residual gas as unburned charge; the orifice flow is quasi-steady with a constant discharge coefficient; the main-chamber trace must exclude the pre-chamber volume.
 - **Matched comparison.** MBT is defined on gross IMEP, assuming friction and pumping work independent of spark timing; the MBT-timing uncertainty is propagated to first order, which assumes a smooth metric near MBT; targets outside a sweep are rejected.
 - **Measurement uncertainty.** Encoder resolution and geometry errors are not modeled. Thermal shock is covered for gross-work metrics only, by correlations calibrated on one spark-ignition engine; the Monte Carlo trial count is too small for coverage intervals.
 - **Readers.** The ANSYS Forte readers recognize common header aliases but have not yet been tested on real exports. Unrecognized headers are mapped in the case file (`[trace.columns]`), and the sign of the wall heat-loss column must be checked on the first real case (`wall_heat_loss_sign`); see the [CFD output checklist](docs/forte-output-checklist.md).
@@ -747,7 +764,6 @@ Within 0.85 ms after injection the Hiroyasu-Arai tip does not reach the 38 mm bo
 Planned work is tracked as issues in the [v0.5.0 milestone](https://github.com/alpztel/combusta/milestone/1).
 
 - Validation on test-bench data and further ANSYS Forte cases (grid studies, pre-chamber region outputs).
-- Pre-chamber analysis with burned/unburned composition tracking in both volumes (the current two-volume analysis uses frozen composition).
 - Multi-cycle test-bench analysis: cycle averaging, coefficient of variation, pressure pegging.
 - Readers for further CFD and 1D formats.
 

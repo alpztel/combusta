@@ -46,7 +46,7 @@ from combusta.prechamber import (
 )
 from combusta.signal.filtering import savgol_zero_phase
 from combusta.sweep import MatchedComparison, Sweep, build_sweep, compare_matched
-from combusta.thermo.fuels import make_reactant_mixture
+from combusta.thermo.fuels import make_product_mixture, make_reactant_mixture
 
 VOLUME_CONSISTENCY_WARNING: Final[float] = 0.01
 """Relative traced-vs-geometric volume deviation above which the report warns [-]."""
@@ -472,13 +472,15 @@ _PRE_CHAMBER_DISPLAY: Final[tuple[tuple[str, str, str, float], ...]] = (
 )
 
 
-def analyze_case_pre_chamber(loaded: LoadedCase) -> PreChamberResult:
+def analyze_case_pre_chamber(loaded: LoadedCase, *, variable_composition: bool = True) -> PreChamberResult:
     """Two-volume analysis of a case file with a ``[pre_chamber]`` table.
 
     The case trace is the main chamber. Zone masses come from the two temperature
     traces when both exist, otherwise from the orifice model with the case's
-    ``trapped_mass_kg`` (total mass of both volumes). Both volumes use the unburned
-    charge of the case's fuel and λ (frozen composition).
+    ``trapped_mass_kg`` (total mass of both volumes). Both volumes share the charge of
+    the case's fuel and λ; with ``variable_composition`` (default) each volume tracks
+    its burned mass fraction and burned gas carried by the jet, as the single-zone
+    analysis does, otherwise both keep the frozen unburned-charge model.
     """
     pc = loaded.pre_chamber
     if pc is None:
@@ -487,6 +489,7 @@ def analyze_case_pre_chamber(loaded: LoadedCase) -> PreChamberResult:
     if op.lambda_air is None:
         raise ValueError(f"{case.name}: lambda_air is required for the pre-chamber gas model.")
     mixture = make_reactant_mixture(op.fuel, op.lambda_air)
+    burned = make_product_mixture(op.fuel, op.lambda_air) if variable_composition else None
     kinematics = case.kinematics()
     temperatures = pc.temperature_k is not None and case.trace.temperature_k is not None
     return analyze_pre_chamber(
@@ -498,6 +501,7 @@ def analyze_case_pre_chamber(loaded: LoadedCase) -> PreChamberResult:
         rpm=op.rpm,
         mixture_pc=mixture,
         mixture_mc=mixture,
+        burned_mixture=burned,
         pre_chamber_temperature_k=pc.temperature_k if temperatures else None,
         main_chamber_temperature_k=case.trace.temperature_k if temperatures else None,
         trapped_mass_kg=None if temperatures else op.trapped_mass_kg,
@@ -545,10 +549,14 @@ def write_pre_chamber_report(
     *,
     window_deg: tuple[float, float] = (-40.0, 90.0),
     figure: bool = True,
+    variable_composition: bool = True,
 ) -> PreChamberReport:
-    """Analyze a pre-chamber case file and write ``prechamber_report.md``, metrics CSV, and figure."""
+    """Analyze a pre-chamber case file and write ``prechamber_report.md``, metrics CSV, and figure.
+
+    ``variable_composition`` is passed to :func:`analyze_case_pre_chamber`.
+    """
     loaded = load_case(case_path)
-    result = analyze_case_pre_chamber(loaded)
+    result = analyze_case_pre_chamber(loaded, variable_composition=variable_composition)
     rpm = loaded.case.operating_point.rpm
     metrics = pre_chamber_metrics(result, rpm=rpm, window_deg=window_deg)
     cd_fit = estimate_discharge_coefficient(result) if result.mass_source == "trace" else None
@@ -594,9 +602,15 @@ def write_pre_chamber_report(
                   "with the declared C_D does not reproduce the exported mass exchange.", ""]
     lines += ["## Assumptions", "",
               "- The case trace describes the main chamber only; the pre-chamber volume is not part of it.",
-              "- Each volume is one zone of uniform state with the frozen unburned-charge gas model; gas "
-              "entering a volume takes on that volume's gas model. With hydrogen this biases the absolute "
-              "heat release; timing quantities are less sensitive.",
+              *(["- Each volume is one zone of uniform state: a mixture of unburned charge and "
+                 "complete-combustion products with its own burned mass fraction, which changes by "
+                 "combustion and by the burned gas the flow carries. The gross heat release is the chemical "
+                 "heat release at 298.15 K; burned gas brought in by the jet is not counted as heat release "
+                 "of the receiving volume. Residual gas at the start of the trace counts as unburned charge."]
+                if result.pre_chamber_burned_fraction is not None else
+                ["- Each volume is one zone of uniform state with the frozen unburned-charge gas model; gas "
+                 "entering a volume takes on that volume's gas model. With hydrogen this biases the absolute "
+                 "heat release; timing quantities are less sensitive."]),
               "- Orifice flow is quasi-steady and isentropic with a constant discharge coefficient.", ""]
     if figure:
         lines += ["## Figure", "", f"![Pre-chamber analysis]({PRE_CHAMBER_FIGURE_FILE})", ""]
