@@ -17,7 +17,11 @@ from combusta.vv.least_squares import (
     grid_weights,
     least_squares_uncertainty,
 )
+from combusta.vv.iterative import IterativeErrorFit, iterative_error_estimate
 from combusta.vv.space_time import (
+    SpaceTimeFit,
+    TWO_GRID_SAFETY_FACTOR,
+    space_time_least_squares,
     NumericalUncertaintyBudget,
     SpaceTimeErrorTerms,
     combine_numerical_uncertainties,
@@ -37,6 +41,11 @@ from combusta.vv.validation import (
 )
 
 __all__ = [
+    "SpaceTimeFit",
+    "TWO_GRID_SAFETY_FACTOR",
+    "space_time_least_squares",
+    "IterativeErrorFit",
+    "iterative_error_estimate",
     "NumericalUncertaintyBudget",
     "SpaceTimeErrorTerms",
     "combine_numerical_uncertainties",
