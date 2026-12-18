@@ -107,7 +107,7 @@ combusta matched open/*/ prechamber/*/ --ca50 8 --out matched
 combusta matched open/*/ prechamber/*/ --mbt --out matched_mbt
 ```
 
-Metrics are interpolated within each sweep (no extrapolation); the MBT timing comes from a quadratic fit of gross IMEP around the sweep maximum, with its standard uncertainty ([Section 9](#9-case-comparison)).
+Metrics are interpolated within each sweep (no extrapolation); the MBT timing comes from a quadratic fit of gross IMEP around the sweep maximum, and its uncertainty is carried into every metric at MBT ([Section 9](#9-case-comparison)).
 
 ### Analyze a pre-chamber case
 
@@ -504,7 +504,17 @@ u^2(\theta_\mathrm{MBT}) = \mathbf{g}^\mathsf{T}\boldsymbol{\Sigma}\,\mathbf{g},
 \mathbf{g} = \left(0,\ -\frac{1}{2c},\ \frac{b}{2c^2}\right)
 ```
 
-Defining MBT on gross IMEP assumes friction and pumping work do not change with spark timing. An unbracketed maximum (knock- or pre-ignition-limited sweeps) is reported as an error instead of being extrapolated.
+Defining MBT on gross IMEP assumes friction and pumping work do not change with spark timing. An unbracketed maximum (knock- or pre-ignition-limited sweeps) is reported as an error instead of being extrapolated. Because every metric is interpolated to the fitted timing, the timing uncertainty carries over to first order (JCGM 100:2008, Sec. 5.1),
+
+```math
+u_\theta(y) = \left|\frac{\mathrm{d}y}{\mathrm{d}\theta_s}\right|_{\theta_\mathrm{MBT}} u(\theta_\mathrm{MBT}),
+\qquad
+U_\theta = t_{0.975}(n - 3)\,u_\theta,
+\qquad
+U^2 = U_\mathrm{num}^2 + U_\theta^2,
+```
+
+with the slope taken from the PCHIP interpolant and the Student factor for the $`n - 3`$ residual degrees of freedom of the fit (JCGM 100:2008, Annex G; 4.30 for five fit points). The two 95 % contributions are combined in quadrature as independent errors, the same assumption the comparison already makes between cases. Gross IMEP itself has nearly zero slope at its maximum and gains little; phasing metrics such as CA50 gain most. A three-point fit has no residual variance, and nothing is propagated.
 
 ### 10. Pre-chamber two-volume analysis
 
@@ -671,7 +681,7 @@ Verification checks that the equations are implemented correctly; it says nothin
 
 | `test_12_data_intake` | A manufactured hydrogen cycle written as a Forte-style file (MPa, cm<sup>3</sup>, negative heat-loss sign) and as a bench table (bar, no volume or temperature) gives the same metrics and its exact heat release (relative error < 2·10<sup>-4</sup>); composition-dependent temperature reconstruction; column mapping, case-file validation, report, and command line | Manufactured solution (Roache, 1998) |
 
-| `test_13_matched_comparison` | Exact vertex of a parabola; delta-method vertex uncertainty against a 4000-sample Monte Carlo experiment; PCHIP reproduces sweep members and linear data; two manufactured sweeps with the same burn law but a 2 deg longer ignition delay agree at matched CA50 (IMEP and efficiency within 0.1 %) and shift MBT timing by 2 deg | JCGM 100:2008; Fritsch & Carlson (1980) |
+| `test_13_matched_comparison` | Exact vertex of a parabola; delta-method vertex uncertainty against a 4000-sample Monte Carlo experiment; PCHIP reproduces sweep members and linear data; two manufactured sweeps with the same burn law but a 2 deg longer ignition delay agree at matched CA50 (IMEP and efficiency within 0.1 %) and shift MBT timing by 2 deg; the MBT-timing uncertainty propagated through the PCHIP slope matches the sampling variance of a metric interpolated at the fitted MBT (3000-sample Monte Carlo), with the Student factor 4.30 for five fit points | JCGM 100:2008; Fritsch & Carlson (1980) |
 
 | `test_14_prechamber` | Critical pressure ratio 0.5283 and choked flow function 0.6847 (γ = 1.4); continuity at the critical ratio; isentropic blowdown of a rigid zone; a manufactured two-volume cycle inverted from zone masses, zone temperatures, and the orifice model recovers both heat releases (pre-chamber within 0.1 %, main chamber within 0.01 %) and the discharge coefficient (0.700); case file, report, and command line | Heywood (2018) App. C; manufactured solution |
 
@@ -685,7 +695,7 @@ Verification checks that the equations are implemented correctly; it says nothin
 | `test_20_thermal_shock` | Thermal-shock correlations: hand calculations of Rai et al. (1999) Eq. 2 and Lee et al. (2005) Eq. 3; the Kistler 6125A correction is one third of the 6123 correction, as Rai et al. state; the speed polynomial reproduces their per-speed regressions (Fig. 18) within 0.07 bar; the correction and the rectangular residual reach exactly the gross-work metrics, and the Monte Carlo standard deviation of the residual matches $`(r_\mathrm{high} - r_\mathrm{low})/\sqrt{12}`$ | Rai et al. (1999), Lee et al. (2005), JCGM 100:2008 |
 | `test_19_liquid_length` | Siebers liquid length: Eq. 17 from the mass and momentum balances; $`b = 0.25`$ inverts Eq. 17; $`\tilde L`$ over the $`B`$ range described by Heywood (2018); Eq. 18b and linear scaling with orifice diameter; spreading-angle fit (A2); both sides of Eq. 8 agree at the solved $`T_s`$; liquid length falls with ambient temperature and density and rises with lower fuel volatility, as Siebers reports (synthetic fuel properties) | Siebers (1999) |
 
-At the time of writing, 358 tests pass on Python 3.11, 3.12 and 3.13 (one further module runs only on local ANSYS Forte output, see below), and the package type-checks cleanly with pyrefly.
+At the time of writing, 363 tests pass on Python 3.11, 3.12 and 3.13 (one further module runs only on local ANSYS Forte output, see below), and the package type-checks cleanly with pyrefly.
 
 ## Example: synthetic altitude sweep
 
@@ -727,7 +737,7 @@ Within 0.85 ms after injection the Hiroyasu-Arai tip does not reach the 38 mm bo
 - **GCI with adaptive meshing.** Adaptive mesh refinement is not a systematic refinement, and both the GCI and the least-squares procedure assume geometrically similar grids characterized by one cell size. The least-squares procedure tolerates the resulting scatter but cannot remove a lack of similarity; uncertainties from cell counts of AMR runs should be interpreted with care. A time-step study needs an explicitly controlled time step; with CFL-limited adaptive time stepping (as in ANSYS Forte), scaling the CFL limits is not by itself a systematic refinement. Roache (2009, Sec. 8.11) instead repeats the run with the stored adaptive time-step sequence scaled by a factor, which requires a solver that accepts a prescribed time-step history.
 - **Exergy.** The budget uses a single gas model of constant composition.
 - **Pre-chamber.** Each volume is one zone with the frozen unburned-charge gas model; the orifice flow is quasi-steady with a constant discharge coefficient; the main-chamber trace must exclude the pre-chamber volume.
-- **Matched comparison.** MBT is defined on gross IMEP, assuming friction and pumping work independent of spark timing; the MBT-timing uncertainty is not propagated into the metric uncertainties; targets outside a sweep are rejected.
+- **Matched comparison.** MBT is defined on gross IMEP, assuming friction and pumping work independent of spark timing; the MBT-timing uncertainty is propagated to first order, which assumes a smooth metric near MBT; targets outside a sweep are rejected.
 - **Measurement uncertainty.** Encoder resolution and geometry errors are not modeled. Thermal shock is covered for gross-work metrics only, by correlations calibrated on one spark-ignition engine; the Monte Carlo trial count is too small for coverage intervals.
 - **Readers.** The ANSYS Forte readers recognize common header aliases but have not yet been tested on real exports. Unrecognized headers are mapped in the case file (`[trace.columns]`), and the sign of the wall heat-loss column must be checked on the first real case (`wall_heat_loss_sign`); see the [CFD output checklist](docs/forte-output-checklist.md).
 

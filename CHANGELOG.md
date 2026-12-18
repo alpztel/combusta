@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 First contact with real data: four ANSYS Forte closed-cycle runs of a hydrogen engine (open chamber and pre-chamber, two spark timings each). Solver output is not distributed; the checks run locally.
 
+### Added (matched comparison)
+- MBT comparisons propagate the MBT-timing uncertainty into every metric: `MatchedPoint.sensitivities` (PCHIP slope), `MBTResult.residual_dof` and `coverage_factor` (Student t, JCGM 100:2008 Annex G), `MatchedComparison.timing_uncertainties`; row uncertainties combine it in quadrature with the numerical uncertainty, and the matched report lists both parts. Closes #22.
+
 ### Added (verification)
 - `space_time_least_squares` and `SpaceTimeFit`: spatial and temporal error terms fitted to runs on arbitrary grids and time steps (Eça, Vaz, Toxopeus & Hoekstra, 2019, Eq. 4 and Sec. 2.3.3).
 - `iterative_error_estimate` and `IterativeErrorFit`: iterative error from four or more convergence criteria without a solution converged to machine accuracy (Eça et al., 2019, Eq. 3).
