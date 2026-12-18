@@ -111,12 +111,23 @@ nox_ppm_evo = 118.0
 
 ### `[emissions_kg_per_cycle]`
 
-Exhaust species mass per cycle and cylinder [kg]. NO<sub>x</sub> is given as NO<sub>2</sub> equivalent. They become specific emissions (`is_<species>`, g/kWh), emission indices (`ei_<species>`, g/kg fuel), and the combustion efficiency. Convert ppm values with `combusta.species_mass_from_mole_fraction`.
+Exhaust species mass per cycle and cylinder [kg]. NO<sub>x</sub> is given as NO<sub>2</sub> equivalent. They become specific emissions (`is_<species>`, g/kWh), emission indices (`ei_<species>`, g/kg fuel), and the combustion efficiency.
 
 ```toml
 [emissions_kg_per_cycle]
 NOx = 2.1e-8
 H2 = 4.0e-8
+```
+
+### `[emissions_ppm]`
+
+Exhaust mole fractions in ppm, as CFD species output or exhaust analysers report them, with the measurement basis. They are converted to mass per cycle with the complete-combustion exhaust amount at the global λ (README Section 6), so `operating_point.lambda_air` and `operating_point.fuel_mass_per_cycle_kg` are required. `basis` is `"wet"` or `"dry"`; dry values are corrected with the complete-combustion water fraction. Known species: NO, NO2, NOx (NO<sub>2</sub> equivalent), N2O, NH3, CO, CO2, H2, H2O, CH4, O2. A species may appear in only one of the two emission tables; hydrocarbons are given as mass because their carbon basis is ambiguous in ppm. The reports list the unit each species was given in.
+
+```toml
+[emissions_ppm]
+basis = "dry"
+NOx = 412.0
+H2 = 1500.0
 ```
 
 ### `[uncertainty]`

@@ -30,6 +30,7 @@ from combusta.emissions import (
     combustion_efficiency,
     emission_index,
     exhaust_composition,
+    mole_fraction_from_species_mass,
     species_mass_from_mole_fraction,
     specific_emission,
 )
@@ -330,6 +331,7 @@ __all__ = [
     "combustion_efficiency",
     "emission_index",
     "exhaust_composition",
+    "mole_fraction_from_species_mass",
     "species_mass_from_mole_fraction",
     "specific_emission",
     "DEFAULT_GCI_COVERAGE_FACTOR",

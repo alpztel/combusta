@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 First contact with real data: four ANSYS Forte closed-cycle runs of a hydrogen engine (open chamber and pre-chamber, two spark timings each). Solver output is not distributed; the checks run locally.
 
+### Added (emissions)
+- `[emissions_ppm]` case-file table with `basis = "wet" | "dry"`, converted to mass per cycle with `species_mass_from_mole_fraction`; the comparison and matched reports list the unit each species was given in. `mole_fraction_from_species_mass` is the inverse conversion. Closes #23.
+- `tests/test_24_emissions_ppm.py`.
+
 ### Added (matched comparison)
 - MBT comparisons propagate the MBT-timing uncertainty into every metric: `MatchedPoint.sensitivities` (PCHIP slope), `MBTResult.residual_dof` and `coverage_factor` (Student t, JCGM 100:2008 Annex G), `MatchedComparison.timing_uncertainties`; row uncertainties combine it in quadrature with the numerical uncertainty, and the matched report lists both parts. Closes #22.
 

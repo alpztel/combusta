@@ -50,6 +50,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from combusta.case import CycleTrace, EngineCase, OperatingPoint
+from combusta.emissions import SPECIES_MOLAR_MASS, species_mass_from_mole_fraction
 from combusta.exceptions import CaseFileError, CombustaError
 from combusta.io.forte_parser import THERMO_FIELDS, ColumnSpec, parse_thermo_csv
 from combusta.io.trace_csv import TRACE_FIELDS, parse_trace_csv
@@ -91,7 +92,8 @@ FUEL_ALIASES: Final[Mapping[str, Fuel]] = {
 
 _TOP_LEVEL_KEYS: Final[frozenset[str]] = frozenset({
     "name", "source", "description", "configuration", "geometry", "operating_point", "trace",
-    "scalars", "emissions_kg_per_cycle", "uncertainty", "metadata", "pre_chamber", "measurement",
+    "scalars", "emissions_kg_per_cycle", "emissions_ppm", "uncertainty", "metadata", "pre_chamber",
+    "measurement",
 })
 _TRACE_KEYS: Final[frozenset[str]] = frozenset({"file", "format", "wall_heat_loss_sign", "columns"})
 _PRE_CHAMBER_KEYS: Final[frozenset[str]] = frozenset({
@@ -352,6 +354,9 @@ def load_case(path: str | Path) -> LoadedCase:
         "wall_heat_loss_sign": f"{sign:+.0f}",
     })
 
+    emissions, emission_sources = _emissions(data, where, operating_point)
+    metadata.update({f"emission_source:{sp}": text for sp, text in emission_sources.items()})
+
     uncertainties = _numbers(_table(data, "uncertainty", where, required=False), f"{where} [uncertainty]")
     if any(u < 0.0 for u in uncertainties.values()):
         raise CaseFileError(f"{where} [uncertainty]: uncertainties must be >= 0.")
@@ -364,10 +369,7 @@ def load_case(path: str | Path) -> LoadedCase:
             trace=trace,
             source=source,
             scalars=_numbers(_table(data, "scalars", where, required=False), f"{where} [scalars]"),
-            emissions_kg_per_cycle=_numbers(
-                _table(data, "emissions_kg_per_cycle", where, required=False),
-                f"{where} [emissions_kg_per_cycle]",
-            ),
+            emissions_kg_per_cycle=emissions,
             metadata=metadata,
         )
     except (ValueError, CombustaError) as exc:
@@ -392,6 +394,40 @@ def load_case(path: str | Path) -> LoadedCase:
         pre_chamber=pre_chamber,
         measurement=_measurement(data, where),
     )
+
+
+def _emissions(data: Mapping[str, Any], where: str, op: OperatingPoint) -> tuple[dict[str, float], dict[str, str]]:
+    """Species masses per cycle from ``[emissions_kg_per_cycle]`` and ``[emissions_ppm]``, with their source units."""
+    masses = _numbers(_table(data, "emissions_kg_per_cycle", where, required=False),
+                      f"{where} [emissions_kg_per_cycle]")
+    if any(m < 0.0 for m in masses.values()):
+        raise CaseFileError(f"{where} [emissions_kg_per_cycle]: masses must be >= 0.")
+    sources = {sp: f"{m:g} kg per cycle" for sp, m in masses.items()}
+    table = _table(data, "emissions_ppm", where, required=False)
+    if not table:
+        return masses, sources
+    ppm_where = f"{where} [emissions_ppm]"
+    values = dict(table)
+    basis = values.pop("basis", None)
+    if basis not in ("wet", "dry"):
+        raise CaseFileError(f"{ppm_where}: 'basis' must be \"wet\" or \"dry\", got {basis!r}.")
+    ppm = _numbers(values, ppm_where)
+    if op.lambda_air is None or op.fuel_mass_per_cycle_kg is None:
+        raise CaseFileError(f"{ppm_where}: converting mole fractions needs operating_point.lambda_air and "
+                            "operating_point.fuel_mass_per_cycle_kg.")
+    for species, value in ppm.items():
+        if species in masses:
+            raise CaseFileError(f"{ppm_where}: '{species}' is also given in [emissions_kg_per_cycle].")
+        if species not in SPECIES_MOLAR_MASS:
+            raise CaseFileError(f"{ppm_where}: unknown species '{species}'; known: {sorted(SPECIES_MOLAR_MASS)}.")
+        if not 0.0 <= value < 1.0e6:
+            raise CaseFileError(f"{ppm_where}: '{species}' must lie in [0, 1e6) ppm, got {value:g}.")
+        masses[species] = species_mass_from_mole_fraction(
+            value * 1.0e-6, species, fuel=op.fuel, lambda_air=op.lambda_air,
+            fuel_mass_kg=op.fuel_mass_per_cycle_kg, basis=basis,
+        )
+        sources[species] = f"{value:g} ppm ({basis})"
+    return masses, sources
 
 
 def _measurement(data: Mapping[str, Any], where: str) -> PressureMeasurementUncertainty | None:

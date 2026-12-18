@@ -140,6 +140,19 @@ def _provenance_table(loaded: Sequence[LoadedCase]) -> list[str]:
     return lines
 
 
+def _emission_inputs_table(loaded: Sequence[LoadedCase]) -> list[str]:
+    """Exhaust species of every case with the unit in which the case file gave them (empty if none)."""
+    rows = [(item.case.name, key.removeprefix("emission_source:"), text)
+            for item in loaded for key, text in item.case.metadata.items() if key.startswith("emission_source:")]
+    if not rows:
+        return []
+    lines = ["", "Exhaust emissions as given in the case files (ppm values are converted to mass per cycle "
+             "with the complete-combustion exhaust amount at the global λ):", "",
+             "| Case | Species | Input |", "|---|---|---|"]
+    lines += [f"| {case} | {species} | {text} |" for case, species, text in rows]
+    return lines
+
+
 def render_report(
     loaded: Sequence[LoadedCase],
     comparison: CaseComparison,
@@ -165,7 +178,7 @@ def render_report(
             "> This comparison contains **synthetic verification data**. The numbers are not engineering results.",
             "",
         ]
-    lines += ["## Cases", ""] + _provenance_table(loaded) + [""]
+    lines += ["## Cases", ""] + _provenance_table(loaded) + _emission_inputs_table(loaded) + [""]
     lines += ["Case files:", ""] + [f"- `{item.case.name}`: `{_display_path(item.case_file)}`" for item in loaded] + [""]
 
     lines += ["## Data checks", ""]
@@ -406,7 +419,7 @@ def write_matched_report(
         timings = ", ".join(f"{t:g}" for t in sorted(sweep.values("ignition_timing")) if math.isfinite(t))
         lines.append(f"- **{sweep.name}**: {len(sweep.case_names)} cases"
                      + (f"; spark timings {timings} deg ATDC" if timings else ""))
-    lines += ["", "## Cases", ""] + _provenance_table(loaded) + [""]
+    lines += ["", "## Cases", ""] + _provenance_table(loaded) + _emission_inputs_table(loaded) + [""]
     lines += ["## Data checks", ""] + ([f"- {w}" for w in warnings] or ["- All checks passed."]) + [""]
     lines += ["## Results", "", comparison.to_markdown(), ""]
     lines += ["Values are interpolated with a monotone cubic (PCHIP) between the bracketing cases; "
