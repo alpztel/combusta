@@ -22,7 +22,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        # Line coverage is measured in one job only; the job names stay unchanged.
+        include:
+          - python-version: "3.12"
+            coverage: true
 
     env:
       MPLBACKEND: Agg
@@ -50,4 +54,21 @@ jobs:
       # The test suite also runs examples/altitude_sweep_demo.py end to end
       # (test_05_plotting_and_pipeline); --durations lists the slowest tests in the log.
       - name: Execute analytical thermodynamics, spray scaling & ASME GCI test suite
+        if: ${{ !matrix.coverage }}
         run: pytest -v --durations=15
+
+      - name: Execute the test suite with line coverage
+        if: ${{ matrix.coverage }}
+        run: pytest -v --durations=15 --cov=combusta --cov-report=term
+
+      # No floor is enforced yet (issue #27): the first measurements set it.
+      - name: Publish line coverage in the job summary
+        if: ${{ matrix.coverage }}
+        run: |
+          {
+            echo "## Line coverage of \`combusta\`"
+            echo
+            echo "Total: $(python -m coverage report --format=total)%"
+            echo
+            python -m coverage report --format=markdown --sort=cover
+          } >> "$GITHUB_STEP_SUMMARY"
