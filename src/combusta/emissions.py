@@ -131,6 +131,31 @@ def species_mass_from_mole_fraction(
     return x_wet * exhaust.total_moles * SPECIES_MOLAR_MASS[species]
 
 
+def mole_fraction_from_species_mass(
+    species_mass_kg: float,
+    species: str,
+    *,
+    fuel: Fuel,
+    lambda_air: float,
+    fuel_mass_kg: float,
+    basis: ConcentrationBasis = "wet",
+) -> float:
+    """Exhaust mole fraction [-] of ``species_mass_kg`` per cycle; inverse of
+    :func:`species_mass_from_mole_fraction` with the same exhaust model.
+    """
+    if not np.isfinite(species_mass_kg) or species_mass_kg < 0.0:
+        raise PhysicalBoundsError("species_mass_kg must be finite and >= 0.")
+    if species not in SPECIES_MOLAR_MASS:
+        raise KeyError(f"Unknown species '{species}'. Known: {sorted(SPECIES_MOLAR_MASS)}.")
+    exhaust = exhaust_composition(fuel, lambda_air, fuel_mass_kg)
+    x_wet = species_mass_kg / (exhaust.total_moles * SPECIES_MOLAR_MASS[species])
+    if basis == "dry":
+        return x_wet / (1.0 - exhaust.water_mole_fraction)
+    if basis == "wet":
+        return x_wet
+    raise ValueError("basis must be 'wet' or 'dry'.")
+
+
 def specific_emission(species_mass_kg: float, work_j: float) -> float:
     """Specific emission $m_i / W$ [kg/J]; multiply by 3.6e9 for g/kWh."""
     if work_j <= 0.0:
