@@ -17,7 +17,7 @@ and, for $p_T/p_0 \\le [2/(\\gamma+1)]^{\\gamma/(\\gamma-1)}$ (choked flow),
 $$\\dot m = \\frac{C_D A p_0}{\\sqrt{R T_0}}\\,\\gamma^{1/2}
   \\left(\\frac{2}{\\gamma + 1}\\right)^{(\\gamma+1)/(2(\\gamma-1))}.$$
 
-**Energy balance.** For a zone with mass $m$, frozen composition, $u(T)$, and a net
+**Energy balance.** For a zone with mass $m$, fixed composition, $u(T)$, and a net
 inflow $dm$ carrying specific enthalpy $h_f$ (the upstream zone's enthalpy), the
 First Law with $pV = mRT$ gives the apparent heat release
 
@@ -31,10 +31,45 @@ the wall heat loss of the zone. Mass exchange is taken from traced zone masses (
 temperatures) when available, otherwise from the orifice model integrated over the
 cycle.
 
-Assumptions: each zone has uniform state and frozen composition (no burned/unburned
-blending), the gas entering a zone takes on that zone's gas model, and the orifice
-flow is quasi-steady. With hydrogen the frozen composition biases the absolute heat
-release (see README, Section 3); timing quantities are less sensitive.
+**Burned/unburned composition.** With ``burned_mixture`` each zone is an ideal mixture
+of unburned charge and complete-combustion products at a common temperature, with
+burned mass fraction $y$ and properties blended as in the single-zone analysis
+(:func:`combusta.thermo.fuels.blend_burned_unburned`): $R = (1-y)R_u + yR_b$,
+$u = (1-y)u_u(T) + y\\,u_b(T)$ with absolute (formation-inclusive) energies. The flow
+carries the upstream zone's enthalpy $h_f$ and burned fraction $y_f$. With
+$dU = u\\,dm + m c_v\\,dT + m(u_b - u_u)\\,dy$ and
+$V dp + p dV = RT\\,dm + mR\\,dT + mT(R_b - R_u)\\,dy$, the First Law of the open zone,
+$dU = -p\\,dV + h_f\\,dm - \\delta Q_{ht}$, becomes
+
+$$\\underbrace{\\frac{V\\,dp}{\\gamma - 1} + \\frac{\\gamma\\,p\\,dV}{\\gamma - 1}
+  + \\left(u - c_v T - h_f\\right) dm + \\delta Q_{ht}}_{L} = m D\\,dy, \\qquad
+  D = u_u(T) - u_b(T) + c_v T \\frac{R_b - R_u}{R},$$
+
+with $\\gamma$, $c_v$, $u$ and $R$ blended at the zone's $y$ ($D$ is the quantity of
+:func:`combusta.thermo.heat_release.composition_change_factor`). The burned mass
+changes by inflow and by combustion, $m\\,dy = (y_f - y)\\,dm + m\\,d\\xi$, where $y_f = y$
+for outflow and $d\\xi$ is the mass fraction converted from unburned to burned. The
+chemical heat release at the reference temperature $T_0 = 298.15$ K,
+$dQ_{ch} = m\\,\\Delta h_c\\,d\\xi$ with $\\Delta h_c = h_u(T_0) - h_b(T_0)$, is therefore
+
+$$dQ_{ch} = \\frac{\\Delta h_c}{D}\\,L - \\Delta h_c\\,(y_f - y)\\,dm .$$
+
+The second term removes the energy that burned gas carried by the jet brings into the
+receiving zone; without it the main chamber would be credited with heat released in
+the pre-chamber. $y$ follows from $dy = L/(mD)$, integrated from $y = 0$ in both zones
+at the first crank angle; since $L$ and $D$ depend on $y$ (and, without mass traces,
+so do the zone masses), the profiles are found by fixed-point iteration as in the
+single-zone analysis. The relations follow from the First Law and the ideal-gas law
+(derived for Combusta, the open-zone extension of
+:func:`~combusta.thermo.heat_release.composition_change_factor`).
+
+Assumptions: each zone has a uniform state; both zones share one unburned charge (a
+passive or homogeneously fuelled pre-chamber), and residual gas present at the first
+crank angle is counted as part of that charge; the orifice flow is quasi-steady.
+Without ``burned_mixture`` each zone keeps the frozen unburned-charge gas model of
+earlier versions, and the gas entering a zone takes on that zone's gas model; with
+hydrogen this biases the absolute heat release (see README, Section 3), while timing
+quantities are less sensitive.
 """
 
 from __future__ import annotations
@@ -45,12 +80,13 @@ from typing import Literal, TypeAlias
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
-from scipy.integrate import solve_ivp, trapezoid
+from scipy.integrate import cumulative_trapezoid, solve_ivp, trapezoid
 from scipy.interpolate import CubicSpline
 
 from combusta.exceptions import PhysicalBoundsError
 from combusta.signal.filtering import compute_derivative
-from combusta.thermo.heat_release import extract_burn_fractions
+from combusta.thermo.fuels import blend_burned_unburned
+from combusta.thermo.heat_release import REFERENCE_TEMPERATURE_K, extract_burn_fractions
 from combusta.thermo.nasa_polynomials import NASAGasMixture
 
 FloatArray: TypeAlias = NDArray[np.float64]
@@ -149,16 +185,35 @@ def transfer_rate(
     p_a, t_a = np.asarray(p_pc, dtype=np.float64), np.asarray(t_pc, dtype=np.float64)
     p_b, t_b = np.asarray(p_mc, dtype=np.float64), np.asarray(t_mc, dtype=np.float64)
     cd = geometry.discharge_coefficient if discharge_coefficient is None else discharge_coefficient
-    out_pc = p_a >= p_b
-    p_up = np.where(out_pc, p_a, p_b)
-    p_dn = np.where(out_pc, p_b, p_a)
-    t_up = np.where(out_pc, t_a, t_b)
-    gamma = np.where(out_pc, mixture_pc.gamma(t_up), mixture_mc.gamma(t_up))
-    r_up = np.where(out_pc, mixture_pc.specific_gas_constant, mixture_mc.specific_gas_constant)
-    mdot = (
-        cd * geometry.flow_area_m2 * p_up / np.sqrt(r_up * t_up)
-        * _flow_function(np.minimum(p_dn / p_up, 1.0), gamma)
+    return _transfer(
+        p_a, t_a, p_b, t_b,
+        gamma_pc=mixture_pc.gamma(t_a), gamma_mc=mixture_mc.gamma(t_b),
+        r_pc=mixture_pc.specific_gas_constant, r_mc=mixture_mc.specific_gas_constant,
+        area_cd=cd * geometry.flow_area_m2, rpm=rpm,
     )
+
+
+def _transfer(
+    p_pc: FloatArray,
+    t_pc: FloatArray,
+    p_mc: FloatArray,
+    t_mc: FloatArray,
+    *,
+    gamma_pc: FloatArray,
+    gamma_mc: FloatArray,
+    r_pc: FloatArray | float,
+    r_mc: FloatArray | float,
+    area_cd: float,
+    rpm: float,
+) -> FloatArray:
+    """:func:`transfer_rate` with the zone properties given as arrays [kg/deg]."""
+    out_pc = p_pc >= p_mc
+    p_up = np.where(out_pc, p_pc, p_mc)
+    p_dn = np.where(out_pc, p_mc, p_pc)
+    t_up = np.where(out_pc, t_pc, t_mc)
+    gamma = np.where(out_pc, gamma_pc, gamma_mc)
+    r_up = np.where(out_pc, r_pc, r_mc)
+    mdot = area_cd * p_up / np.sqrt(r_up * t_up) * _flow_function(np.minimum(p_dn / p_up, 1.0), gamma)
     return np.asarray(np.where(out_pc, mdot, -mdot) / (6.0 * rpm), dtype=np.float64)
 
 
@@ -167,6 +222,80 @@ def _flow_function(ratio: FloatArray, gamma: FloatArray) -> FloatArray:
     r = np.maximum(ratio, critical_pressure_ratio(gamma))
     return np.asarray(
         r ** (1.0 / gamma) * np.sqrt(np.maximum(2.0 * gamma / (gamma - 1.0) * (1.0 - r ** ((gamma - 1.0) / gamma)), 0.0)),
+        dtype=np.float64,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _ZoneProperties:
+    """Gas properties of a zone on the crank-angle grid."""
+
+    r: FloatArray
+    gamma: FloatArray
+    cv: FloatArray
+    u: FloatArray
+    h: FloatArray
+
+
+@dataclass(frozen=True, slots=True)
+class _ZoneGas:
+    """Unburned charge, optionally blended with burned gas at burned mass fraction ``y``."""
+
+    unburned: NASAGasMixture
+    burned: NASAGasMixture | None = None
+
+    def r(self, y: FloatArray) -> FloatArray:
+        r_u = self.unburned.specific_gas_constant
+        if self.burned is None:
+            return np.full_like(y, r_u)
+        return np.asarray((1.0 - y) * r_u + y * self.burned.specific_gas_constant, dtype=np.float64)
+
+    def properties(self, t: FloatArray, y: FloatArray) -> _ZoneProperties:
+        gas_u = self.unburned
+        if self.burned is None:
+            return _ZoneProperties(r=np.full_like(t, gas_u.specific_gas_constant), gamma=gas_u.gamma(t),
+                                   cv=gas_u.cv(t), u=gas_u.internal_energy(t), h=gas_u.enthalpy(t))
+        blend = blend_burned_unburned(t, y, gas_u, self.burned)
+        u = (1.0 - y) * gas_u.internal_energy(t) + y * self.burned.internal_energy(t)
+        r = blend.r_specific_j_per_kg_k
+        return _ZoneProperties(r=r, gamma=blend.gamma, cv=blend.cv_j_per_kg_k, u=np.asarray(u, dtype=np.float64),
+                               h=np.asarray(u + r * t, dtype=np.float64))
+
+    def composition_derivative(self, t: FloatArray, props: _ZoneProperties) -> FloatArray:
+        """$D = u_u - u_b + c_v T (R_b - R_u) / R$ [J/kg] (module docstring)."""
+        assert self.burned is not None
+        gas_u, gas_b = self.unburned, self.burned
+        d = (gas_u.internal_energy(t) - gas_b.internal_energy(t)
+             + props.cv * t * (gas_b.specific_gas_constant - gas_u.specific_gas_constant) / props.r)
+        if np.any(d <= 0.0):
+            raise PhysicalBoundsError("Composition term D(T, y) <= 0: the burned gas releases no energy.")
+        return np.asarray(d, dtype=np.float64)
+
+    def heat_of_combustion(self) -> float:
+        """$\\Delta h_c = h_u(T_0) - h_b(T_0)$ per unit mass of charge [J/kg]."""
+        assert self.burned is not None
+        t0 = np.array([REFERENCE_TEMPERATURE_K])
+        dh = float((self.unburned.enthalpy(t0) - self.burned.enthalpy(t0))[0])
+        if dh <= 0.0:
+            raise PhysicalBoundsError("Unburned and burned mixtures give no heat of combustion.")
+        return dh
+
+
+def _apparent(
+    pressure_pa: FloatArray,
+    dp_dtheta: FloatArray,
+    volume_m3: FloatArray,
+    dv_dtheta: FloatArray,
+    temperature_k: FloatArray,
+    inflow_kg_per_deg: FloatArray,
+    inflow_enthalpy_j_per_kg: FloatArray,
+    props: _ZoneProperties,
+) -> FloatArray:
+    gamma = props.gamma
+    return np.asarray(
+        volume_m3 * dp_dtheta / (gamma - 1.0)
+        + gamma * pressure_pa * dv_dtheta / (gamma - 1.0)
+        + (props.u - props.cv * temperature_k - inflow_enthalpy_j_per_kg) * inflow_kg_per_deg,
         dtype=np.float64,
     )
 
@@ -181,16 +310,10 @@ def zone_apparent_heat_release(
     inflow_enthalpy_j_per_kg: FloatArray,
     mixture: NASAGasMixture,
 ) -> FloatArray:
-    """Apparent heat-release rate of an open single zone [J/deg] (module docstring)."""
-    gamma = mixture.gamma(temperature_k)
-    u = mixture.internal_energy(temperature_k)
-    cv = mixture.cv(temperature_k)
-    return np.asarray(
-        volume_m3 * dp_dtheta / (gamma - 1.0)
-        + gamma * pressure_pa * dv_dtheta / (gamma - 1.0)
-        + (u - cv * temperature_k - inflow_enthalpy_j_per_kg) * inflow_kg_per_deg,
-        dtype=np.float64,
-    )
+    """Apparent heat-release rate of an open single zone of fixed composition [J/deg] (module docstring)."""
+    props = _ZoneGas(mixture).properties(np.asarray(temperature_k, dtype=np.float64), np.zeros_like(temperature_k))
+    return _apparent(pressure_pa, dp_dtheta, volume_m3, dv_dtheta, temperature_k, inflow_kg_per_deg,
+                     inflow_enthalpy_j_per_kg, props)
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,13 +338,18 @@ class PreChamberResult:
     pre_chamber_temperature_k, main_chamber_temperature_k : NDArray[np.float64]
         Zone temperatures [K].
     dq_pc_gross_j_per_deg, dq_mc_gross_j_per_deg : NDArray[np.float64]
-        Gross heat-release rates of the zones [J/deg].
+        Gross heat-release rates of the zones [J/deg]. With burned/unburned composition
+        this is the chemical heat release at 298.15 K, comparable with $m_f Q_{LHV}$.
     dq_pc_apparent_j_per_deg, dq_mc_apparent_j_per_deg : NDArray[np.float64]
-        Apparent (net) heat-release rates [J/deg].
+        Apparent (net) heat-release rates [J/deg]: gross minus wall heat loss.
     mass_source : {"trace", "orifice"}
         Origin of the mass exchange.
     discharge_coefficient : float
         $C_D$ used for ``model_transfer_rate_kg_per_deg`` [-].
+    pre_chamber_burned_fraction, main_chamber_burned_fraction : NDArray[np.float64] | None
+        Burned mass fraction $y$ of each zone [-]; ``None`` with frozen composition.
+    property_iterations : int
+        Fixed-point iterations for the composition-dependent properties (0 when frozen).
     """
 
     crank_angle_deg: FloatArray
@@ -239,6 +367,9 @@ class PreChamberResult:
     dq_mc_gross_j_per_deg: FloatArray
     mass_source: MassSource
     discharge_coefficient: float
+    pre_chamber_burned_fraction: FloatArray | None = None
+    main_chamber_burned_fraction: FloatArray | None = None
+    property_iterations: int = 0
 
 
 def _as_trace(values: ArrayLike, shape: tuple[int, ...], name: str, *, positive: bool) -> FloatArray:
@@ -257,28 +388,37 @@ def _integrate_pc_mass(
     v_mc: FloatArray,
     geometry: PreChamberGeometry,
     rpm: float,
-    mixture_pc: NASAGasMixture,
-    mixture_mc: NASAGasMixture,
+    gas_pc: _ZoneGas,
+    gas_mc: _ZoneGas,
+    y_pc: FloatArray,
+    y_mc: FloatArray,
     trapped_mass_kg: float,
 ) -> FloatArray:
-    """Integrate the pre-chamber mass with the orifice model from a uniform initial temperature."""
-    r_pc, r_mc = mixture_pc.specific_gas_constant, mixture_mc.specific_gas_constant
+    """Integrate the pre-chamber mass with the orifice model from a uniform initial temperature.
+
+    The gas constant and $\\gamma$ of each zone follow its burned fraction, interpolated
+    linearly in crank angle.
+    """
+    r_pc0, r_mc0 = float(gas_pc.r(y_pc[:1])[0]), float(gas_mc.r(y_mc[:1])[0])
     # Uniform initial temperature: m_i = p_i V_i / (R_i T0) with m_pc + m_mc = m_total.
-    t0 = (p_pc[0] * geometry.volume_m3 / r_pc + p_mc[0] * v_mc[0] / r_mc) / trapped_mass_kg
-    m_pc0 = p_pc[0] * geometry.volume_m3 / (r_pc * t0)
+    t0 = (p_pc[0] * geometry.volume_m3 / r_pc0 + p_mc[0] * v_mc[0] / r_mc0) / trapped_mass_kg
+    m_pc0 = p_pc[0] * geometry.volume_m3 / (r_pc0 * t0)
     s_pc, s_mc, s_v = CubicSpline(theta, p_pc), CubicSpline(theta, p_mc), CubicSpline(theta, v_mc)
+    area_cd = geometry.discharge_coefficient * geometry.flow_area_m2
 
     def rhs(th: float, y: FloatArray) -> list[float]:
         m_pc = float(y[0])
         m_mc = trapped_mass_kg - m_pc
         if m_pc <= 0.0 or m_mc <= 0.0:
             raise PhysicalBoundsError("Orifice integration produced a non-positive zone mass.")
-        pp, pm = float(s_pc(th)), float(s_mc(th))
-        tp = pp * geometry.volume_m3 / (m_pc * r_pc)
-        tm = pm * float(s_v(th)) / (m_mc * r_mc)
-        x = transfer_rate(pp, tp, pm, tm, mixture_pc=mixture_pc, mixture_mc=mixture_mc,
-                          geometry=geometry, rpm=rpm)
-        return [-float(x)]
+        pp, pm = np.array([float(s_pc(th))]), np.array([float(s_mc(th))])
+        yp, ym = np.array([np.interp(th, theta, y_pc)]), np.array([np.interp(th, theta, y_mc)])
+        r_p, r_m = gas_pc.r(yp), gas_mc.r(ym)
+        tp = pp * geometry.volume_m3 / (m_pc * r_p)
+        tm = pm * float(s_v(th)) / (m_mc * r_m)
+        x = _transfer(pp, tp, pm, tm, gamma_pc=gas_pc.properties(tp, yp).gamma,
+                      gamma_mc=gas_mc.properties(tm, ym).gamma, r_pc=r_p, r_mc=r_m, area_cd=area_cd, rpm=rpm)
+        return [-float(x[0])]
 
     sol = solve_ivp(rhs, (float(theta[0]), float(theta[-1])), [m_pc0], t_eval=theta,
                     method="LSODA", rtol=1e-9, atol=1e-14)
@@ -297,6 +437,7 @@ def analyze_pre_chamber(
     rpm: float,
     mixture_pc: NASAGasMixture,
     mixture_mc: NASAGasMixture,
+    burned_mixture: NASAGasMixture | None = None,
     pre_chamber_mass_kg: ArrayLike | None = None,
     main_chamber_mass_kg: ArrayLike | None = None,
     pre_chamber_temperature_k: ArrayLike | None = None,
@@ -305,6 +446,8 @@ def analyze_pre_chamber(
     wall_heat_loss_pc_j_per_deg: ArrayLike | None = None,
     wall_heat_loss_mc_j_per_deg: ArrayLike | None = None,
     main_chamber_dv_dtheta_m3_per_deg: ArrayLike | None = None,
+    max_property_iterations: int = 50,
+    property_tolerance: float = 1e-6,
 ) -> PreChamberResult:
     """Heat release of pre-chamber and main chamber with orifice mass exchange.
 
@@ -317,61 +460,69 @@ def analyze_pre_chamber(
 
     Wall heat losses [J/deg] are positive when heat leaves the gas.
 
+    Parameters
+    ----------
+    mixture_pc, mixture_mc : NASAGasMixture
+        Unburned charge of each zone. With ``burned_mixture`` both must be the same
+        mixture (one charge for both volumes).
+    burned_mixture : NASAGasMixture | None, optional
+        Complete-combustion products of the charge (e.g. from ``make_product_mixture``).
+        When given, each zone tracks its burned mass fraction, the properties are
+        blended by it, burned gas carried by the jet is accounted for, and the gross
+        heat release is the chemical heat release at 298.15 K (module docstring).
+        ``None`` keeps the frozen unburned-charge model in both zones.
+    max_property_iterations : int, default=50
+        Maximum fixed-point iterations for the burned fractions.
+    property_tolerance : float, default=1e-6
+        Convergence threshold on $\\max|\\Delta y|$ over both zones [-].
+
     Raises
     ------
     ValueError
         Missing or inconsistent inputs.
     PhysicalBoundsError
-        Non-physical inputs or a failed mass integration.
+        Non-physical inputs, a failed mass integration, or burned fractions that do not
+        converge.
     """
     theta = np.asarray(crank_angle_deg, dtype=np.float64)
     if theta.ndim != 1 or theta.size < 5 or np.any(np.diff(theta) <= 0.0):
         raise ValueError("crank_angle_deg must be strictly increasing with at least 5 samples.")
     if not (np.isfinite(rpm) and rpm > 0.0):
         raise PhysicalBoundsError("rpm must be finite and > 0.")
+    if burned_mixture is not None:
+        if mixture_pc != mixture_mc:
+            raise ValueError(
+                "Burned/unburned composition needs one unburned charge for both volumes "
+                "(mixture_pc == mixture_mc); a separately fuelled pre-chamber is not supported."
+            )
+        if max_property_iterations < 1 or not property_tolerance > 0.0:
+            raise ValueError("max_property_iterations must be >= 1 and property_tolerance > 0.")
     shape = theta.shape
     p_pc = _as_trace(pre_chamber_pressure_pa, shape, "pre_chamber_pressure_pa", positive=True)
     p_mc = _as_trace(main_chamber_pressure_pa, shape, "main_chamber_pressure_pa", positive=True)
     v_mc = _as_trace(main_chamber_volume_m3, shape, "main_chamber_volume_m3", positive=True)
     v_pc = geometry.volume_m3
-    r_pc, r_mc = mixture_pc.specific_gas_constant, mixture_mc.specific_gas_constant
+    gas_pc, gas_mc = _ZoneGas(mixture_pc, burned_mixture), _ZoneGas(mixture_mc, burned_mixture)
 
     source: MassSource
+    m_pc_in = m_mc_in = t_pc_in = t_mc_in = None
     if pre_chamber_mass_kg is not None and main_chamber_mass_kg is not None:
-        m_pc = _as_trace(pre_chamber_mass_kg, shape, "pre_chamber_mass_kg", positive=True)
-        m_mc = _as_trace(main_chamber_mass_kg, shape, "main_chamber_mass_kg", positive=True)
+        m_pc_in = _as_trace(pre_chamber_mass_kg, shape, "pre_chamber_mass_kg", positive=True)
+        m_mc_in = _as_trace(main_chamber_mass_kg, shape, "main_chamber_mass_kg", positive=True)
         source = "trace"
     elif pre_chamber_temperature_k is not None and main_chamber_temperature_k is not None:
         t_pc_in = _as_trace(pre_chamber_temperature_k, shape, "pre_chamber_temperature_k", positive=True)
         t_mc_in = _as_trace(main_chamber_temperature_k, shape, "main_chamber_temperature_k", positive=True)
-        m_pc = p_pc * v_pc / (r_pc * t_pc_in)
-        m_mc = p_mc * v_mc / (r_mc * t_mc_in)
         source = "trace"
     elif trapped_mass_kg is not None:
         if not (np.isfinite(trapped_mass_kg) and trapped_mass_kg > 0.0):
             raise PhysicalBoundsError("trapped_mass_kg must be finite and > 0.")
-        m_pc = _integrate_pc_mass(theta, p_pc, p_mc, v_mc, geometry, rpm, mixture_pc, mixture_mc,
-                                  trapped_mass_kg)
-        m_mc = trapped_mass_kg - m_pc
         source = "orifice"
     else:
         raise ValueError(
             "Provide zone mass traces, zone temperature traces, or trapped_mass_kg for the orifice model."
         )
 
-    t_pc = p_pc * v_pc / (m_pc * r_pc)
-    t_mc = p_mc * v_mc / (m_mc * r_mc)
-    model_x = transfer_rate(p_pc, t_pc, p_mc, t_mc, mixture_pc=mixture_pc, mixture_mc=mixture_mc,
-                            geometry=geometry, rpm=rpm)
-    x = model_x if source == "orifice" else -compute_derivative(theta, m_pc)
-
-    gamma_up = np.where(p_pc >= p_mc, mixture_pc.gamma(t_pc), mixture_mc.gamma(t_mc))
-    ratio = np.minimum(p_pc, p_mc) / np.maximum(p_pc, p_mc)
-    choked = np.asarray(ratio <= critical_pressure_ratio(gamma_up))
-
-    # Enthalpy carried by the flow: that of the zone it leaves.
-    h_pc, h_mc = mixture_pc.enthalpy(t_pc), mixture_mc.enthalpy(t_mc)
-    h_flow = np.where(x >= 0.0, h_pc, h_mc)
     dp_pc = compute_derivative(theta, p_pc)
     dp_mc = compute_derivative(theta, p_mc)
     dv_mc = (
@@ -380,30 +531,124 @@ def analyze_pre_chamber(
         else _as_trace(main_chamber_dv_dtheta_m3_per_deg, shape, "main_chamber_dv_dtheta_m3_per_deg", positive=False)
     )
     zeros = np.zeros_like(theta)
-    dq_pc = zone_apparent_heat_release(p_pc, dp_pc, np.full_like(theta, v_pc), zeros, t_pc, -x, h_flow, mixture_pc)
-    dq_mc = zone_apparent_heat_release(p_mc, dp_mc, v_mc, dv_mc, t_mc, x, h_flow, mixture_mc)
+    v_pc_arr = np.full_like(theta, v_pc)
     q_w_pc = zeros if wall_heat_loss_pc_j_per_deg is None else _as_trace(
         wall_heat_loss_pc_j_per_deg, shape, "wall_heat_loss_pc_j_per_deg", positive=False)
     q_w_mc = zeros if wall_heat_loss_mc_j_per_deg is None else _as_trace(
         wall_heat_loss_mc_j_per_deg, shape, "wall_heat_loss_mc_j_per_deg", positive=False)
 
+    def evaluate(y_pc: FloatArray, y_mc: FloatArray) -> _TwoZoneState:
+        r_pc, r_mc = gas_pc.r(y_pc), gas_mc.r(y_mc)
+        if m_pc_in is not None and m_mc_in is not None:
+            m_pc, m_mc = m_pc_in, m_mc_in
+        elif t_pc_in is not None and t_mc_in is not None:
+            m_pc, m_mc = p_pc * v_pc / (r_pc * t_pc_in), p_mc * v_mc / (r_mc * t_mc_in)
+        else:
+            assert trapped_mass_kg is not None
+            m_pc = _integrate_pc_mass(theta, p_pc, p_mc, v_mc, geometry, rpm, gas_pc, gas_mc, y_pc, y_mc,
+                                      trapped_mass_kg)
+            m_mc = trapped_mass_kg - m_pc
+        t_pc = p_pc * v_pc / (m_pc * r_pc)
+        t_mc = p_mc * v_mc / (m_mc * r_mc)
+        props_pc, props_mc = gas_pc.properties(t_pc, y_pc), gas_mc.properties(t_mc, y_mc)
+        model_x = _transfer(p_pc, t_pc, p_mc, t_mc, gamma_pc=props_pc.gamma, gamma_mc=props_mc.gamma,
+                            r_pc=props_pc.r, r_mc=props_mc.r,
+                            area_cd=geometry.discharge_coefficient * geometry.flow_area_m2, rpm=rpm)
+        x = model_x if source == "orifice" else -compute_derivative(theta, m_pc)
+        # Enthalpy and burned fraction carried by the flow: those of the zone it leaves.
+        outflow_pc = x >= 0.0
+        h_flow = np.where(outflow_pc, props_pc.h, props_mc.h)
+        y_flow = np.where(outflow_pc, y_pc, y_mc)
+        app_pc = _apparent(p_pc, dp_pc, v_pc_arr, zeros, t_pc, -x, h_flow, props_pc)
+        app_mc = _apparent(p_mc, dp_mc, v_mc, dv_mc, t_mc, x, h_flow, props_mc)
+        return _TwoZoneState(m_pc=np.asarray(m_pc, dtype=np.float64), m_mc=np.asarray(m_mc, dtype=np.float64),
+                             t_pc=t_pc, t_mc=t_mc, props_pc=props_pc, props_mc=props_mc, x=np.asarray(x),
+                             model_x=model_x, y_flow=y_flow, apparent_pc=app_pc, apparent_mc=app_mc)
+
+    y_pc = y_mc = None
+    iterations = 0
+    if burned_mixture is None:
+        state = evaluate(zeros, zeros)
+        dq_pc_gross = state.apparent_pc + q_w_pc
+        dq_mc_gross = state.apparent_mc + q_w_mc
+    else:
+        y_pc, y_mc = zeros.copy(), zeros.copy()
+        change = math.inf
+        while True:
+            iterations += 1
+            state = evaluate(y_pc, y_mc)
+            d_pc = gas_pc.composition_derivative(state.t_pc, state.props_pc)
+            d_mc = gas_mc.composition_derivative(state.t_mc, state.props_mc)
+            # m D dy = L, integrated from y = 0 (module docstring).
+            y_pc_new = _burned_fraction(theta, (state.apparent_pc + q_w_pc) / (state.m_pc * d_pc))
+            y_mc_new = _burned_fraction(theta, (state.apparent_mc + q_w_mc) / (state.m_mc * d_mc))
+            change = max(float(np.max(np.abs(y_pc_new - y_pc))), float(np.max(np.abs(y_mc_new - y_mc))))
+            y_pc, y_mc = y_pc_new, y_mc_new
+            if change <= property_tolerance:
+                break
+            if iterations >= max_property_iterations:
+                raise PhysicalBoundsError(
+                    f"Burned fractions did not converge within {max_property_iterations} iterations "
+                    f"(last max|dy| = {change:.3e})."
+                )
+        state = evaluate(y_pc, y_mc)
+        dh_c = gas_pc.heat_of_combustion()
+        d_pc = gas_pc.composition_derivative(state.t_pc, state.props_pc)
+        d_mc = gas_mc.composition_derivative(state.t_mc, state.props_mc)
+        # dQ_ch = (dh_c / D) L - dh_c (y_f - y) dm, with dm_pc = -x and dm_mc = x.
+        dq_pc_gross = dh_c * ((state.apparent_pc + q_w_pc) / d_pc + (state.y_flow - y_pc) * state.x)
+        dq_mc_gross = dh_c * ((state.apparent_mc + q_w_mc) / d_mc - (state.y_flow - y_mc) * state.x)
+
+    x = state.x
+    gamma_up = np.where(p_pc >= p_mc, state.props_pc.gamma, state.props_mc.gamma)
+    ratio = np.minimum(p_pc, p_mc) / np.maximum(p_pc, p_mc)
+    choked = np.asarray(ratio <= critical_pressure_ratio(gamma_up))
+    dq_pc_gross = np.asarray(dq_pc_gross, dtype=np.float64)
+    dq_mc_gross = np.asarray(dq_mc_gross, dtype=np.float64)
+
     return PreChamberResult(
         crank_angle_deg=theta,
         pressure_difference_pa=p_pc - p_mc,
         transfer_rate_kg_per_deg=np.asarray(x, dtype=np.float64),
-        model_transfer_rate_kg_per_deg=model_x,
+        model_transfer_rate_kg_per_deg=state.model_x,
         choked=choked,
-        pre_chamber_mass_kg=np.asarray(m_pc, dtype=np.float64),
-        main_chamber_mass_kg=np.asarray(m_mc, dtype=np.float64),
-        pre_chamber_temperature_k=np.asarray(t_pc, dtype=np.float64),
-        main_chamber_temperature_k=np.asarray(t_mc, dtype=np.float64),
-        dq_pc_apparent_j_per_deg=dq_pc,
-        dq_mc_apparent_j_per_deg=dq_mc,
-        dq_pc_gross_j_per_deg=dq_pc + q_w_pc,
-        dq_mc_gross_j_per_deg=dq_mc + q_w_mc,
+        pre_chamber_mass_kg=state.m_pc,
+        main_chamber_mass_kg=state.m_mc,
+        pre_chamber_temperature_k=np.asarray(state.t_pc, dtype=np.float64),
+        main_chamber_temperature_k=np.asarray(state.t_mc, dtype=np.float64),
+        dq_pc_apparent_j_per_deg=dq_pc_gross - q_w_pc,
+        dq_mc_apparent_j_per_deg=dq_mc_gross - q_w_mc,
+        dq_pc_gross_j_per_deg=dq_pc_gross,
+        dq_mc_gross_j_per_deg=dq_mc_gross,
         mass_source=source,
         discharge_coefficient=geometry.discharge_coefficient,
+        pre_chamber_burned_fraction=y_pc,
+        main_chamber_burned_fraction=y_mc,
+        property_iterations=iterations,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class _TwoZoneState:
+    """Masses, temperatures, properties, transfer and apparent heat release for given burned fractions."""
+
+    m_pc: FloatArray
+    m_mc: FloatArray
+    t_pc: FloatArray
+    t_mc: FloatArray
+    props_pc: _ZoneProperties
+    props_mc: _ZoneProperties
+    x: FloatArray
+    model_x: FloatArray
+    y_flow: FloatArray
+    apparent_pc: FloatArray
+    apparent_mc: FloatArray
+
+
+def _burned_fraction(theta: FloatArray, dy_dtheta: FloatArray) -> FloatArray:
+    """Cumulative burned fraction from $y = 0$ at the first sample, clipped to [0, 1]."""
+    y = cumulative_trapezoid(dy_dtheta, theta, initial=0)
+    return np.asarray(np.clip(y, 0.0, 1.0), dtype=np.float64)
 
 
 def estimate_discharge_coefficient(

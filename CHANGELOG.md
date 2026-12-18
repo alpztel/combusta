@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 First contact with real data: four ANSYS Forte closed-cycle runs of a hydrogen engine (open chamber and pre-chamber, two spark timings each). Solver output is not distributed; the checks run locally.
 
+### Added (pre-chamber)
+- `analyze_pre_chamber(..., burned_mixture=...)`: each volume tracks its burned mass fraction, blends its properties by it, and accounts for burned gas carried by the jet; the gross heat release is the chemical heat release at 298.15 K (open-zone extension of `composition_change_factor`). New `PreChamberResult` fields `pre_chamber_burned_fraction`, `main_chamber_burned_fraction`, `property_iterations`. Closes #13.
+- `manufactured_pre_chamber_cycle(..., composition="burned_unburned", combustion_efficiency=...)`: manufactured two-volume cycle with burned/unburned composition.
+- `tests/test_25_prechamber_composition.py`.
+
+### Changed (pre-chamber)
+- `write_pre_chamber_report` and `analyze_case_pre_chamber` use burned/unburned composition by default (`variable_composition=True`), as the single-zone analysis does. On a manufactured hydrogen cycle at λ = 2 the frozen model missed the main-chamber heat release by about 6 %; reports of earlier versions are affected.
+
 ### Continuous integration
 - Python 3.14 added to the test matrix and the classifiers. The Python 3.12 job measures line coverage with `pytest-cov` and writes the total and the per-module table to the job summary; no floor is enforced yet. Closes #27.
 

@@ -183,8 +183,10 @@ class TestPreChamberCaseFiles:
         assert loaded.pre_chamber is not None
         assert loaded.pre_chamber.geometry == PC
         assert loaded.case.metadata["pre_chamber_sha256"] == loaded.pre_chamber.sha256
-        report = write_pre_chamber_report(path, tmp_path / "out")
+        # The cycle has frozen composition, so the frozen analysis must reproduce it.
+        report = write_pre_chamber_report(path, tmp_path / "out", variable_composition=False)
         assert report.result.mass_source == ("trace" if with_temperatures else "orifice")
+        assert report.result.pre_chamber_burned_fraction is None
         assert report.metrics.q_pc_gross_j == pytest.approx(cycle.q_pc_total_j, rel=2e-3)
         assert report.metrics.q_mc_gross_j == pytest.approx(cycle.q_mc_total_j, rel=1e-3)
         if with_temperatures:

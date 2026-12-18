@@ -19,6 +19,7 @@ here has ``source = "synthetic"``.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import math
 from pathlib import Path
@@ -340,7 +341,8 @@ class ManufacturedPreChamberCycle:
 
     All arrays share ``crank_angle_deg``. Heat-release rates are those prescribed in
     the forward integration [J/deg]; ``transfer_rate_kg_per_deg`` is the orifice mass
-    transfer from pre-chamber to main chamber [kg/deg].
+    transfer from pre-chamber to main chamber [kg/deg]. The burned mass fractions are
+    ``None`` for a frozen-composition cycle.
     """
 
     crank_angle_deg: FloatArray
@@ -359,6 +361,8 @@ class ManufacturedPreChamberCycle:
     q_mc_total_j: float
     trapped_mass_kg: float
     rpm: float
+    pre_chamber_burned_fraction: FloatArray | None = None
+    main_chamber_burned_fraction: FloatArray | None = None
 
 
 class _ScalarNasa:
@@ -389,6 +393,9 @@ class _ScalarNasa:
     def enthalpy(self, t: float) -> float:
         c = self._c(t)
         return self.r * (t * (c[0] + t * (0.5 * c[1] + t * (c[2] / 3.0 + t * (0.25 * c[3] + 0.2 * c[4] * t)))) + c[5])
+
+    def internal_energy(self, t: float) -> float:
+        return self.enthalpy(t) - self.r * t
 
 
 class _ScalarSliderCrank:
@@ -429,23 +436,43 @@ def manufactured_pre_chamber_cycle(
     mc_duration_deg: float = 30.0,
     theta_range_deg: tuple[float, float] = (-180.0, 180.0),
     resolution_deg: float = 0.25,
+    composition: Literal["frozen", "burned_unburned"] = "frozen",
+    combustion_efficiency: float = 1.0,
 ) -> ManufacturedPreChamberCycle:
     """Integrate a two-volume cycle with prescribed Wiebe heat release in each volume.
 
     The geometry describes the main chamber; the pre-chamber volume is added to it.
-    Both volumes use the unburned-charge gas model of ``fuel`` at ``lambda_air`` (frozen
-    composition, the same assumption as :func:`combusta.prechamber.analyze_pre_chamber`),
-    and exchange mass through the orifice model of :mod:`combusta.prechamber`. A fraction
+    With ``composition="frozen"`` both volumes use the unburned-charge gas model of
+    ``fuel`` at ``lambda_air`` (the frozen model of
+    :func:`combusta.prechamber.analyze_pre_chamber` without ``burned_mixture``). With
+    ``"burned_unburned"`` each volume is a mixture of that charge and its
+    complete-combustion products: the prescribed rate is the chemical heat release
+    $dQ_{ch} = m\\,\\Delta h_c\\,d\\xi$, the burned mass of each volume changes by
+    combustion and by the burned gas the flow carries, and the pressures follow from
+    $m D\\,dy = L$ (see :mod:`combusta.prechamber`). The volumes exchange mass through
+    the orifice model of :mod:`combusta.prechamber`. A fraction
     ``pc_energy_fraction`` of the fuel energy is released in the pre-chamber; by default
     the pre-chamber share of the charge at top dead centre for a uniform temperature,
-    V_pc / (V_pc + V_c), with V_c the main-chamber clearance volume. The result is a
-    manufactured solution for code verification, not a model of a real engine.
+    V_pc / (V_pc + V_c), with V_c the main-chamber clearance volume. The total heat
+    release is ``combustion_efficiency`` times the fuel energy $m_f Q_{LHV}$. With
+    burned/unburned composition a volume can only burn the unburned charge it holds:
+    the pre-chamber loses charge through the jet while it burns, so its share must lie
+    well below the default, and the efficiency below 1. The result is a manufactured
+    solution for code verification, not a model of a real engine.
+
+    Raises
+    ------
+    PhysicalBoundsError
+        With burned/unburned composition, when the prescribed heat release would burn
+        more than a volume contains (burned fraction above 1).
     """
     if pc_energy_fraction is None:
         v_c = geometry.displaced_volume_m3 / (geometry.compression_ratio - 1.0)
         pc_energy_fraction = pre_chamber.volume_m3 / (pre_chamber.volume_m3 + v_c)
     if not 0.0 < pc_energy_fraction < 1.0:
         raise PhysicalBoundsError("pc_energy_fraction must lie in (0, 1).")
+    if not 0.0 < combustion_efficiency <= 1.0:
+        raise PhysicalBoundsError("combustion_efficiency must lie in (0, 1].")
     theta = np.arange(theta_range_deg[0], theta_range_deg[1] + 0.5 * resolution_deg, resolution_deg)
     kin = geometry.evaluate(theta)
     mix = make_reactant_mixture(fuel, lambda_air)
@@ -454,7 +481,7 @@ def manufactured_pre_chamber_cycle(
     m_total = p_ivc_pa * (float(kin.volume_m3[0]) + v_pc) / (r * t_ivc_k)
     m_pc0 = p_ivc_pa * v_pc / (r * t_ivc_k)
     fuel_mass = m_total / (1.0 + lambda_air * fuel.stoichiometric_afr)
-    q_total = fuel_mass * fuel.lhv_j_per_kg
+    q_total = combustion_efficiency * fuel_mass * fuel.lhv_j_per_kg
     q_pc, q_mc = pc_energy_fraction * q_total, (1.0 - pc_energy_fraction) * q_total
     a = WIEBE_EFFICIENCY_A
     norm = 1.0 - math.exp(-a)
@@ -497,6 +524,15 @@ def manufactured_pre_chamber_cycle(
         dp_mc = (g_mc - 1.0) / v_mc * (dq_mc - g_mc / (g_mc - 1.0) * p_mc * dv - b_mc * x)
         return [dp_pc, dp_mc, -x]
 
+    if composition == "burned_unburned":
+        return _blended_pre_chamber_cycle(
+            theta, kin.volume_m3, kin.dv_dtheta_m3_per_deg, crank, pre_chamber, fuel, lambda_air, rpm,
+            p_ivc_pa, m_total, m_pc0, wiebe_rate,
+            ((pc_start_deg, pc_duration_deg, q_pc), (mc_start_deg, mc_duration_deg, q_mc)),
+        )
+    if composition != "frozen":
+        raise ValueError('composition must be "frozen" or "burned_unburned".')
+
     sol = solve_ivp(rhs, (float(theta[0]), float(theta[-1])), [p_ivc_pa, p_ivc_pa, m_pc0],
                     t_eval=theta, method="LSODA", rtol=1e-10, atol=[1e-4, 1e-4, 1e-15], max_step=0.05)
     if not sol.success:  # pragma: no cover
@@ -525,6 +561,114 @@ def manufactured_pre_chamber_cycle(
         q_mc_total_j=q_mc,
         trapped_mass_kg=m_total,
         rpm=rpm,
+    )
+
+
+def _blended_pre_chamber_cycle(
+    theta: FloatArray,
+    v_mc_arr: FloatArray,
+    dv_mc_arr: FloatArray,
+    crank: _ScalarSliderCrank,
+    pre_chamber: PreChamberGeometry,
+    fuel: Fuel,
+    lambda_air: float,
+    rpm: float,
+    p_ivc_pa: float,
+    m_total: float,
+    m_pc0: float,
+    wiebe_rate: Callable[[float, float, float, float], float],
+    burns: tuple[tuple[float, float, float], tuple[float, float, float]],
+) -> ManufacturedPreChamberCycle:
+    """Forward two-volume cycle with burned/unburned composition (see manufactured_pre_chamber_cycle)."""
+    gas_u = _ScalarNasa(make_reactant_mixture(fuel, lambda_air))
+    gas_b = _ScalarNasa(make_product_mixture(fuel, lambda_air))
+    r_u, r_b = gas_u.r, gas_b.r
+    dh_c = gas_u.enthalpy(REFERENCE_TEMPERATURE_K) - gas_b.enthalpy(REFERENCE_TEMPERATURE_K)
+    v_pc = pre_chamber.volume_m3
+    area_cd = pre_chamber.discharge_coefficient * pre_chamber.flow_area_m2
+    (pc_start, pc_dur, q_pc), (mc_start, mc_dur, q_mc) = burns
+
+    def zone(p: float, v: float, m: float, y: float) -> tuple[float, float, float, float, float, float]:
+        """Temperature, R, cv, gamma, u, and D of a zone."""
+        r = (1.0 - y) * r_u + y * r_b
+        t = p * v / (m * r)
+        cp = (1.0 - y) * gas_u.cp(t) + y * gas_b.cp(t)
+        cv = cp - r
+        u_u, u_b = gas_u.internal_energy(t), gas_b.internal_energy(t)
+        return t, r, cv, cp / cv, (1.0 - y) * u_u + y * u_b, u_u - u_b + cv * t * (r_b - r_u) / r
+
+    def flow(state: FloatArray, th: float) -> tuple[float, float, float, tuple[float, ...], tuple[float, ...]]:
+        """Transfer pc -> mc [kg/deg], enthalpy and burned fraction it carries, and both zone states."""
+        p_pc, p_mc, m_pc, mb_pc, mb_mc = (float(v) for v in state)
+        m_mc = m_total - m_pc
+        if m_pc <= 0.0 or m_mc <= 0.0:
+            raise PhysicalBoundsError("Forward integration produced a non-positive zone mass.")
+        y_pc, y_mc = mb_pc / m_pc, mb_mc / m_mc
+        zp = zone(p_pc, v_pc, m_pc, y_pc)
+        zm = zone(p_mc, crank(th)[0], m_mc, y_mc)
+        if p_pc >= p_mc:
+            p_up, p_dn, z_up, y_up, sign = p_pc, p_mc, zp, y_pc, 1.0
+        else:
+            p_up, p_dn, z_up, y_up, sign = p_mc, p_pc, zm, y_mc, -1.0
+        t_up, r_up, _, g_up, u_up, _ = z_up
+        ratio = max(p_dn / p_up, (2.0 / (g_up + 1.0)) ** (g_up / (g_up - 1.0)))
+        f = ratio ** (1.0 / g_up) * math.sqrt(max(2.0 * g_up / (g_up - 1.0) * (1.0 - ratio ** ((g_up - 1.0) / g_up)), 0.0))
+        x = sign * area_cd * p_up / math.sqrt(r_up * t_up) * f / (6.0 * rpm)
+        return x, u_up + r_up * t_up, y_up, (*zp, y_pc, m_pc), (*zm, y_mc, m_mc)
+
+    def rhs(th: float, state: FloatArray) -> list[float]:
+        x, h_f, y_f, zp, zm = flow(state, th)
+        v_mc, dv = crank(th)
+        dqc_pc = wiebe_rate(th, pc_start, pc_dur, q_pc)
+        dqc_mc = wiebe_rate(th, mc_start, mc_dur, q_mc)
+        dmb_pc = -x * y_f + dqc_pc / dh_c
+        dmb_mc = x * y_f + dqc_mc / dh_c
+        dp = []
+        for (t, _, cv, g, u, d, y, m), p, v, dv_k, dm, dmb in (
+            (zp, float(state[0]), v_pc, 0.0, -x, dmb_pc),
+            (zm, float(state[1]), v_mc, dv, x, dmb_mc),
+        ):
+            dy = (dmb - y * dm) / m
+            # L = m D dy (module docstring of combusta.prechamber), solved for dp.
+            dp.append((g - 1.0) / v * (m * d * dy - (u - cv * t - h_f) * dm - g / (g - 1.0) * p * dv_k))
+        return [dp[0], dp[1], -x, dmb_pc, dmb_mc]
+
+    sol = solve_ivp(rhs, (float(theta[0]), float(theta[-1])), [p_ivc_pa, p_ivc_pa, m_pc0, 0.0, 0.0],
+                    t_eval=theta, method="LSODA", rtol=1e-10,
+                    atol=[1e-4, 1e-4, 1e-15, 1e-15, 1e-15], max_step=0.05)
+    if not sol.success:  # pragma: no cover
+        raise RuntimeError(f"Forward integration failed: {sol.message}")
+    p_pc, p_mc, m_pc, mb_pc, mb_mc = (np.asarray(sol.y[i], dtype=np.float64) for i in range(5))
+    m_mc = m_total - m_pc
+    y_pc, y_mc = mb_pc / m_pc, mb_mc / m_mc
+    if float(max(y_pc.max(), y_mc.max())) > 1.0:
+        raise PhysicalBoundsError(
+            "The prescribed heat release burns more than a volume contains; lower it or pc_energy_fraction."
+        )
+    t_pc = p_pc * v_pc / (m_pc * ((1.0 - y_pc) * r_u + y_pc * r_b))
+    t_mc = p_mc * v_mc_arr / (m_mc * ((1.0 - y_mc) * r_u + y_mc * r_b))
+    x = np.array([flow(sol.y[:, i], float(th))[0] for i, th in enumerate(theta)])
+    dq_pc = np.array([wiebe_rate(float(t), pc_start, pc_dur, q_pc) for t in theta])
+    dq_mc = np.array([wiebe_rate(float(t), mc_start, mc_dur, q_mc) for t in theta])
+    return ManufacturedPreChamberCycle(
+        crank_angle_deg=theta,
+        pre_chamber_pressure_pa=p_pc,
+        main_chamber_pressure_pa=p_mc,
+        main_chamber_volume_m3=v_mc_arr,
+        main_chamber_dv_dtheta_m3_per_deg=dv_mc_arr,
+        pre_chamber_mass_kg=m_pc,
+        main_chamber_mass_kg=m_mc,
+        pre_chamber_temperature_k=t_pc,
+        main_chamber_temperature_k=t_mc,
+        transfer_rate_kg_per_deg=x,
+        dq_pc_j_per_deg=dq_pc,
+        dq_mc_j_per_deg=dq_mc,
+        q_pc_total_j=q_pc,
+        q_mc_total_j=q_mc,
+        trapped_mass_kg=m_total,
+        rpm=rpm,
+        pre_chamber_burned_fraction=y_pc,
+        main_chamber_burned_fraction=y_mc,
     )
 
 

@@ -182,7 +182,7 @@ Declares a pre-chamber engine for `combusta prechamber`. The case trace then des
 
 `[pre_chamber.columns]` maps the pre-chamber signals with the same syntax as `[trace.columns]` (fields `crank_angle`, `pressure`, `temperature`, `wall_heat_loss`). If the signals are in the trace file itself, `pressure` must be mapped explicitly, otherwise the main-chamber pressure would be found by its alias. Signals on a different crank-angle grid are interpolated linearly onto the trace grid; they must cover it.
 
-Zone masses come from the pre-chamber and main-chamber temperatures when both are exported; otherwise the orifice model is integrated with `operating_point.trapped_mass_kg`, which is then the total mass of both volumes. `lambda_air` is required (gas model of both volumes).
+Zone masses come from the pre-chamber and main-chamber temperatures when both are exported; otherwise the orifice model is integrated with `operating_point.trapped_mass_kg`, which is then the total mass of both volumes. `lambda_air` is required (gas model of both volumes): both volumes share that charge, and each tracks its burned mass fraction (burned/unburned composition, as in the single-zone analysis).
 
 ```toml
 [pre_chamber]
