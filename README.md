@@ -89,6 +89,8 @@ Runtime dependencies are NumPy, SciPy, pandas, and Matplotlib. The `dev` extra a
 
 ### From case files on the command line
 
+The [tutorial](docs/tutorial.md) walks through the whole workflow on manufactured data: generating cases, a grid uncertainty, a comparison, matched-CA50 and MBT sweeps, a pre-chamber case, and the measurement uncertainty. Every command in it is executed by the test suite.
+
 Each engine case is a directory with its trace file and a `case.toml` that states geometry, operating point, and how to read the trace ([format reference](docs/case-file.md)). Two manufactured example cases are included:
 
 ```bash
@@ -113,7 +115,7 @@ combusta matched open/*/ prechamber/*/ --ca50 8 --out matched
 combusta matched open/*/ prechamber/*/ --mbt --out matched_mbt
 ```
 
-Metrics are interpolated within each sweep (no extrapolation); the MBT timing comes from a quadratic fit of gross IMEP around the sweep maximum, and its uncertainty is carried into every metric at MBT ([Section 9](#9-case-comparison)).
+Wildcard patterns such as `open/*/` also work in PowerShell and `cmd`, which pass them on unexpanded: Combusta expands them itself. Metrics are interpolated within each sweep (no extrapolation); the MBT timing comes from a quadratic fit of gross IMEP around the sweep maximum, and its uncertainty is carried into every metric at MBT ([Section 9](#9-case-comparison)).
 
 ### Analyze a pre-chamber case
 
@@ -715,8 +717,10 @@ Verification checks that the equations are implemented correctly; it says nothin
 | `test_24_emissions_ppm` | Round trip ppm → mass → ppm on wet and dry basis for hydrogen and iso-octane; dry basis gives $`(1 - x_\mathrm{H_2O})`$ times the wet mass; an `[emissions_ppm]` case table gives the same masses, emission indices, and specific emissions as the direct conversion and a mass input; the report shows each source unit; invalid tables are rejected | Closed form |
 | `test_25_prechamber_composition` | A manufactured two-volume hydrogen cycle with burned/unburned composition and burned gas in the jet conserves mass and absolute energy, and its burned mass times $`\Delta h_c`$ equals the prescribed heat release; the frozen-composition analysis is biased by more than 3 % (main chamber), the composition analysis recovers both heat releases (within 0.02 % from masses or temperatures, 0.2 % with the orifice model), the burned fractions, and CA50; the main chamber is not credited with jet burned gas before its own ignition; case-file report | Manufactured solution; First Law |
 | `test_26_thesis_output` | PDF and SVG figures have the right file signature and are byte-identical when written twice; the Markdown report embeds SVG and links PDF; the LaTeX table has one row per metric and one column per case, the values, differences, and markers of the Markdown table, escaped case names and symbols, exponents in $`\times 10^{n}`$ form, and a caption that explains the markers and flags synthetic data; `table.tex` of the comparison and matched reports; `--figure-format` on the command line | File formats; table contents |
+| `test_27_tutorial` | Every `python` and `combusta` block of `docs/tutorial.md` runs in order in an empty directory and writes the reports it describes; the attached grid uncertainty reaches the comparison table; matching CA50 reduces the peak-pressure difference as the text states; the MBT report includes the timing contribution; wildcard patterns are expanded in sorted order and a pattern without a match is an error | Tutorial; command line |
+| `test_28_integrator_robustness` | The manufactured pre-chamber cycles need fewer than 2·10⁵ right-hand-side evaluations and agree to 1e-7 when the initial pressure changes by ±1e-12 (the orifice flow is not Lipschitz at equal pressures; LSODA needed 2.5·10⁶ evaluations) | Integrator robustness |
 
-At the time of writing, 423 tests pass on Python 3.11 to 3.14 (one further module runs only on local ANSYS Forte output, see below), the package type-checks cleanly with pyrefly, and the tests execute about 93 % of the lines of `combusta` (measured with `pytest-cov`; the Python 3.12 job publishes the figure in its summary).
+At the time of writing, 427 tests pass on Python 3.11 to 3.14 (one further module runs only on local ANSYS Forte output, see below), the package type-checks cleanly with pyrefly, and the tests execute about 93 % of the lines of `combusta` (measured with `pytest-cov`; the Python 3.12 job publishes the figure in its summary).
 
 ## Example: synthetic altitude sweep
 
