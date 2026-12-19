@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 First contact with real data: four ANSYS Forte closed-cycle runs of a hydrogen engine (open chamber and pre-chamber, two spark timings each). Solver output is not distributed; the checks run locally.
 
+### Added (reports)
+- `--figure-format png|pdf|svg` for `compare`, `matched`, and `prechamber` (`figure_format=` in the report functions). PDF and SVG carry no creation date (byte-identical when rewritten); PDF figures embed TrueType fonts. The Markdown report embeds SVG and links PDF.
+- `CaseComparison.to_latex()`, `MatchedComparison.to_latex()` (`rows_to_latex`, `latex_escape`) and `table.tex` next to `report.md` and `matched_report.md`: booktabs table in display units, significance markers explained in the caption. `ComparisonReport.table_path`, `MatchedReport.table_path`. Closes #24.
+- `tests/test_26_thesis_output.py`.
+
 ### Added (pre-chamber)
 - `analyze_pre_chamber(..., burned_mixture=...)`: each volume tracks its burned mass fraction, blends its properties by it, and accounts for burned gas carried by the jet; the gross heat release is the chemical heat release at 298.15 K (open-zone extension of `composition_change_factor`). New `PreChamberResult` fields `pre_chamber_burned_fraction`, `main_chamber_burned_fraction`, `property_iterations`. Closes #13.
 - `manufactured_pre_chamber_cycle(..., composition="burned_unburned", combustion_efficiency=...)`: manufactured two-volume cycle with burned/unburned composition.

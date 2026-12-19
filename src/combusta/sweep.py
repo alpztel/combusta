@@ -60,7 +60,9 @@ from combusta.compare import (
     CycleMetrics,
     build_comparison_rows,
     compute_cycle_metrics,
+    latex_escape,
     rows_to_dataframe,
+    rows_to_latex,
     rows_to_markdown,
 )
 from combusta.exceptions import CombustaError
@@ -485,6 +487,21 @@ class MatchedComparison:
                              f"{'–' if k is None else f'{k:.2f}'} | {res.residual_rms * 1e-5:.3g} |")
             lines += self._timing_table(digits)
         return "\n".join(lines)
+
+    def to_latex(self, *, digits: int = 4, caption: str | None = None, label: str | None = "tab:matched") -> str:
+        """The comparison table as a LaTeX ``table`` (booktabs); the caption states the matching condition.
+
+        In MBT mode the row uncertainties used for the markers include the propagated
+        MBT-timing uncertainty, as in :meth:`to_markdown`.
+        """
+        condition = self.describe()
+        if self.mode == "mbt":
+            condition += (" Uncertainties include the MBT-timing contribution." if any(self.timing_uncertainties)
+                          else " The MBT timing has no uncertainty estimate (three-point fits).")
+        # ``caption`` is LaTeX source; the generated condition is plain text and is escaped.
+        text = latex_escape(condition) if caption is None else f"{caption.rstrip('.')}. {latex_escape(condition)}"
+        return rows_to_latex(self.case_names, self.baseline_index, self.rows, self.contains_synthetic,
+                             digits=digits, caption=text, label=label)
 
     def _timing_table(self, digits: int) -> list[str]:
         """Expanded MBT-timing contribution per metric (rows where any configuration has one)."""
