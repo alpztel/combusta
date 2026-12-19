@@ -199,6 +199,7 @@ print(result.summary())
 | `combusta.case` | `EngineCase`, `OperatingPoint`, `CycleTrace`; provenance (`cfd`, `test_bench`, `model_1d`, `synthetic`); Forte adapter; volume consistency check |
 | `combusta.casefile` | `load_case`: engine cases from `case.toml` files with strict key checking and trace provenance (SHA-256) |
 | `combusta.compare` | `compute_cycle_metrics`, `compare_cases`, `uncertainty_from_gci`; Markdown and pandas output |
+| `combusta.multicycle` | Multi-cycle traces: pegging to a reference pressure or to a polytropic compression, cycle statistics (mean, COV and LNV of IMEP, percentiles, Type A uncertainty, lag-1 autocorrelation), mean cycle, misfire and partial-burn classification |
 | `combusta.measurement` | Uncertainty of cycle metrics from pressure-measurement errors (TDC phasing, pegging offset, gain, noise, optional thermal shock): linear budget and Monte Carlo |
 | `combusta.thermal_shock` | Thermal-shock error of piezoelectric transducers: gross-IMEP correlations (Rai et al., 1999) and the pressure error from the diaphragm temperature (Lee et al., 2005) |
 | `combusta.prechamber` | Two-volume pre-chamber analysis: isentropic orifice flow, open-system heat release of both volumes with burned/unburned composition and burned gas carried by the jet, jet timing and mass, discharge-coefficient fit |
@@ -685,6 +686,55 @@ T(z) = T_0 - L z,\quad P(z) = P_0\left(\frac{T(z)}{T_0}\right)^{g_0/(R L)};
 T = 216.65\ \mathrm{K},\quad P(z) = P_{11}\exp\!\left(-\frac{g_0 (z - z_{11})}{R\,T}\right)
 ```
 
+### 15. Multi-cycle analysis
+
+`MultiCycleTrace` holds consecutive cycles on one crank-angle grid, and `analyze_cycles` evaluates every cycle with the analysis of Sections 3 and 5. A piezoelectric transducer measures pressure changes, so the absolute level of every cycle has to be set ("pegging"). Randolph (1990) reviews nine pegging procedures and compares four of them. Combusta implements these four; each adds a constant offset $`\Delta p_i`$ to cycle $`i`$ and is applied cycle by cycle:
+
+| Function | Procedure (Randolph, 1990) | Assumption |
+|---|---|---|
+| `peg_to_reference_pressure` | 1: pressure at inlet BDC equals the intake manifold absolute pressure (Randolph averaged IBDC and ±1°, `window_deg=1`) | untuned intake or low speed |
+| `peg_to_mean_pressure` | 2: mean pressure over a window, such as the exhaust stroke, equals the exhaust back-pressure (Randolph: 40° after BDC to 40° before TDC) | untuned exhaust or low speed |
+| `peg_polytropic(..., polytropic_exponent=n)` | 3: polytropic compression with a fixed exponent | polytropic compression, known $`n`$ |
+| `peg_polytropic(..., polytropic_exponent=None)` | 4: polytropic compression, exponent estimated per cycle | polytropic compression |
+
+For the polytropic methods, $`(p_j + \Delta p)\,V_j^{\,n} = C`$ over a window between inlet valve closing and the start of combustion makes the measured pressure linear in $`V^{-n}`$. The offset follows from least squares on the pressure residuals (da Silva et al., 2019, Eq. 5; Zhang & Shen, 2017, Eq. 4):
+
+```math
+p_j = -\Delta p + C\,V_j^{-n},
+\qquad
+\Delta p = \frac{p_2 V_2^{\,n} - p_1 V_1^{\,n}}{V_1^{\,n} - V_2^{\,n}} \ \text{(two samples)}
+```
+
+Residuals in pressure match additive measurement noise. A fit of $`p V^n`$ against $`V^n`$ weights the noise by $`V^n`$. With 15 samples between 91° and 49° BTDC and 2 kPa noise, that fit scatters the offset by 1.96 kPa against 1.69 kPa for the pressure residuals.
+
+**Choosing the exponent.** A fixed exponent is only as good as its value, so Combusta gives no default. Randolph reports 1.25–1.35 as the usual range, quoting Hohenberg and Killmann's 1.32 for homogeneous-charge and 1.27 for diesel engines. da Silva et al. (2019) found 1.31–1.33 on a diesel engine. How strongly the pegged level depends on $`n`$ can be seen on a manufactured hydrogen cycle at $`\lambda = 2`$ (adiabatic compression from 1 bar):
+
+- $`n = 1.39`$, close to $`\gamma`$ of the charge, gives zero offset;
+- $`n = 1.36`$ shifts the level by 7 kPa (7 % of the intake pressure);
+- $`n = 1.33`$ shifts it by 14.5 kPa (15 %).
+
+**Variable exponent.** With `polytropic_exponent=None`, the exponent and the offset are estimated together by nonlinear least squares (Zhang & Shen, 2017, Eq. 12). The offset and $`C`$ are linear for a given $`n`$, so only $`n`$ is searched. Randolph found this variant "considerably worse", and da Silva et al. report its sensitivity to noise. In the manufactured test with 1.5 kPa noise, it scatters the offset 4.4 times more than the true fixed exponent. The estimated exponents are returned for checking.
+
+**Practical guidance.** On his engine, Randolph found IBDC pegging best. For tuned manifolds, where intake or exhaust pressure waves make the reference wrong, he recommends the fixed-exponent polytropic method. In da Silva et al.'s diesel engine, the least-squares method scattered least and the fixed-point method most. Randolph concludes that the choice of procedure matters less than thermal shock of the transducer. Simultaneous correction of TDC and pressure offsets from heat-release integrals (Žvar Baškovič et al., 2017) needs a heat-transfer model and is not implemented.
+
+For each metric with $`N`$ finite cycle values $`x_i`$, the statistics are:
+
+- the mean $`\bar x`$ and the sample standard deviation $`s`$;
+- $`\mathrm{COV} = s/\bar x`$ and the lowest normalized value $`\mathrm{LNV} = \min_i x_i/\bar x`$, both for IMEP;
+- the 5th, 50th, and 95th percentiles;
+- the Type A standard uncertainty of the mean, $`s/\sqrt N`$ (JCGM 100:2008, Sec. 4.2), which assumes independent cycles;
+- the lag-1 autocorrelation as a check of that assumption:
+
+```math
+r_1 = \frac{\sum_{i=1}^{N-1} (x_i - \bar x)(x_{i+1} - \bar x)}{\sum_{i=1}^{N} (x_i - \bar x)^2}
+```
+
+A clearly positive $`r_1`$, for example from residual gas linking consecutive cycles, means that $`s/\sqrt N`$ is too small. How many cycles are enough depends on the engine and the metric. da Silva et al. (2019) needed 250–700 cycles for the COV of IMEP of a diesel engine, taking it as stable once it stayed within 3 % of its 1000-cycle value. `cov_convergence` applies that criterion to the recorded cycles. It shows whether the record has settled relative to itself, not whether it is long enough in absolute terms. `CycleStatistics.standard_uncertainty(u_B)` combines the Type A value with a Type B part such as the pressure-measurement uncertainty of Section 8, giving $`u_D`$ for a validation.
+
+The metrics of the ensemble-averaged pressure trace are reported as well. Gross IMEP is linear in pressure, so the mean cycle has the mean IMEP; nonlinear metrics such as the peak pressure and the burn angles differ.
+
+A cycle can be classified by its gross heat release relative to the median cycle: misfire below one threshold, partial burn below another. Definitions in the literature differ, so both thresholds are required arguments without defaults.
+
 ## Verification
 
 Verification checks that the equations are implemented correctly; it says nothing about how well the models represent a real engine (that is validation). Each check compares the code against a closed-form solution, a conservation law, or independently published data, never against output of the code itself.
@@ -720,8 +770,9 @@ Verification checks that the equations are implemented correctly; it says nothin
 | `test_27_tutorial` | Every `python` and `combusta` block of `docs/tutorial.md` runs in order in an empty directory and writes the reports it describes; the attached grid uncertainty reaches the comparison table; matching CA50 reduces the peak-pressure difference as the text states; the MBT report includes the timing contribution; wildcard patterns are expanded in sorted order and a pattern without a match is an error | Tutorial; command line |
 | `test_28_integrator_robustness` | The manufactured pre-chamber cycles need fewer than 2·10⁵ right-hand-side evaluations and agree to 1e-7 when the initial pressure changes by ±1e-12 (the orifice flow is not Lipschitz at equal pressures; LSODA needed 2.5·10⁶ evaluations) | Integrator robustness |
 | `test_29_docs_site` | Every module of `combusta` has an API reference entry and every reference page is in the navigation; the README formulation converts to MathJax syntax completely (inline and display math, links into `docs/`, section links) | Documentation |
+| `test_30_multicycle` | Known pegging offsets recovered from the inlet-BDC pressure and from a window mean; offsets of an exactly polytropic compression recovered by the least-squares and two-point fits, and the exponents and offsets of cycles with different exponents by the variable-exponent fit; under additive pressure noise the pressure-residual fit scatters less than a fit of $`pV^n`$, and the variable exponent scatters the offset more than a fixed one; the pegged level depends on the exponent; the CA50 of manufactured cycles with normally distributed start of combustion matches the closed-form Wiebe value per cycle (0.05°) and in mean and standard deviation; the mean cycle has the mean gross IMEP; COV, LNV, percentiles, Type A uncertainty, and the COV convergence follow their definitions; lag-1 autocorrelation of AR(1) sequences (ρ = 0.6 and 0); misfires and a partial burn found at their known positions | Randolph (1990); da Silva et al. (2019); Zhang & Shen (2017); manufactured cycles |
 
-At the time of writing, 431 tests pass on Python 3.11 to 3.14 (one further module runs only on local ANSYS Forte output, see below), the package type-checks cleanly with pyrefly, and the tests execute about 93 % of the lines of `combusta` (measured with `pytest-cov`; the Python 3.12 job publishes the figure in its summary).
+At the time of writing, 448 tests pass on Python 3.11 to 3.14 (one further module runs only on local ANSYS Forte output, see below), the package type-checks cleanly with pyrefly, and the tests execute about 93 % of the lines of `combusta` (measured with `pytest-cov`; the Python 3.12 job publishes the figure in its summary).
 
 ## Example: synthetic altitude sweep
 
@@ -762,6 +813,7 @@ Within 0.85 ms after injection the Hiroyasu-Arai tip does not reach the 38 mm bo
 - **Knock.** MAPO and ringing intensity need a local pressure signal; spatially averaged CFD pressure removes the acoustic modes.
 - **GCI with adaptive meshing.** Adaptive mesh refinement is not a systematic refinement, and both the GCI and the least-squares procedure assume geometrically similar grids characterized by one cell size. The least-squares procedure tolerates the resulting scatter but cannot remove a lack of similarity; uncertainties from cell counts of AMR runs should be interpreted with care. A time-step study needs an explicitly controlled time step; with CFL-limited adaptive time stepping (as in ANSYS Forte), scaling the CFL limits is not by itself a systematic refinement. Roache (2009, Sec. 8.11) instead repeats the run with the stored adaptive time-step sequence scaled by a factor, which requires a solver that accepts a prescribed time-step history.
 - **Exergy.** The budget uses a single gas model of constant composition.
+- **Multi-cycle analysis.** The Type A uncertainty of a cycle mean assumes independent cycles (check $`r_1`$); polytropic pegging is only as good as the exponent given; misfire and partial-burn thresholds must be chosen by the user. There is no reader for multi-cycle test-bench files yet.
 - **Pre-chamber.** Each volume is one zone of uniform state; burned/unburned composition assumes one charge for both volumes (no separately fuelled pre-chamber) and counts residual gas as unburned charge; the orifice flow is quasi-steady with a constant discharge coefficient; the main-chamber trace must exclude the pre-chamber volume.
 - **Matched comparison.** MBT is defined on gross IMEP, assuming friction and pumping work independent of spark timing; the MBT-timing uncertainty is propagated to first order, which assumes a smooth metric near MBT; targets outside a sweep are rejected.
 - **Measurement uncertainty.** Encoder resolution and geometry errors are not modeled. Thermal shock is covered for gross-work metrics only, by correlations calibrated on one spark-ignition engine; the Monte Carlo trial count is too small for coverage intervals.
@@ -772,7 +824,7 @@ Within 0.85 ms after injection the Hiroyasu-Arai tip does not reach the 38 mm bo
 Planned work is tracked as issues in the [v0.5.0 milestone](https://github.com/alpztel/combusta/milestone/1).
 
 - Validation on test-bench data and further ANSYS Forte cases (grid studies, pre-chamber region outputs).
-- Multi-cycle test-bench analysis: cycle averaging, coefficient of variation, pressure pegging.
+- Multi-cycle test-bench files: a reader for an example export (the statistics core, Section 15, is done).
 - Readers for further CFD and 1D formats.
 
 ## Development
@@ -855,62 +907,65 @@ ANSYS and Forte are trademarks of their respective owner; Combusta is an indepen
 11. Randolph, A. L. (1990). Methods of processing cylinder-pressure transducer signals to maximize data accuracy. *SAE Technical Paper* 900170. https://doi.org/10.4271/900170
 12. Rai, H. S., Brunt, M. F. J., & Loader, C. P. (1999). Quantification and reduction of IMEP errors resulting from pressure transducer thermal shock in an S.I. engine. *SAE Technical Paper* 1999-01-1329. https://doi.org/10.4271/1999-01-1329
 13. Lee, S., Bae, C., Prucka, R., Fernandes, G., Filipi, Z. S., & Assanis, D. N. (2005). Quantification of thermal shock in a piezoelectric pressure transducer. *SAE Technical Paper* 2005-01-2092. https://doi.org/10.4271/2005-01-2092
+14. da Silva, M. J., de Oliveira, A., & Sodré, J. R. (2019). Analysis of processing methods for combustion pressure measurement in a diesel engine. *Journal of the Brazilian Society of Mechanical Sciences and Engineering*, 41, 282. https://doi.org/10.1007/s40430-019-1785-9
+15. Zhang, Y., & Shen, T. (2017). In-cylinder pressure pegging algorithm based on cyclic polytropic coefficient learning. *International Journal of Automotive Engineering*, 8(2), 79–86. https://doi.org/10.20485/jsaeijae.8.2_79
+16. Žvar Baškovič, U., Vihar, R., Mele, I., & Katrašnik, T. (2017). A new method for simultaneous determination of the TDC offset and the pressure offset in fired cylinders of an internal combustion engine. *Energies*, 10(1), 143. https://doi.org/10.3390/en10010143
 
 **Thermochemical data**
 
-14. Gordon, S., & McBride, B. J. (1994). *Computer Program for Calculation of Complex Chemical Equilibrium Compositions and Applications. I. Analysis*. NASA Reference Publication 1311.
-15. McBride, B. J., Zehe, M. J., & Gordon, S. (2002). *NASA Glenn Coefficients for Calculating Thermodynamic Properties of Individual Species*. NASA/TP-2002-211556.
-16. Smith, G. P., Golden, D. M., Frenklach, M., Moriarty, N. W., Eiteneer, B., Goldenberg, M., Bowman, C. T., Hanson, R. K., Song, S., Gardiner, W. C., Lissianski, V. V., & Qin, Z. *GRI-Mech 3.0*. http://combustion.berkeley.edu/gri-mech/
-17. Chase, M. W. (1998). *NIST-JANAF Thermochemical Tables* (4th ed.). Journal of Physical and Chemical Reference Data, Monograph 9.
-18. Ruscic, B., & Bross, D. H. *Active Thermochemical Tables (ATcT)*. Argonne National Laboratory. https://atct.anl.gov
-19. Wieser, M. E., & Berglund, M. (2009). Atomic weights of the elements 2007 (IUPAC Technical Report). *Pure and Applied Chemistry*, 81(11), 2131–2156.
+17. Gordon, S., & McBride, B. J. (1994). *Computer Program for Calculation of Complex Chemical Equilibrium Compositions and Applications. I. Analysis*. NASA Reference Publication 1311.
+18. McBride, B. J., Zehe, M. J., & Gordon, S. (2002). *NASA Glenn Coefficients for Calculating Thermodynamic Properties of Individual Species*. NASA/TP-2002-211556.
+19. Smith, G. P., Golden, D. M., Frenklach, M., Moriarty, N. W., Eiteneer, B., Goldenberg, M., Bowman, C. T., Hanson, R. K., Song, S., Gardiner, W. C., Lissianski, V. V., & Qin, Z. *GRI-Mech 3.0*. http://combustion.berkeley.edu/gri-mech/
+20. Chase, M. W. (1998). *NIST-JANAF Thermochemical Tables* (4th ed.). Journal of Physical and Chemical Reference Data, Monograph 9.
+21. Ruscic, B., & Bross, D. H. *Active Thermochemical Tables (ATcT)*. Argonne National Laboratory. https://atct.anl.gov
+22. Wieser, M. E., & Berglund, M. (2009). Atomic weights of the elements 2007 (IUPAC Technical Report). *Pure and Applied Chemistry*, 81(11), 2131–2156.
 
 **Auto-ignition**
 
-20. Wolfer, H. H. (1938). Der Zündverzug im Dieselmotor. *VDI-Forschungsheft* 392.
-21. Livengood, J. C., & Wu, P. C. (1955). Correlation of autoignition phenomena in internal combustion engines and rapid compression machines. *Fifth Symposium (International) on Combustion*, 347–356. https://doi.org/10.1016/S0082-0784(55)80047-1
-22. Hardenberg, H. O., & Hase, F. W. (1979). An empirical formula for computing the pressure rise delay of a fuel from its cetane number and from the relevant parameters of direct-injection diesel engines. *SAE Technical Paper* 790493. https://doi.org/10.4271/790493
-23. Assanis, D. N., Filipi, Z. S., Fiveland, S. B., & Syrimis, M. (2003). A predictive ignition delay correlation under steady-state and transient operation of a direct injection diesel engine. *Journal of Engineering for Gas Turbines and Power*, 125(2), 450–457. https://doi.org/10.1115/1.1563238
+23. Wolfer, H. H. (1938). Der Zündverzug im Dieselmotor. *VDI-Forschungsheft* 392.
+24. Livengood, J. C., & Wu, P. C. (1955). Correlation of autoignition phenomena in internal combustion engines and rapid compression machines. *Fifth Symposium (International) on Combustion*, 347–356. https://doi.org/10.1016/S0082-0784(55)80047-1
+25. Hardenberg, H. O., & Hase, F. W. (1979). An empirical formula for computing the pressure rise delay of a fuel from its cetane number and from the relevant parameters of direct-injection diesel engines. *SAE Technical Paper* 790493. https://doi.org/10.4271/790493
+26. Assanis, D. N., Filipi, Z. S., Fiveland, S. B., & Syrimis, M. (2003). A predictive ignition delay correlation under steady-state and transient operation of a direct injection diesel engine. *Journal of Engineering for Gas Turbines and Power*, 125(2), 450–457. https://doi.org/10.1115/1.1563238
 
 **Fuel sprays**
 
-24. Hiroyasu, H., & Arai, M. (1990). Structures of fuel sprays in diesel engines. *SAE Technical Paper* 900475. https://doi.org/10.4271/900475
-25. Naber, J. D., & Siebers, D. L. (1996). Effects of gas density and vaporization on penetration and dispersion of diesel sprays. *SAE Technical Paper* 960034. https://doi.org/10.4271/960034
-26. Siebers, D. L. (1999). Scaling liquid-phase fuel penetration in diesel sprays based on mixing-limited vaporization. *SAE Technical Paper* 1999-01-0528. https://doi.org/10.4271/1999-01-0528
-27. Pickett, L. M., Manin, J., Genzale, C. L., Siebers, D. L., Musculus, M. P. B., & Idicheria, C. A. (2011). Relationship between diesel fuel spray vapor penetration/dispersion and local fuel mixture fraction. *SAE International Journal of Engines*, 4(1), 764–799. https://doi.org/10.4271/2011-01-0686
+27. Hiroyasu, H., & Arai, M. (1990). Structures of fuel sprays in diesel engines. *SAE Technical Paper* 900475. https://doi.org/10.4271/900475
+28. Naber, J. D., & Siebers, D. L. (1996). Effects of gas density and vaporization on penetration and dispersion of diesel sprays. *SAE Technical Paper* 960034. https://doi.org/10.4271/960034
+29. Siebers, D. L. (1999). Scaling liquid-phase fuel penetration in diesel sprays based on mixing-limited vaporization. *SAE Technical Paper* 1999-01-0528. https://doi.org/10.4271/1999-01-0528
+30. Pickett, L. M., Manin, J., Genzale, C. L., Siebers, D. L., Musculus, M. P. B., & Idicheria, C. A. (2011). Relationship between diesel fuel spray vapor penetration/dispersion and local fuel mixture fraction. *SAE International Journal of Engines*, 4(1), 764–799. https://doi.org/10.4271/2011-01-0686
 
 **Second-Law analysis**
 
-28. Kotas, T. J. (1995). *The Exergy Method of Thermal Plant Analysis* (reprint ed.). Krieger Publishing.
-29. Caton, J. A. (2000). A review of investigations using the second law of thermodynamics to study internal-combustion engines. *SAE Technical Paper* 2000-01-1081. https://doi.org/10.4271/2000-01-1081
-30. Rakopoulos, C. D., & Giakoumis, E. G. (2006). Second-law analyses applied to internal combustion engines operation. *Progress in Energy and Combustion Science*, 32(1), 2–47.
+31. Kotas, T. J. (1995). *The Exergy Method of Thermal Plant Analysis* (reprint ed.). Krieger Publishing.
+32. Caton, J. A. (2000). A review of investigations using the second law of thermodynamics to study internal-combustion engines. *SAE Technical Paper* 2000-01-1081. https://doi.org/10.4271/2000-01-1081
+33. Rakopoulos, C. D., & Giakoumis, E. G. (2006). Second-law analyses applied to internal combustion engines operation. *Progress in Energy and Combustion Science*, 32(1), 2–47.
 
 **Verification, validation, and uncertainty**
 
-31. Roache, P. J. (1998). *Verification and Validation in Computational Science and Engineering*. Hermosa Publishers.
-32. Celik, I. B., Ghia, U., Roache, P. J., Freitas, C. J., Coleman, H., & Raad, P. E. (2008). Procedure for estimation and reporting of uncertainty due to discretization in CFD applications. *Journal of Fluids Engineering*, 130(7), 078001. https://doi.org/10.1115/1.2960953
-33. ASME (2009). *V&V 20-2009: Standard for Verification and Validation in Computational Fluid Dynamics and Heat Transfer*. American Society of Mechanical Engineers.
-34. JCGM (2008). *JCGM 100:2008 — Evaluation of measurement data: Guide to the expression of uncertainty in measurement*. Joint Committee for Guides in Metrology.
-35. JCGM (2008). *JCGM 101:2008 — Evaluation of measurement data: Supplement 1 to the "Guide to the expression of uncertainty in measurement" — Propagation of distributions using a Monte Carlo method*. Joint Committee for Guides in Metrology.
-36. National Institute of Standards and Technology (2020). *A Summary of Industrial Verification, Validation, and Uncertainty Quantification Procedures in Computational Fluid Dynamics*. NIST IR 8298. https://doi.org/10.6028/NIST.IR.8298
-37. Eça, L., & Hoekstra, M. (2014). A procedure for the estimation of the numerical uncertainty of CFD calculations based on grid refinement studies. *Journal of Computational Physics*, 262, 104–130. https://doi.org/10.1016/j.jcp.2014.01.006
-38. Celik, I., Klein, M., Freitag, M., & Janicka, J. (2006). Assessment measures for URANS/DES/LES: an overview with applications. *Journal of Turbulence*, 7, N48. https://doi.org/10.1080/14685240600794379
-39. Roy, C. J. (2005). Review of code and solution verification procedures for computational simulation. *Journal of Computational Physics*, 205(1), 131–156. https://doi.org/10.1016/j.jcp.2004.10.036
-40. Oberkampf, W. L., & Roy, C. J. (2010). *Verification and Validation in Scientific Computing*. Cambridge University Press.
-41. Stern, F., Wilson, R. V., Coleman, H. W., & Paterson, E. G. (2001). Comprehensive approach to verification and validation of CFD simulations—Part 1: Methodology and procedures. *Journal of Fluids Engineering*, 123, 793–802.
-42. Eça, L., Vaz, G., Toxopeus, S. L., & Hoekstra, M. (2019). Numerical errors in unsteady flow simulations. *Journal of Verification, Validation and Uncertainty Quantification*, 4(2), 021001. https://doi.org/10.1115/1.4043975
-43. Roache, P. J. (2009). *Fundamentals of Verification and Validation*. Hermosa Publishers.
+34. Roache, P. J. (1998). *Verification and Validation in Computational Science and Engineering*. Hermosa Publishers.
+35. Celik, I. B., Ghia, U., Roache, P. J., Freitas, C. J., Coleman, H., & Raad, P. E. (2008). Procedure for estimation and reporting of uncertainty due to discretization in CFD applications. *Journal of Fluids Engineering*, 130(7), 078001. https://doi.org/10.1115/1.2960953
+36. ASME (2009). *V&V 20-2009: Standard for Verification and Validation in Computational Fluid Dynamics and Heat Transfer*. American Society of Mechanical Engineers.
+37. JCGM (2008). *JCGM 100:2008 — Evaluation of measurement data: Guide to the expression of uncertainty in measurement*. Joint Committee for Guides in Metrology.
+38. JCGM (2008). *JCGM 101:2008 — Evaluation of measurement data: Supplement 1 to the "Guide to the expression of uncertainty in measurement" — Propagation of distributions using a Monte Carlo method*. Joint Committee for Guides in Metrology.
+39. National Institute of Standards and Technology (2020). *A Summary of Industrial Verification, Validation, and Uncertainty Quantification Procedures in Computational Fluid Dynamics*. NIST IR 8298. https://doi.org/10.6028/NIST.IR.8298
+40. Eça, L., & Hoekstra, M. (2014). A procedure for the estimation of the numerical uncertainty of CFD calculations based on grid refinement studies. *Journal of Computational Physics*, 262, 104–130. https://doi.org/10.1016/j.jcp.2014.01.006
+41. Celik, I., Klein, M., Freitag, M., & Janicka, J. (2006). Assessment measures for URANS/DES/LES: an overview with applications. *Journal of Turbulence*, 7, N48. https://doi.org/10.1080/14685240600794379
+42. Roy, C. J. (2005). Review of code and solution verification procedures for computational simulation. *Journal of Computational Physics*, 205(1), 131–156. https://doi.org/10.1016/j.jcp.2004.10.036
+43. Oberkampf, W. L., & Roy, C. J. (2010). *Verification and Validation in Scientific Computing*. Cambridge University Press.
+44. Stern, F., Wilson, R. V., Coleman, H. W., & Paterson, E. G. (2001). Comprehensive approach to verification and validation of CFD simulations—Part 1: Methodology and procedures. *Journal of Fluids Engineering*, 123, 793–802.
+45. Eça, L., Vaz, G., Toxopeus, S. L., & Hoekstra, M. (2019). Numerical errors in unsteady flow simulations. *Journal of Verification, Validation and Uncertainty Quantification*, 4(2), 021001. https://doi.org/10.1115/1.4043975
+46. Roache, P. J. (2009). *Fundamentals of Verification and Validation*. Hermosa Publishers.
 
 **Signal processing and interpolation**
 
-44. Savitzky, A., & Golay, M. J. E. (1964). Smoothing and differentiation of data by simplified least squares procedures. *Analytical Chemistry*, 36(8), 1627–1639. https://doi.org/10.1021/ac60214a047
-45. Fornberg, B. (1988). Generation of finite difference formulas on arbitrarily spaced grids. *Mathematics of Computation*, 51(184), 699–706. https://doi.org/10.1090/S0025-5718-1988-0935077-0
-46. Fritsch, F. N., & Carlson, R. E. (1980). Monotone piecewise cubic interpolation. *SIAM Journal on Numerical Analysis*, 17(2), 238–246. https://doi.org/10.1137/0717021
+47. Savitzky, A., & Golay, M. J. E. (1964). Smoothing and differentiation of data by simplified least squares procedures. *Analytical Chemistry*, 36(8), 1627–1639. https://doi.org/10.1021/ac60214a047
+48. Fornberg, B. (1988). Generation of finite difference formulas on arbitrarily spaced grids. *Mathematics of Computation*, 51(184), 699–706. https://doi.org/10.1090/S0025-5718-1988-0935077-0
+49. Fritsch, F. N., & Carlson, R. E. (1980). Monotone piecewise cubic interpolation. *SIAM Journal on Numerical Analysis*, 17(2), 238–246. https://doi.org/10.1137/0717021
 
 **Standards and data sources**
 
-47. ISO 2533:1975. *Standard Atmosphere*. International Organization for Standardization.
-48. ISO 8178-1. *Reciprocating internal combustion engines — Exhaust emission measurement — Part 1: Test-bed measurement systems of gaseous and particulate emissions*. International Organization for Standardization.
-49. U.S. Code of Federal Regulations, Title 40, Part 1065. *Engine-Testing Procedures*.
-50. Thompson, A., & Taylor, B. N. (2008). *Guide for the Use of the International System of Units (SI)*. NIST Special Publication 811.
-51. Engine Combustion Network. Sandia National Laboratories. https://ecn.sandia.gov
+50. ISO 2533:1975. *Standard Atmosphere*. International Organization for Standardization.
+51. ISO 8178-1. *Reciprocating internal combustion engines — Exhaust emission measurement — Part 1: Test-bed measurement systems of gaseous and particulate emissions*. International Organization for Standardization.
+52. U.S. Code of Federal Regulations, Title 40, Part 1065. *Engine-Testing Procedures*.
+53. Thompson, A., & Taylor, B. N. (2008). *Guide for the Use of the International System of Units (SI)*. NIST Special Publication 811.
+54. Engine Combustion Network. Sandia National Laboratories. https://ecn.sandia.gov
