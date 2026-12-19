@@ -38,7 +38,7 @@ nav:
       - Case data and case files: reference/cases.md
       - Comparison and sweeps: reference/comparison.md
       - Pre-chamber analysis: reference/prechamber.md
-      - Measurement uncertainty: reference/measurement.md
+      - Measurement and multi-cycle: reference/measurement.md
       - Thermodynamics: reference/thermo.md
       - Verification and validation: reference/vv.md
       - Readers: reference/io.md
