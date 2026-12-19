@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
+import glob
 from pathlib import Path
 import sys
 
@@ -219,6 +220,31 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def expand_case_patterns(paths: Sequence[Path]) -> list[Path]:
+    """Expand wildcard patterns (``*``, ``?``, ``[...]``) that the shell left unexpanded.
+
+    POSIX shells expand ``sweeps/*/*`` before the command runs; PowerShell and ``cmd``
+    pass the pattern on unchanged. A path that exists is kept as it is; a pattern is
+    replaced by its matches in sorted order.
+
+    Raises
+    ------
+    FileNotFoundError
+        A pattern that matches nothing.
+    """
+    out: list[Path] = []
+    for path in paths:
+        text = str(path)
+        if path.exists() or not any(ch in text for ch in "*?["):
+            out.append(path)
+            continue
+        matches = sorted(glob.glob(text))
+        if not matches:
+            raise FileNotFoundError(f"No case matches the pattern '{text}'.")
+        out.extend(Path(m) for m in matches)
+    return out
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point of the ``combusta`` command; returns the process exit code."""
     for stream in (sys.stdout, sys.stderr):
@@ -228,6 +254,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             reconfigure(errors="replace")
     parser = build_parser()
     args = parser.parse_args(argv)
+    if getattr(args, "command", None) in ("compare", "matched"):
+        try:
+            args.cases = expand_case_patterns(args.cases)
+        except FileNotFoundError as exc:
+            parser.error(str(exc))
     if getattr(args, "command", None) == "compare" and len(args.cases) < 2:
         parser.error("compare needs at least two cases.")
     if getattr(args, "command", None) == "matched" and len(args.cases) < 4:

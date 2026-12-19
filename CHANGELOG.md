@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 First contact with real data: four ANSYS Forte closed-cycle runs of a hydrogen engine (open chamber and pre-chamber, two spark timings each). Solver output is not distributed; the checks run locally.
 
+### Added (documentation)
+- `docs/tutorial.md`: end-to-end walkthrough on manufactured data (generate cases, inspect, grid uncertainty, comparison, matched CA50 and MBT, pre-chamber, measurement uncertainty, reading the reports). `tests/test_27_tutorial.py` runs every block, so the tutorial cannot go stale. Closes #25.
+- The command line expands wildcard patterns of case paths itself (`expand_case_patterns`), so `combusta matched sweeps/*/*` also works in PowerShell and `cmd`.
+
 ### Added (reports)
 - `--figure-format png|pdf|svg` for `compare`, `matched`, and `prechamber` (`figure_format=` in the report functions). PDF and SVG carry no creation date (byte-identical when rewritten); PDF figures embed TrueType fonts. The Markdown report embeds SVG and links PDF.
 - `CaseComparison.to_latex()`, `MatchedComparison.to_latex()` (`rows_to_latex`, `latex_escape`) and `table.tex` next to `report.md` and `matched_report.md`: booktabs table in display units, significance markers explained in the caption. `ComparisonReport.table_path`, `MatchedReport.table_path`. Closes #24.
