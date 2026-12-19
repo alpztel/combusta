@@ -14,10 +14,10 @@ The library is verified against closed-form results and manufactured solutions; 
 
 ## Installation
 
-Combusta requires Python 3.11 or later and is not published on PyPI. To use a tagged release, install it from GitHub:
+Combusta requires Python 3.11 or later and is published on [PyPI](https://pypi.org/project/combusta/):
 
 ```bash
-python -m pip install "combusta @ git+https://github.com/alpztel/combusta.git@v0.4.0"
+python -m pip install combusta
 ```
 
 The source, issue tracker, releases, and changelog are on [GitHub](https://github.com/alpztel/combusta).

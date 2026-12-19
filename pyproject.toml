@@ -4,9 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "combusta"
-version = "0.4.0"
+version = "0.5.0"
 description = "Fuel-agnostic engine cycle analysis for CFD and test-bench data: heat release, case comparison at matched CA50 or MBT, two-volume pre-chamber analysis, emissions, and ASME V&V 20 uncertainty and validation."
-readme = "README.md"
+readme = {file = "PYPI_README.md", content-type = "text/markdown"}
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]

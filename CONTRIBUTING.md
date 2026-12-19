@@ -93,7 +93,7 @@ Then:
 
 ## Releases
 
-Combusta follows [Semantic Versioning](https://semver.org/). While the version is 0.x, minor releases may change the public API; such changes are listed in the changelog. A release consists of a version bump in `pyproject.toml`, `src/combusta/__init__.py`, and `CITATION.cff`, a dated changelog section, an annotated `vX.Y.Z` tag, and a GitHub release whose wheel and source distribution are built by the release workflow.
+Combusta follows [Semantic Versioning](https://semver.org/). While the version is 0.x, minor releases may change the public API; such changes are listed in the changelog. A release consists of a version bump in `pyproject.toml`, `src/combusta/__init__.py`, `CITATION.cff`, and the README status line and citation (`tests/test_31_packaging.py` checks that they agree), a dated changelog section, an annotated `vX.Y.Z` tag, and a GitHub release. Publishing the GitHub release starts the release workflow, which builds and checks the wheel and source distribution, attests their provenance, attaches them to the release, and publishes them to PyPI by trusted publishing (environment `pypi`, no stored token). A version can be uploaded to PyPI only once, so check the release candidate before publishing the release. The PyPI project description is `PYPI_README.md`; keep its links absolute.
 
 ## License
 
