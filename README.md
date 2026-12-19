@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/alpztel/combusta/actions/workflows/ci_validation.yml/badge.svg)](https://github.com/alpztel/combusta/actions/workflows/ci_validation.yml)
 [![Release](https://img.shields.io/github/v/release/alpztel/combusta?color=4477AA)](https://github.com/alpztel/combusta/releases/latest)
+[![PyPI](https://img.shields.io/pypi/v/combusta?color=4477AA)](https://pypi.org/project/combusta/)
 [![Python 3.11 | 3.12 | 3.13 | 3.14](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-004488.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-117733.svg)](LICENSE)
 [![Typed: PEP 561](https://img.shields.io/badge/typing-PEP%20561%20%7C%20pyrefly-DDAA33.svg)](src/combusta/py.typed)
@@ -10,7 +11,7 @@
 **Combusta** is a Python library for the analysis of internal combustion engine cycles from simulation and test-bench data. It reduces crank-angle-resolved pressure traces to standard cycle metrics, compares engine configurations side by side, post-processes exhaust emissions, and quantifies numerical and validation uncertainty following ASME V&V 20. Thermodynamic properties are fuel-agnostic: any C<sub>x</sub>H<sub>y</sub>O<sub>z</sub> fuel, including hydrogen, is supported at any air-excess ratio, and every quantity is held in SI units.
 
 > [!IMPORTANT]
-> **Project status — 0.4.0 (alpha).** Every model is verified against closed-form solutions and published reference data (see [Verification](#verification)). The readers and the single-zone analysis have been checked against four ANSYS Forte runs of a hydrogen engine (IMEP, peak pressure, and wall heat loss agree with the solver's own summary within 0.5 %, 0.01 %, and 1 %), but the library has **not yet been validated against engine measurements**. Treat results as research-grade until such validation is available.
+> **Project status — 0.5.0 (alpha).** Every model is verified against closed-form solutions and published reference data (see [Verification](#verification)). The readers and the single-zone analysis have been checked against four ANSYS Forte runs of a hydrogen engine (IMEP, peak pressure, and wall heat loss agree with the solver's own summary within 0.5 %, 0.01 %, and 1 %), but the library has **not yet been validated against engine measurements**. Treat results as research-grade until such validation is available.
 
 <details>
 <summary><b>Türkçe özet</b></summary>
@@ -65,11 +66,13 @@ Termodinamik özellikler yakıttan bağımsızdır; hidrojen dahil her C<sub>x</
 
 ## Installation
 
-Combusta requires Python 3.11 or later. It is not published on PyPI. To use a tagged release, install it from GitHub:
+Combusta requires Python 3.11 or later and is published on [PyPI](https://pypi.org/project/combusta/):
 
 ```bash
-python -m pip install "combusta @ git+https://github.com/alpztel/combusta.git@v0.4.0"
+python -m pip install combusta
 ```
+
+A tagged release can also be installed directly from GitHub, for example `python -m pip install "combusta @ git+https://github.com/alpztel/combusta.git@v0.5.0"`.
 
 The wheel and source distribution of each version are also attached to its [GitHub release](https://github.com/alpztel/combusta/releases), with build provenance attestations that can be checked with `gh attestation verify <file> --repo alpztel/combusta`.
 
@@ -771,8 +774,9 @@ Verification checks that the equations are implemented correctly; it says nothin
 | `test_28_integrator_robustness` | The manufactured pre-chamber cycles need fewer than 2·10⁵ right-hand-side evaluations and agree to 1e-7 when the initial pressure changes by ±1e-12 (the orifice flow is not Lipschitz at equal pressures; LSODA needed 2.5·10⁶ evaluations) | Integrator robustness |
 | `test_29_docs_site` | Every module of `combusta` has an API reference entry and every reference page is in the navigation; the README formulation converts to MathJax syntax completely (inline and display math, links into `docs/`, section links) | Documentation |
 | `test_30_multicycle` | Known pegging offsets recovered from the inlet-BDC pressure and from a window mean; offsets of an exactly polytropic compression recovered by the least-squares and two-point fits, and the exponents and offsets of cycles with different exponents by the variable-exponent fit; under additive pressure noise the pressure-residual fit scatters less than a fit of $`pV^n`$, and the variable exponent scatters the offset more than a fixed one; the pegged level depends on the exponent; the CA50 of manufactured cycles with normally distributed start of combustion matches the closed-form Wiebe value per cycle (0.05°) and in mean and standard deviation; the mean cycle has the mean gross IMEP; COV, LNV, percentiles, Type A uncertainty, and the COV convergence follow their definitions; lag-1 autocorrelation of AR(1) sequences (ρ = 0.6 and 0); misfires and a partial burn found at their known positions | Randolph (1990); da Silva et al. (2019); Zhang & Shen (2017); manufactured cycles |
+| `test_31_packaging` | One version in `pyproject.toml`, `combusta.__version__`, `CITATION.cff`, the README, and the changelog; the PyPI description uses absolute links and no GitHub-only math, and its Python quick start runs | Packaging |
 
-At the time of writing, 448 tests pass on Python 3.11 to 3.14 (one further module runs only on local ANSYS Forte output, see below), the package type-checks cleanly with pyrefly, and the tests execute about 93 % of the lines of `combusta` (measured with `pytest-cov`; the Python 3.12 job publishes the figure in its summary).
+At the time of writing, 451 tests pass on Python 3.11 to 3.14 (one further module runs only on local ANSYS Forte output, see below), the package type-checks cleanly with pyrefly, and the tests execute about 93 % of the lines of `combusta` (measured with `pytest-cov`; the Python 3.12 job publishes the figure in its summary).
 
 ## Example: synthetic altitude sweep
 
@@ -838,7 +842,7 @@ pyrefly check          # static type check
 mkdocs serve           # documentation site at http://127.0.0.1:8000/combusta/ (pip install -e ".[docs]")
 ```
 
-Continuous integration runs the type check and the test suite (which also runs the altitude example end to end) on Python 3.11, 3.12, 3.13, and 3.14 for every pull request and every push to `main`; the tests run on all cores of the runner (pytest-xdist), and the Python 3.12 job also measures line coverage (with the `sys.monitoring` core) and writes it to the job summary. The documentation workflow builds the [documentation site](https://alpztel.github.io/combusta/) with warnings as errors and deploys it to GitHub Pages from `main`. CodeQL scans the code and Dependabot keeps dependencies current. Pull requests into `main` require the test jobs to pass. Releases are built and attested by the release workflow. See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for the code of conduct, [SECURITY.md](SECURITY.md) for reporting vulnerabilities, [ACCESSIBILITY.md](ACCESSIBILITY.md) for the accessibility of outputs and documentation, and [CHANGELOG.md](CHANGELOG.md) and the [releases page](https://github.com/alpztel/combusta/releases) for the version history.
+Continuous integration runs the type check and the test suite (which also runs the altitude example end to end) on Python 3.11, 3.12, 3.13, and 3.14 for every pull request and every push to `main`; the tests run on all cores of the runner (pytest-xdist), and the Python 3.12 job also measures line coverage (with the `sys.monitoring` core) and writes it to the job summary. The documentation workflow builds the [documentation site](https://alpztel.github.io/combusta/) with warnings as errors and deploys it to GitHub Pages from `main`. CodeQL scans the code and Dependabot keeps dependencies current. Pull requests into `main` require the test jobs to pass. Releases are built, attested, and published to [PyPI](https://pypi.org/project/combusta/) by trusted publishing from the release workflow. See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for the code of conduct, [SECURITY.md](SECURITY.md) for reporting vulnerabilities, [ACCESSIBILITY.md](ACCESSIBILITY.md) for the accessibility of outputs and documentation, and [CHANGELOG.md](CHANGELOG.md) and the [releases page](https://github.com/alpztel/combusta/releases) for the version history.
 
 ## How to cite
 
@@ -849,7 +853,7 @@ Please cite Combusta through the metadata in [CITATION.cff](CITATION.cff) (GitHu
   author  = {{\"O}ztel, Alperen},
   title   = {Combusta: Fuel-Agnostic Engine Combustion Analysis, Case Comparison, and Verification \& Validation Toolkit},
   year    = {2026},
-  version = {0.4.0},
+  version = {0.5.0},
   url     = {https://github.com/alpztel/combusta},
   license = {MIT}
 }

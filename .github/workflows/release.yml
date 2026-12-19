@@ -1,5 +1,10 @@
 name: Release distributions
 
+# On a published GitHub release: build and check the sdist and wheel, attest their
+# provenance, attach them to the release, and publish them to PyPI by trusted
+# publishing (OIDC; no API token is stored in the repository). The PyPI project must
+# list this repository, this workflow file, and the environment "pypi" as a trusted
+# publisher.
 on:
   release:
     types: [published]
@@ -63,3 +68,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+
+      - name: Keep the distributions for the PyPI job
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish-pypi:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/combusta
+    permissions:
+      id-token: write  # trusted publishing; nothing else is needed
+    steps:
+      - name: Download the checked distributions
+        uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      # Uploads the exact files built, checked, and attested above; the action also
+      # generates PyPI (PEP 740) attestations.
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
