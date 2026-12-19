@@ -73,6 +73,7 @@ Run these from the repository root; CI runs the same steps on Python 3.11, 3.12,
 ```bash
 pyrefly check            # static type check, 0 errors
 pytest                   # full test suite (also runs examples/altitude_sweep_demo.py)
+pytest -n auto           # the same in parallel on all CPU cores (pytest-xdist)
 pytest -m unit           # fast subset while iterating
 pytest --cov=combusta     # with line coverage (pytest-cov)
 ```

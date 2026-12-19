@@ -23,6 +23,9 @@ First contact with real data: four ANSYS Forte closed-cycle runs of a hydrogen e
 - `write_pre_chamber_report` and `analyze_case_pre_chamber` use burned/unburned composition by default (`variable_composition=True`), as the single-zone analysis does. On a manufactured hydrogen cycle at λ = 2 the frozen model missed the main-chamber heat release by about 6 %; reports of earlier versions are affected.
 
 ### Continuous integration
+- Faster and more reliable test runs. The manufactured pre-chamber cycles are integrated with RK45 instead of LSODA (`PRE_CHAMBER_ODE_METHOD`): the orifice flow is not Lipschitz at equal pressures, and a relative change of 1e-12 in the inputs could raise LSODA's cost a hundredfold (one fixture took 452 s in the coverage job). RK45 is also more accurate (4e-8 against 1.7e-7 relative to an rtol = 1e-12 reference). `tests/test_28_integrator_robustness.py` bounds the number of right-hand-side evaluations under such perturbations.
+- Tests run in parallel with `pytest-xdist` (`-n auto --dist loadscope`); the coverage job uses the `sys.monitoring` core (`COVERAGE_CORE=sysmon`). Locally the suite with coverage runs in 20 s instead of about 45 s without it.
+- The tolerance of the burned-mass identity in `test_25` matches the global error of the ODE solver (1e-6; Python 3.12 CI gave 5e-8 against 1e-8).
 - Python 3.14 added to the test matrix and the classifiers. The Python 3.12 job measures line coverage with `pytest-cov` and writes the total and the per-module table to the job summary; no floor is enforced yet. Closes #27.
 
 ### Added (emissions)
