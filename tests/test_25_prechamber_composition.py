@@ -98,7 +98,9 @@ class TestForwardModel:
         y_pc, y_mc = cycle.pre_chamber_burned_fraction, cycle.main_chamber_burned_fraction
         assert float(min(y_pc.min(), y_mc.min())) >= 0.0 and float(max(y_pc.max(), y_mc.max())) <= 1.0
         burned = cycle.pre_chamber_mass_kg[-1] * y_pc[-1] + cycle.main_chamber_mass_kg[-1] * y_mc[-1]
-        assert burned * _heat_of_combustion() == pytest.approx(cycle.q_pc_total_j + cycle.q_mc_total_j, rel=1e-8)
+        # Both sides are integrated by the ODE solver, whose global error is not bounded by
+        # its local rtol (1e-10); 5e-8 has been seen on CI, hence 1e-6.
+        assert burned * _heat_of_combustion() == pytest.approx(cycle.q_pc_total_j + cycle.q_mc_total_j, rel=1e-6)
 
     def test_jet_carries_burned_gas_before_main_ignition(self, cycle) -> None:
         before = cycle.crank_angle_deg <= MC_START_DEG
