@@ -24,6 +24,8 @@ from combusta.vv.gci import GCIResult
 
 # Ensure headless compatibility when pyplot is not used interactively
 matplotlib.rcParams["svg.fonttype"] = "none"
+# Embed TrueType (Type 42) instead of Type 3 fonts in PDF figures: text stays text.
+matplotlib.rcParams["pdf.fonttype"] = 42
 
 FloatArray: TypeAlias = NDArray[np.float64]
 
@@ -125,12 +127,18 @@ def _finalize_and_save(
     save_path: str | Path | None,
     dpi: int,
 ) -> Figure:
-    """Attach an Agg canvas and optionally export high-resolution PNG/PDF output."""
+    """Attach an Agg canvas and optionally export the figure; the format follows the suffix.
+
+    PDF and SVG files carry no creation date, so the same figure gives the same file.
+    """
     FigureCanvasAgg(fig)
     if save_path is not None:
         out = Path(save_path)
         out.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+        suffix = out.suffix.lower()
+        metadata = {"CreationDate": None} if suffix == ".pdf" else {"Date": None} if suffix == ".svg" else None
+        with matplotlib.rc_context({"svg.hashsalt": "combusta"} if suffix == ".svg" else {}):
+            fig.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white", metadata=metadata)
     return fig
 
 

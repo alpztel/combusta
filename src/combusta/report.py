@@ -6,7 +6,8 @@
 - ``report.md``: provenance (Combusta version, case files, trace SHA-256 digests),
   data checks, the comparison table, analysis notes, and the figure,
 - ``metrics.csv``: one row per metric and case in SI and display units,
-- ``pressure_heat_release.png``: pressure and gross heat-release overlay.
+- ``pressure_heat_release.png`` (or ``.pdf`` / ``.svg``): pressure and gross heat-release overlay,
+- ``table.tex``: the comparison table as a LaTeX ``table`` (booktabs).
 
 The report states what it does not know: missing uncertainties are reported as such,
 and synthetic cases carry a banner.
@@ -19,7 +20,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import math
 from pathlib import Path
-from typing import Final
+from typing import Final, Literal, TypeAlias
 
 from combusta.casefile import LoadedCase, load_case
 from combusta.compare import CaseComparison, compare_cases
@@ -60,6 +61,22 @@ FIGURE_FILE: Final[str] = "pressure_heat_release.png"
 MATCHED_REPORT_FILE: Final[str] = "matched_report.md"
 MATCHED_METRICS_FILE: Final[str] = "matched_metrics.csv"
 SWEEP_FIGURE_FILE: Final[str] = "sweep_overview.png"
+LATEX_TABLE_FILE: Final[str] = "table.tex"
+FIGURE_FORMATS: Final[tuple[str, ...]] = ("png", "pdf", "svg")
+"""Figure formats of the reports; PDF and SVG are vector formats for theses and papers."""
+FigureFormat: TypeAlias = Literal["png", "pdf", "svg"]
+
+
+def figure_file_name(default_name: str, figure_format: str) -> str:
+    """``default_name`` (a ``.png`` file name constant) with the suffix of ``figure_format``."""
+    if figure_format not in FIGURE_FORMATS:
+        raise ValueError(f"figure_format must be one of {FIGURE_FORMATS}, got {figure_format!r}.")
+    return str(Path(default_name).with_suffix("." + figure_format))
+
+
+def _figure_markdown(caption: str, name: str) -> str:
+    """Markdown image for PNG and SVG; a link for PDF, which Markdown viewers do not show inline."""
+    return f"[{caption} (PDF)]({name})" if name.endswith(".pdf") else f"![{caption}]({name})"
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +104,7 @@ class ComparisonReport:
     metrics_path: Path
     figure_path: Path
     warnings: tuple[str, ...]
+    table_path: Path
 
 
 def _display_path(path: Path) -> str:
@@ -198,7 +216,7 @@ def render_report(
         lines.append("")
 
     if figure_name:
-        lines += ["## Figure", "", f"![Pressure and gross heat-release rate]({figure_name})", ""]
+        lines += ["## Figure", "", _figure_markdown("Pressure and gross heat-release rate", figure_name), ""]
     return "\n".join(lines)
 
 
@@ -212,6 +230,7 @@ def write_comparison_report(
     gross_window_deg: tuple[float, float] = (-180.0, 180.0),
     revolutions_per_cycle: int = 2,
     variable_composition: bool = True,
+    figure_format: FigureFormat = "png",
 ) -> ComparisonReport:
     """Load case files, compare them, and write the report files to ``out_dir``.
 
@@ -227,7 +246,10 @@ def write_comparison_report(
         Write the pressure / heat-release overlay figure.
     combustion_window_deg, gross_window_deg, revolutions_per_cycle, variable_composition
         Analysis settings forwarded to :func:`combusta.compare.compute_cycle_metrics`.
+    figure_format : {"png", "pdf", "svg"}, default="png"
+        Figure file format; PDF and SVG are vector formats.
     """
+    figure_name = figure_file_name(FIGURE_FILE, figure_format)
     settings: dict[str, object] = {
         "combustion_window_deg": combustion_window_deg,
         "gross_window_deg": gross_window_deg,
@@ -248,7 +270,7 @@ def write_comparison_report(
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    figure_path = out / FIGURE_FILE
+    figure_path = out / figure_name
     if figure:
         overlay = [
             CaseOverlayTrace(
@@ -267,13 +289,15 @@ def write_comparison_report(
         loaded,
         comparison,
         warnings=warnings,
-        figure_name=FIGURE_FILE if figure else None,
+        figure_name=figure_name if figure else None,
         analysis_settings=settings,
     )
     report_path = out / REPORT_FILE
     report_path.write_text(markdown + "\n", encoding="utf-8")
     metrics_path = out / METRICS_FILE
     comparison.to_dataframe().to_csv(metrics_path, index=False)
+    table_path = out / LATEX_TABLE_FILE
+    table_path.write_text(comparison.to_latex() + "\n", encoding="utf-8")
 
     return ComparisonReport(
         comparison=comparison,
@@ -283,6 +307,7 @@ def write_comparison_report(
         metrics_path=metrics_path,
         figure_path=figure_path,
         warnings=tuple(warnings),
+        table_path=table_path,
     )
 
 
@@ -304,6 +329,8 @@ class MatchedReport:
         Written files.
     warnings : tuple[str, ...]
         Data checks that failed.
+    table_path : Path
+        LaTeX comparison table (``table.tex``).
     """
 
     comparison: MatchedComparison
@@ -314,6 +341,7 @@ class MatchedReport:
     metrics_path: Path
     figure_path: Path
     warnings: tuple[str, ...]
+    table_path: Path
 
 
 def _operating_point_checks(loaded: Sequence[LoadedCase]) -> list[str]:
@@ -347,13 +375,16 @@ def write_matched_report(
     combustion_window_deg: tuple[float, float] = (-40.0, 90.0),
     gross_window_deg: tuple[float, float] = (-180.0, 180.0),
     revolutions_per_cycle: int = 2,
+    figure_format: FigureFormat = "png",
 ) -> MatchedReport:
     """Group case files by ``configuration``, compare at matched CA50 or MBT, write a report.
 
     Every case file must set ``configuration``; each configuration needs at least two
     cases (a spark-timing sweep). Writes ``matched_report.md``, ``matched_metrics.csv``,
-    and ``sweep_overview.png`` to ``out_dir``.
+    ``table.tex``, and ``sweep_overview.png`` (or ``.pdf`` / ``.svg``, see
+    ``figure_format``) to ``out_dir``.
     """
+    figure_name = figure_file_name(SWEEP_FIGURE_FILE, figure_format)
     loaded = tuple(load_case(p) for p in case_paths)
     missing = [item.case.name for item in loaded if item.configuration is None]
     if missing:
@@ -385,7 +416,7 @@ def write_matched_report(
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    figure_path = out / SWEEP_FIGURE_FILE
+    figure_path = out / figure_name
     if figure:
         series = []
         for sweep, mbt in zip(sweeps, comparison.mbt):
@@ -434,16 +465,18 @@ def write_matched_report(
                 "baseline": comparison.case_names[comparison.baseline_index], **kwargs}
     lines += [f"- `{k}` = `{v}`" for k, v in settings.items()] + [""]
     if figure:
-        lines += ["## Figure", "", f"![Sweep overview]({SWEEP_FIGURE_FILE})", ""]
+        lines += ["## Figure", "", _figure_markdown("Sweep overview", figure_name), ""]
     markdown = "\n".join(lines)
     report_path = out / MATCHED_REPORT_FILE
     report_path.write_text(markdown + "\n", encoding="utf-8")
     metrics_path = out / MATCHED_METRICS_FILE
     comparison.to_dataframe().to_csv(metrics_path, index=False)
+    table_path = out / LATEX_TABLE_FILE
+    table_path.write_text(comparison.to_latex() + "\n", encoding="utf-8")
     return MatchedReport(
         comparison=comparison, sweeps=sweeps, cases=loaded, markdown=markdown,
         report_path=report_path, metrics_path=metrics_path, figure_path=figure_path,
-        warnings=tuple(warnings),
+        warnings=tuple(warnings), table_path=table_path,
     )
 
 
@@ -550,11 +583,14 @@ def write_pre_chamber_report(
     window_deg: tuple[float, float] = (-40.0, 90.0),
     figure: bool = True,
     variable_composition: bool = True,
+    figure_format: FigureFormat = "png",
 ) -> PreChamberReport:
     """Analyze a pre-chamber case file and write ``prechamber_report.md``, metrics CSV, and figure.
 
-    ``variable_composition`` is passed to :func:`analyze_case_pre_chamber`.
+    ``variable_composition`` is passed to :func:`analyze_case_pre_chamber`;
+    ``figure_format`` is ``"png"``, ``"pdf"``, or ``"svg"``.
     """
+    figure_name = figure_file_name(PRE_CHAMBER_FIGURE_FILE, figure_format)
     loaded = load_case(case_path)
     result = analyze_case_pre_chamber(loaded, variable_composition=variable_composition)
     rpm = loaded.case.operating_point.rpm
@@ -565,7 +601,7 @@ def write_pre_chamber_report(
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    figure_path = out / PRE_CHAMBER_FIGURE_FILE
+    figure_path = out / figure_name
     if figure:
         plot_pre_chamber(
             result.crank_angle_deg, pc.pressure_pa, loaded.case.trace.pressure_pa,
@@ -613,7 +649,7 @@ def write_pre_chamber_report(
                  "heat release; timing quantities are less sensitive."]),
               "- Orifice flow is quasi-steady and isentropic with a constant discharge coefficient.", ""]
     if figure:
-        lines += ["## Figure", "", f"![Pre-chamber analysis]({PRE_CHAMBER_FIGURE_FILE})", ""]
+        lines += ["## Figure", "", _figure_markdown("Pre-chamber analysis", figure_name), ""]
     markdown = "\n".join(lines)
     report_path = out / PRE_CHAMBER_REPORT_FILE
     report_path.write_text(markdown + "\n", encoding="utf-8")

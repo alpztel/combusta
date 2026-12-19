@@ -5,7 +5,9 @@ canonical fields they are matched to; use it on the first file of a new format a
 put the result into ``[trace.columns]`` of the case file.
 
 ``combusta compare CASE CASE [...]`` loads case files, compares them, and writes a
-Markdown report, a metrics CSV, and an overlay figure (see :mod:`combusta.report`).
+Markdown report, a metrics CSV, a LaTeX table (``table.tex``), and an overlay figure
+(see :mod:`combusta.report`). ``--figure-format pdf|svg`` writes vector figures for
+``compare``, ``matched``, and ``prechamber``.
 
 ``combusta matched CASE ... (--ca50 DEG | --mbt)`` groups case files by their
 ``configuration`` key into spark-timing sweeps and compares the configurations at
@@ -58,13 +60,14 @@ def _compare(args: argparse.Namespace) -> int:
         combustion_window_deg=(float(args.combustion_window[0]), float(args.combustion_window[1])),
         gross_window_deg=(float(args.gross_window[0]), float(args.gross_window[1])),
         revolutions_per_cycle=int(args.revolutions),
+        figure_format=args.figure_format,
     )
     print(report.comparison.to_markdown())
     if report.warnings:
         print("\nData checks:")
         for w in report.warnings:
             print(f"  - {w}")
-    print(f"\nWrote {report.report_path}, {report.metrics_path}"
+    print(f"\nWrote {report.report_path}, {report.metrics_path}, {report.table_path}"
           + ("" if args.no_figure else f", {report.figure_path}"))
     return 0
 
@@ -84,13 +87,14 @@ def _matched(args: argparse.Namespace) -> int:
         combustion_window_deg=(float(args.combustion_window[0]), float(args.combustion_window[1])),
         gross_window_deg=(float(args.gross_window[0]), float(args.gross_window[1])),
         revolutions_per_cycle=int(args.revolutions),
+        figure_format=args.figure_format,
     )
     print(report.comparison.to_markdown())
     if report.warnings:
         print("\nData checks:")
         for w in report.warnings:
             print(f"  - {w}")
-    print(f"\nWrote {report.report_path}, {report.metrics_path}"
+    print(f"\nWrote {report.report_path}, {report.metrics_path}, {report.table_path}"
           + ("" if args.no_figure else f", {report.figure_path}"))
     return 0
 
@@ -102,6 +106,7 @@ def _prechamber(args: argparse.Namespace) -> int:
         args.case, args.out,
         window_deg=(float(args.window[0]), float(args.window[1])),
         figure=not args.no_figure,
+        figure_format=args.figure_format,
     )
     print(report.markdown)
     print(f"\nWrote {report.report_path}, {report.metrics_path}"
@@ -142,6 +147,12 @@ def _add_analysis_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--revolutions", type=int, choices=(1, 2), default=2,
                    help="Crank revolutions per cycle (2 = four-stroke).")
     p.add_argument("--no-figure", action="store_true", help="Do not write the figure.")
+    _add_figure_format(p)
+
+
+def _add_figure_format(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--figure-format", choices=("png", "pdf", "svg"), default="png",
+                   help="Figure file format (pdf and svg are vector formats; default png).")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -185,6 +196,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pc.add_argument("--window", nargs=2, type=float, default=(-40.0, 90.0), metavar=("START", "END"),
                       help="Analysis window [deg ATDC].")
     p_pc.add_argument("--no-figure", action="store_true", help="Do not write the figure.")
+    _add_figure_format(p_pc)
     p_pc.set_defaults(func=_prechamber)
 
     p_m = sub.add_parser("measurement", help="Uncertainty of cycle metrics from pressure-measurement errors.")
