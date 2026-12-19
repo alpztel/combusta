@@ -83,7 +83,7 @@ python -m venv .venv
 python -m pip install -e ".[dev]"
 ```
 
-Runtime dependencies are NumPy, SciPy, pandas, and Matplotlib. The `dev` extra adds pytest, pyrefly, and scipy-stubs.
+Runtime dependencies are NumPy, SciPy, pandas, and Matplotlib. The `dev` extra adds pytest (with pytest-cov and pytest-xdist), pyrefly, and scipy-stubs.
 
 ## Quick start
 
@@ -716,7 +716,7 @@ Verification checks that the equations are implemented correctly; it says nothin
 | `test_25_prechamber_composition` | A manufactured two-volume hydrogen cycle with burned/unburned composition and burned gas in the jet conserves mass and absolute energy, and its burned mass times $`\Delta h_c`$ equals the prescribed heat release; the frozen-composition analysis is biased by more than 3 % (main chamber), the composition analysis recovers both heat releases (within 0.02 % from masses or temperatures, 0.2 % with the orifice model), the burned fractions, and CA50; the main chamber is not credited with jet burned gas before its own ignition; case-file report | Manufactured solution; First Law |
 | `test_26_thesis_output` | PDF and SVG figures have the right file signature and are byte-identical when written twice; the Markdown report embeds SVG and links PDF; the LaTeX table has one row per metric and one column per case, the values, differences, and markers of the Markdown table, escaped case names and symbols, exponents in $`\times 10^{n}`$ form, and a caption that explains the markers and flags synthetic data; `table.tex` of the comparison and matched reports; `--figure-format` on the command line | File formats; table contents |
 
-At the time of writing, 421 tests pass on Python 3.11 to 3.14 (one further module runs only on local ANSYS Forte output, see below), the package type-checks cleanly with pyrefly, and the tests execute about 92 % of the lines of `combusta` (measured with `pytest-cov`; the Python 3.12 job publishes the figure in its summary).
+At the time of writing, 423 tests pass on Python 3.11 to 3.14 (one further module runs only on local ANSYS Forte output, see below), the package type-checks cleanly with pyrefly, and the tests execute about 93 % of the lines of `combusta` (measured with `pytest-cov`; the Python 3.12 job publishes the figure in its summary).
 
 ## Example: synthetic altitude sweep
 
@@ -774,12 +774,13 @@ Planned work is tracked as issues in the [v0.5.0 milestone](https://github.com/a
 
 ```bash
 pytest                 # full test suite
+pytest -n auto         # the same on all CPU cores (pytest-xdist)
 pytest -m unit         # fast unit tests
 pytest -m strict_audit # analytical audits
 pyrefly check          # static type check
 ```
 
-Continuous integration runs the type check and the test suite (which also runs the altitude example end to end) on Python 3.11, 3.12, 3.13, and 3.14 for every pull request and every push to `main`; the Python 3.12 job also measures line coverage and writes it to the job summary. CodeQL scans the code and Dependabot keeps dependencies current. Pull requests into `main` require the test jobs to pass. Releases are built and attested by the release workflow. See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for the code of conduct, [SECURITY.md](SECURITY.md) for reporting vulnerabilities, [ACCESSIBILITY.md](ACCESSIBILITY.md) for the accessibility of outputs and documentation, and [CHANGELOG.md](CHANGELOG.md) and the [releases page](https://github.com/alpztel/combusta/releases) for the version history.
+Continuous integration runs the type check and the test suite (which also runs the altitude example end to end) on Python 3.11, 3.12, 3.13, and 3.14 for every pull request and every push to `main`; the tests run on all cores of the runner (pytest-xdist), and the Python 3.12 job also measures line coverage (with the `sys.monitoring` core) and writes it to the job summary. CodeQL scans the code and Dependabot keeps dependencies current. Pull requests into `main` require the test jobs to pass. Releases are built and attested by the release workflow. See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for the code of conduct, [SECURITY.md](SECURITY.md) for reporting vulnerabilities, [ACCESSIBILITY.md](ACCESSIBILITY.md) for the accessibility of outputs and documentation, and [CHANGELOG.md](CHANGELOG.md) and the [releases page](https://github.com/alpztel/combusta/releases) for the version history.
 
 ## How to cite
 

@@ -53,13 +53,19 @@ jobs:
 
       # The test suite also runs examples/altitude_sweep_demo.py end to end
       # (test_05_plotting_and_pipeline); --durations lists the slowest tests in the log.
+      # pytest-xdist runs the tests on all cores; loadscope keeps each test class (or
+      # module of test functions) on one worker, so shared fixtures are built once there.
       - name: Execute analytical thermodynamics, spray scaling & ASME GCI test suite
         if: ${{ !matrix.coverage }}
-        run: pytest -v --durations=15
+        run: pytest -v --durations=15 -n auto --dist loadscope
 
+      # sys.monitoring core: much lower tracing overhead than the default ctrace core on
+      # Python 3.12; it measures line coverage (no branch coverage before Python 3.14).
       - name: Execute the test suite with line coverage
         if: ${{ matrix.coverage }}
-        run: pytest -v --durations=15 --cov=combusta --cov-report=term
+        env:
+          COVERAGE_CORE: sysmon
+        run: pytest -v --durations=15 -n auto --dist loadscope --cov=combusta --cov-report=term
 
       # No floor is enforced yet (issue #27): the first measurements set it.
       - name: Publish line coverage in the job summary

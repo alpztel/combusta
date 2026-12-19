@@ -23,7 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 import math
 from pathlib import Path
-from typing import Literal
+from typing import Final, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -365,6 +365,20 @@ class ManufacturedPreChamberCycle:
     main_chamber_burned_fraction: FloatArray | None = None
 
 
+PRE_CHAMBER_ODE_METHOD: Final = "RK45"
+"""Integrator of the manufactured pre-chamber cycles.
+
+The orifice flow grows with $\\sqrt{|\\Delta p|}$ near equal pressures, so the
+right-hand side is not Lipschitz at $\\Delta p = 0$, and the pressures of the two
+volumes stay close for most of the cycle. The implicit LSODA integrator then
+occasionally collapses its step: a relative change of the initial pressure of 1e-12
+raised its cost from about 2.4e4 to 2.5e6 right-hand-side evaluations (0.2 s to 20 s,
+several minutes on CI). The explicit RK45 needs no Jacobian, costs at most about 6e4
+evaluations under the same perturbations, and agrees with an rtol = 1e-12 DOP853
+solution to 4e-8 in both pressures (LSODA: 1.7e-7).
+"""
+
+
 class _ScalarNasa:
     """Plain-float NASA 7-coefficient evaluation of one mixture (same formulas as NASAGasMixture)."""
 
@@ -534,7 +548,8 @@ def manufactured_pre_chamber_cycle(
         raise ValueError('composition must be "frozen" or "burned_unburned".')
 
     sol = solve_ivp(rhs, (float(theta[0]), float(theta[-1])), [p_ivc_pa, p_ivc_pa, m_pc0],
-                    t_eval=theta, method="LSODA", rtol=1e-10, atol=[1e-4, 1e-4, 1e-15], max_step=0.05)
+                    t_eval=theta, method=PRE_CHAMBER_ODE_METHOD, rtol=1e-10, atol=[1e-4, 1e-4, 1e-15],
+                    max_step=0.05)
     if not sol.success:  # pragma: no cover
         raise RuntimeError(f"Forward integration failed: {sol.message}")
     p_pc, p_mc, m_pc = (np.asarray(sol.y[i], dtype=np.float64) for i in range(3))
@@ -634,7 +649,7 @@ def _blended_pre_chamber_cycle(
         return [dp[0], dp[1], -x, dmb_pc, dmb_mc]
 
     sol = solve_ivp(rhs, (float(theta[0]), float(theta[-1])), [p_ivc_pa, p_ivc_pa, m_pc0, 0.0, 0.0],
-                    t_eval=theta, method="LSODA", rtol=1e-10,
+                    t_eval=theta, method=PRE_CHAMBER_ODE_METHOD, rtol=1e-10,
                     atol=[1e-4, 1e-4, 1e-15, 1e-15, 1e-15], max_step=0.05)
     if not sol.success:  # pragma: no cover
         raise RuntimeError(f"Forward integration failed: {sol.message}")
