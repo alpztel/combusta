@@ -89,7 +89,7 @@ Runtime dependencies are NumPy, SciPy, pandas, and Matplotlib. The `dev` extra a
 
 ### From case files on the command line
 
-The [tutorial](docs/tutorial.md) walks through the whole workflow on manufactured data: generating cases, a grid uncertainty, a comparison, matched-CA50 and MBT sweeps, a pre-chamber case, and the measurement uncertainty. Every command in it is executed by the test suite.
+The [documentation site](https://alpztel.github.io/combusta/) collects the tutorial, the case-file reference, the mathematical formulation, and an API reference generated from the docstrings. The [tutorial](docs/tutorial.md) walks through the whole workflow on manufactured data: generating cases, a grid uncertainty, a comparison, matched-CA50 and MBT sweeps, a pre-chamber case, and the measurement uncertainty. Every command in it is executed by the test suite.
 
 Each engine case is a directory with its trace file and a `case.toml` that states geometry, operating point, and how to read the trace ([format reference](docs/case-file.md)). Two manufactured example cases are included:
 
@@ -719,8 +719,9 @@ Verification checks that the equations are implemented correctly; it says nothin
 | `test_26_thesis_output` | PDF and SVG figures have the right file signature and are byte-identical when written twice; the Markdown report embeds SVG and links PDF; the LaTeX table has one row per metric and one column per case, the values, differences, and markers of the Markdown table, escaped case names and symbols, exponents in $`\times 10^{n}`$ form, and a caption that explains the markers and flags synthetic data; `table.tex` of the comparison and matched reports; `--figure-format` on the command line | File formats; table contents |
 | `test_27_tutorial` | Every `python` and `combusta` block of `docs/tutorial.md` runs in order in an empty directory and writes the reports it describes; the attached grid uncertainty reaches the comparison table; matching CA50 reduces the peak-pressure difference as the text states; the MBT report includes the timing contribution; wildcard patterns are expanded in sorted order and a pattern without a match is an error | Tutorial; command line |
 | `test_28_integrator_robustness` | The manufactured pre-chamber cycles need fewer than 2·10⁵ right-hand-side evaluations and agree to 1e-7 when the initial pressure changes by ±1e-12 (the orifice flow is not Lipschitz at equal pressures; LSODA needed 2.5·10⁶ evaluations) | Integrator robustness |
+| `test_29_docs_site` | Every module of `combusta` has an API reference entry and every reference page is in the navigation; the README formulation converts to MathJax syntax completely (inline and display math, links into `docs/`, section links) | Documentation |
 
-At the time of writing, 427 tests pass on Python 3.11 to 3.14 (one further module runs only on local ANSYS Forte output, see below), the package type-checks cleanly with pyrefly, and the tests execute about 93 % of the lines of `combusta` (measured with `pytest-cov`; the Python 3.12 job publishes the figure in its summary).
+At the time of writing, 431 tests pass on Python 3.11 to 3.14 (one further module runs only on local ANSYS Forte output, see below), the package type-checks cleanly with pyrefly, and the tests execute about 93 % of the lines of `combusta` (measured with `pytest-cov`; the Python 3.12 job publishes the figure in its summary).
 
 ## Example: synthetic altitude sweep
 
@@ -782,9 +783,10 @@ pytest -n auto         # the same on all CPU cores (pytest-xdist)
 pytest -m unit         # fast unit tests
 pytest -m strict_audit # analytical audits
 pyrefly check          # static type check
+mkdocs serve           # documentation site at http://127.0.0.1:8000/combusta/ (pip install -e ".[docs]")
 ```
 
-Continuous integration runs the type check and the test suite (which also runs the altitude example end to end) on Python 3.11, 3.12, 3.13, and 3.14 for every pull request and every push to `main`; the tests run on all cores of the runner (pytest-xdist), and the Python 3.12 job also measures line coverage (with the `sys.monitoring` core) and writes it to the job summary. CodeQL scans the code and Dependabot keeps dependencies current. Pull requests into `main` require the test jobs to pass. Releases are built and attested by the release workflow. See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for the code of conduct, [SECURITY.md](SECURITY.md) for reporting vulnerabilities, [ACCESSIBILITY.md](ACCESSIBILITY.md) for the accessibility of outputs and documentation, and [CHANGELOG.md](CHANGELOG.md) and the [releases page](https://github.com/alpztel/combusta/releases) for the version history.
+Continuous integration runs the type check and the test suite (which also runs the altitude example end to end) on Python 3.11, 3.12, 3.13, and 3.14 for every pull request and every push to `main`; the tests run on all cores of the runner (pytest-xdist), and the Python 3.12 job also measures line coverage (with the `sys.monitoring` core) and writes it to the job summary. The documentation workflow builds the [documentation site](https://alpztel.github.io/combusta/) with warnings as errors and deploys it to GitHub Pages from `main`. CodeQL scans the code and Dependabot keeps dependencies current. Pull requests into `main` require the test jobs to pass. Releases are built and attested by the release workflow. See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for the code of conduct, [SECURITY.md](SECURITY.md) for reporting vulnerabilities, [ACCESSIBILITY.md](ACCESSIBILITY.md) for the accessibility of outputs and documentation, and [CHANGELOG.md](CHANGELOG.md) and the [releases page](https://github.com/alpztel/combusta/releases) for the version history.
 
 ## How to cite
 

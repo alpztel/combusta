@@ -76,6 +76,7 @@ pytest                   # full test suite (also runs examples/altitude_sweep_de
 pytest -n auto           # the same in parallel on all CPU cores (pytest-xdist)
 pytest -m unit           # fast subset while iterating
 pytest --cov=combusta     # with line coverage (pytest-cov)
+mkdocs build --strict     # documentation site, warnings as errors (pip install -e ".[docs]")
 ```
 
 The full suite takes under a minute locally. Keep it that way: forward models that an ODE solver calls many times should use plain-float arithmetic (see `combusta.synthetic`), and expensive fixtures should have module scope. CI prints the 15 slowest tests.

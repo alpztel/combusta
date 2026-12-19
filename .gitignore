@@ -60,3 +60,6 @@ combusta_report/
 benchmarks/*.csv
 benchmarks/*.txt
 benchmarks/*.dat
+
+# MkDocs build output
+site/

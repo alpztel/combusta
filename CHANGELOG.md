@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 First contact with real data: four ANSYS Forte closed-cycle runs of a hydrogen engine (open chamber and pre-chamber, two spark timings each). Solver output is not distributed; the checks run locally.
 
 ### Added (documentation)
+- Documentation site (MkDocs, Material, mkdocstrings with NumPy docstrings): home, tutorial, case-file reference, CFD output checklist, the mathematical formulation (generated from the README at build time by `tools/mkdocs_hooks.py`, so it has one source), and an API reference of every module. LaTeX in the docstrings renders with MathJax. The `Documentation` workflow builds it with `--strict` on pull requests and deploys it to GitHub Pages from `main`; `docs` extra in `pyproject.toml`. `tests/test_29_docs_site.py`. Closes #26.
 - `docs/tutorial.md`: end-to-end walkthrough on manufactured data (generate cases, inspect, grid uncertainty, comparison, matched CA50 and MBT, pre-chamber, measurement uncertainty, reading the reports). `tests/test_27_tutorial.py` runs every block, so the tutorial cannot go stale. Closes #25.
 - The command line expands wildcard patterns of case paths itself (`expand_case_patterns`), so `combusta matched sweeps/*/*` also works in PowerShell and `cmd`.
 
