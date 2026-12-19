@@ -1,0 +1,93 @@
+site_name: Combusta
+site_description: Fuel-agnostic engine combustion analysis, case comparison, and V&V toolkit.
+site_url: https://alpztel.github.io/combusta/
+repo_url: https://github.com/alpztel/combusta
+repo_name: alpztel/combusta
+edit_uri: edit/main/docs/
+copyright: Combusta is released under the MIT License.
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+hooks:
+  - tools/mkdocs_hooks.py
+
+nav:
+  - Home: index.md
+  - Tutorial: tutorial.md
+  - Case files: case-file.md
+  - CFD output checklist: forte-output-checklist.md
+  - Mathematical formulation: theory.md
+  - API reference:
+      - Case data and case files: reference/cases.md
+      - Comparison and sweeps: reference/comparison.md
+      - Pre-chamber analysis: reference/prechamber.md
+      - Measurement uncertainty: reference/measurement.md
+      - Thermodynamics: reference/thermo.md
+      - Verification and validation: reference/vv.md
+      - Readers: reference/io.md
+      - Signal processing: reference/signal.md
+      - Auto-ignition: reference/ignition.md
+      - Second-Law analysis: reference/exergy.md
+      - Sprays: reference/spray.md
+      - Reports and command line: reference/reports.md
+      - Constants and exceptions: reference/constants.md
+plugins:
+  - search
+  - mkdocstrings:
+      default_handler: python
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: numpy
+            show_source: false
+            show_root_heading: true
+            show_root_full_path: true
+            show_signature_annotations: true
+            separate_signature: true
+            members_order: source
+            merge_init_into_class: true
+            show_if_no_docstring: false
+            filters: ["!^_"]
+            heading_level: 2
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
