@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+An audit of 0.5.0 looked for inputs that gave a wrong or incomplete result without saying so. The planned work for the next minor version is described in the [roadmap](docs/roadmap.md).
+
+### Fixed
+- The committed example cases (`examples/cases`) had been written before the forward model conserved energy, so `combusta compare` reported about 110 % of the fuel energy as heat release. They are regenerated and release their fuel energy within 0.1 %; a test now checks them.
+- `manufactured_cycle` failed with a temperature-range error for some pin offsets (for example 1.5 mm and 1.57 mm) when the cycle started at BDC, because SciPy's estimate of the first step ignores `max_step`. All forward integrations now start with `ODE_FIRST_STEP_DEG`.
+- `write_case_directory` lost the pin offset, the crown-area multiplier, the scalars, and the emissions of a case; loading the written case now returns them.
+- `plot_gci_convergence` drew the Richardson curve with the apparent order even when the formal order had limited the extrapolation and the GCI. The curve now uses the order of the GCI and passes through the fine and medium solutions.
+- `compute_fuel_chemical_exergy` gave an unknown `fuel_type` the exergy factor of kerosene; it now raises `ValueError`. `"jp-8"` is accepted.
+
+### Changed
+- A case scalar with the name of a metric computed from the trace (for example `p_max`) raises `ValueError` instead of replacing the computed value. A scalar may still supply a standard metric that could not be computed; the analysis notes say so.
+- `load_case` rejects unknown keys in `[uncertainty]`, as it does in the other tables. Valid keys are the standard metrics and the emissions and scalars of the case (`combusta.compare.metric_keys`).
+- An analysis without wall heat-loss data says that the loss was taken as zero: in the metric notes, in the data checks of the comparison and matched reports, in the pre-chamber report, and in the multi-cycle table.
+- The pre-chamber report has a data-check section. It states how sensitive the orifice model is to an offset between the two pressure traces, and a failed orifice integration names that offset as a possible cause.
+- `compute_exergy_cycle_budget` warns when the closure error exceeds 1 % of the fuel exergy (`EXERGY_CLOSURE_WARNING`, a heuristic). The dry-air default of `compute_exergy_rates` leaves 3-5 % open on burning charges.
+- `compute_gci` warns when the three solutions are identical.
+- `KnockMetrics.method` states whether MAPO was measured with the band-pass filter or estimated from the pressure-rise rate.
+
+### Documentation
+- README: reorganized introduction, feature overview, and roadmap; corrected statements about the Forte readers; limitations of the orifice model, missing wall heat loss, direct injection, and the exergy gas model.
+- Documentation site: new home page, roadmap, and changelog pages.
+- `tests/test_32_silent_failures.py`.
+
 ## [0.5.0] - 2026-12-19
 
 First release on PyPI (`pip install combusta`) and first contact with real data: four ANSYS Forte closed-cycle runs of a hydrogen engine (open chamber and pre-chamber, two spark timings each). Solver output is not distributed; the checks run locally. The library is still **not validated against engine measurements** (issues #11 and #16 wait for data).

@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Final, Literal, TypeAlias
 
 from combusta.casefile import LoadedCase, load_case
-from combusta.compare import CaseComparison, compare_cases
+from combusta.compare import MISSING_WALL_LOSS_NOTE, CaseComparison, compare_cases
 from combusta.plotting.publication_plots import (
     CaseOverlayTrace,
     SweepPlotSeries,
@@ -130,6 +130,8 @@ def _data_checks(loaded: Sequence[LoadedCase], reported_keys: set[str]) -> list[
             warnings.append(f"{case.name}: no fuel mass per cycle; efficiency and ISFC are not computed.")
         if case.operating_point.lambda_air is None:
             warnings.append(f"{case.name}: no lambda_air; dry-air properties with frozen composition are used.")
+        if case.trace.wall_heat_loss_j_per_deg is None:
+            warnings.append(f"{case.name}: {MISSING_WALL_LOSS_NOTE[0].lower()}{MISSING_WALL_LOSS_NOTE[1:]}")
     for item in loaded:
         unknown = sorted(set(item.uncertainties) - reported_keys)
         if unknown:
@@ -576,6 +578,26 @@ class PreChamberReport:
     figure_path: Path
 
 
+def _pre_chamber_checks(loaded: LoadedCase, result: PreChamberResult) -> list[str]:
+    """Input gaps that affect a two-volume analysis."""
+    pc = loaded.pre_chamber
+    assert pc is not None
+    checks = []
+    if result.mass_source == "orifice":
+        checks.append(
+            "The mass exchange is computed from the small pressure difference across the orifices. An "
+            "offset between the two pressure traces of a few hundred pascals changes the pre-chamber heat "
+            "release by tens of percent. Export the temperatures of both volumes, or make sure that both "
+            "traces have the same pressure reference."
+        )
+    missing = [name for name, trace in (("main chamber", loaded.case.trace.wall_heat_loss_j_per_deg),
+                                        ("pre-chamber", pc.wall_heat_loss_j_per_deg)) if trace is None]
+    if missing:
+        checks.append(f"No wall heat-loss data for the {' and the '.join(missing)}: the loss is taken as zero, "
+                      "so the gross heat release there is too low by the actual loss.")
+    return checks
+
+
 def write_pre_chamber_report(
     case_path: str | Path,
     out_dir: str | Path,
@@ -627,6 +649,8 @@ def write_pre_chamber_report(
               f"C_D = {geo.discharge_coefficient:g}",
               f"- Mass exchange from: **{'zone temperature traces' if result.mass_source == 'trace' else 'orifice model with the trapped mass'}**",
               ""]
+    lines += ["## Data checks", "",
+              *([f"- {c}" for c in _pre_chamber_checks(loaded, result)] or ["- All checks passed."]), ""]
     lines += ["## Results", "", "| Metric | Unit | Value |", "|---|---|---|"]
     for key, label, unit, factor in _PRE_CHAMBER_DISPLAY:
         v = values[key]

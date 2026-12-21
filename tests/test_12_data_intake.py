@@ -248,7 +248,7 @@ class TestReportAndCli:
     def test_report_files_and_content(self, cycles, tmp_path: Path) -> None:
         slow, fast = cycles
         a = write_case_directory(slow.case, tmp_path / "a", fuel_key="hydrogen",
-                                 uncertainty={"p_max": 3e4, "ca50": 0.3, "not_a_metric": 1.0})
+                                 uncertainty={"p_max": 3e4, "ca50": 0.3, "combustion_efficiency": 0.01})
         b = write_case_directory(fast.case, tmp_path / "b", trace_format="csv", fuel_key="hydrogen",
                                  uncertainty={"p_max": 3e4, "ca50": 0.3})
         report = write_comparison_report([a, b], tmp_path / "out", combustion_window_deg=(-40.0, 90.0))
@@ -257,7 +257,7 @@ class TestReportAndCli:
         assert load_case(a).trace_sha256[:16] in text
         assert "| CA50 |" in text
         assert report.figure_path.is_file() and report.figure_path.stat().st_size > 10_000
-        assert any("not_a_metric" in w for w in report.warnings)
+        assert any("combustion_efficiency" in w for w in report.warnings)  # no emissions given
         ca50 = report.comparison.row("ca50")
         assert ca50.significant[1] is True  # 0.9 deg shift vs. U = 0.42 deg
         q = report.comparison.row("q_gross")

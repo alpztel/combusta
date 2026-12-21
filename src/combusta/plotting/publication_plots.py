@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+import math
 from pathlib import Path
 from typing import Any, Final, TypeAlias
 
@@ -638,7 +639,11 @@ def plot_gci_convergence(
     u_med = gci_result.gci_32 * abs(phi_vals[1])
 
     h_curve = np.linspace(0.0, float(h_norm[2]) * 1.04, 256, dtype=np.float64)
-    p_vis = min(max(gci_result.apparent_order_p, 0.25), 8.0)
+    # The order of the extrapolation and the GCI, so that the curve passes through phi_1 and
+    # phi_2; without a finite order (identical solutions) the curve is a constant.
+    order = gci_result.order_used_p if math.isfinite(gci_result.order_used_p) else gci_result.apparent_order_p
+    p_vis = order if math.isfinite(order) else 1.0
+    order_note = f"$p = {order:.2f}$" + (", formal order" if gci_result.order_limited else "")
     phi_curve = phi_ext + (phi_vals[0] - phi_ext) * (h_curve**p_vis)
 
     unit_suffix = f" [{metric_unit}]" if metric_unit else ""
@@ -654,7 +659,7 @@ def plot_gci_convergence(
             color="#555555",
             lw=1.45,
             ls="--",
-            label=rf"Order-$p$ Richardson Fit ($p = {gci_result.apparent_order_p:.2f}$)",
+            label=f"Richardson Curve ({order_note})",
         )
 
         # Extrapolated continuum asymptote & marker at h/h_1 -> 0

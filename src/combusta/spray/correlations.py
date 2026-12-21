@@ -416,7 +416,8 @@ def evaluate_altitude_spray_risk(
     jet. In an evaporating diesel spray the liquid phase stops at a quasi-steady liquid
     length (Siebers, 1999, SAE 1999-01-0528), usually well short of the tip. Liquid
     wall wetting must therefore be judged against the liquid length, which this
-    function does not model; ``impingement_time_s`` is the arrival of the spray tip
+    function does not model (see :func:`~combusta.spray.liquid_length.siebers_liquid_length`);
+    ``impingement_time_s`` is the arrival of the spray tip
     (largely vapor) at ``wall_distance_m``.
 
     Parameters

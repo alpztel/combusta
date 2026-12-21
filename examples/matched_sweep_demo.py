@@ -34,10 +34,8 @@ SWEEPS = {
 }
 
 
-def main() -> None:
-    reconfigure = getattr(sys.stdout, "reconfigure", None)
-    if reconfigure is not None:  # tables contain Δ; legacy Windows consoles use cp125x
-        reconfigure(errors="replace")
+def write_sweeps(root: Path) -> list[Path]:
+    """Write the case directories of both sweeps below ``root`` and return them."""
     case_dirs = []
     for name, (timings, delay, duration) in SWEEPS.items():
         for spark in timings:
@@ -47,11 +45,19 @@ def main() -> None:
                 wall_heat_loss_j=60.0, ignition_timing_deg=spark,
             )
             path = write_case_directory(
-                cycle.case, ROOT / "sweeps" / name / f"{spark:+.0f}", fuel_key="hydrogen",
+                cycle.case, root / name / f"{spark:+.0f}", fuel_key="hydrogen",
                 configuration=name, uncertainty=UNCERTAINTY,
             )
             case_dirs.append(path.parent)
-        print(f"wrote sweep '{name}' ({len(timings)} cases)")
+    return case_dirs
+
+
+def main() -> None:
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is not None:  # tables contain Δ; legacy Windows consoles use cp125x
+        reconfigure(errors="replace")
+    case_dirs = write_sweeps(ROOT / "sweeps")
+    print(f"wrote {len(case_dirs)} cases to {ROOT / 'sweeps'}")
 
     ca50 = write_matched_report(case_dirs, ROOT / "matched_ca50", ca50_deg=8.0)
     mbt = write_matched_report(case_dirs, ROOT / "matched_mbt", at_mbt=True)

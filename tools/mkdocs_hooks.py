@@ -9,6 +9,9 @@ it to the delimiters of ``pymdownx.arithmatex``:
 
 README links into ``docs/`` are rewritten relative to the site, and links to README
 sections outside the generated page point to the README on GitHub.
+
+``changelog.md`` is generated from ``CHANGELOG.md`` in the same way, and the figures the
+site shares with the README are taken from ``assets/``.
 """
 
 from __future__ import annotations
@@ -23,7 +26,11 @@ if TYPE_CHECKING:  # MkDocs is needed only to build the site, not to test the co
 
 README = Path(__file__).resolve().parents[1] / "README.md"
 REPOSITORY = "https://github.com/alpztel/combusta"
+CHANGELOG = README.with_name("CHANGELOG.md")
+ASSETS = README.with_name("assets")
 THEORY_PAGE = "theory.md"
+CHANGELOG_PAGE = "changelog.md"
+SITE_FIGURES = ("case_comparison.png",)
 # README part that becomes the theory page: from this heading up to the next level-2 one.
 FIRST_HEADING = "## Mathematical formulation"
 APPENDED_HEADING = "## References"
@@ -64,8 +71,16 @@ def readme_theory(readme: str) -> str:
     return body[:first_break] + "\n" + note + body[first_break:]
 
 
+def changelog_page(changelog: str) -> str:
+    """The changelog with links into ``docs/`` made relative to the site."""
+    return _DOCS_LINK.sub(lambda m: f"]({m.group(1)}{m.group(2) or ''})", changelog)
+
+
 def on_files(files: Files, config: MkDocsConfig) -> Files:
     from mkdocs.structure.files import File
 
     files.append(File.generated(config, THEORY_PAGE, content=readme_theory(README.read_text(encoding="utf-8"))))
+    files.append(File.generated(config, CHANGELOG_PAGE, content=changelog_page(CHANGELOG.read_text(encoding="utf-8"))))
+    for name in SITE_FIGURES:
+        files.append(File.generated(config, f"figures/{name}", abs_src_path=str(ASSETS / name)))
     return files
