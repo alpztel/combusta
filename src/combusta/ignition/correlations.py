@@ -29,7 +29,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Final, Literal, TypeAlias
-import warnings
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -38,7 +37,6 @@ from combusta.constants import R_UNIVERSAL
 from combusta.exceptions import PhysicalBoundsError
 
 FloatArray: TypeAlias = NDArray[np.float64]
-PressureCoupling: TypeAlias = Literal["multiplicative", "additive"]
 
 HH_ACTIVATION_NUMERATOR_J_PER_MOL: Final[float] = 618_840.0
 """Hardenberg-Hase activation-energy numerator $E_a (CN + 25)$ [J/mol]."""
@@ -230,8 +228,6 @@ def hardenberg_hase_delay(
     mean_piston_speed_m_s: ArrayLike,
     rpm: float,
     cetane_number: float,
-    *,
-    pressure_coupling: PressureCoupling = "multiplicative",
 ) -> HardenbergHaseResult:
     """Evaluate the Hardenberg & Hase (1979) global ignition delay.
 
@@ -246,9 +242,7 @@ def hardenberg_hase_delay(
     $$\\tau_{id} = \\frac{\\Delta\\theta_{id}}{6\\,\\text{RPM}} \\quad [\\text{s}]$$
 
     where $17190$ J/mol is the original reference molar energy $R_u T_{\\text{ref}}$ and
-    $R_u = 8.314462618$ J/(mol K). ``pressure_coupling="additive"`` (sum instead of
-    product of the two terms) is not the published correlation; it is kept only to
-    reproduce results of Combusta <= 0.2.0 and emits a ``DeprecationWarning``.
+    $R_u = 8.314462618$ J/(mol K).
 
     Parameters
     ----------
@@ -262,9 +256,6 @@ def hardenberg_hase_delay(
         Engine speed [rev/min].
     cetane_number : float
         Fuel cetane number $CN$ [-].
-    pressure_coupling : {"multiplicative", "additive"}, optional
-        ``"multiplicative"`` (default) is the published correlation; ``"additive"``
-        is deprecated (see above).
 
     Returns
     -------
@@ -302,20 +293,7 @@ def hardenberg_hase_delay(
     thermal_term = e_a * (1.0 / (R_UNIVERSAL * t_k) - 1.0 / HH_REFERENCE_RT_J_PER_MOL)
     pressure_term = (21.2 / (p_bar - HH_PRESSURE_THRESHOLD_BAR)) ** 0.63
 
-    if pressure_coupling == "multiplicative":
-        exponent = thermal_term * pressure_term
-    elif pressure_coupling == "additive":
-        warnings.warn(
-            "pressure_coupling='additive' is not the published Hardenberg-Hase correlation "
-            "and will be removed; use the default 'multiplicative' form.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        exponent = thermal_term + pressure_term
-    else:
-        raise ValueError(f"Unknown pressure_coupling '{pressure_coupling}'.")
-
-    delay_deg = (0.36 + 0.22 * sp) * np.exp(exponent)
+    delay_deg = (0.36 + 0.22 * sp) * np.exp(thermal_term * pressure_term)
     delay_s = delay_deg / (6.0 * rpm_f)
 
     return HardenbergHaseResult(
