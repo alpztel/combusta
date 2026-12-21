@@ -789,7 +789,7 @@ Verification checks that the equations are implemented correctly; it says nothin
 | `test_02_signal_and_thermo` | Zero apparent heat release on a polytropic trace; CA50 preserved by zero-phase filtering under noise; fourth-order derivative accuracy; analytic $`dV/d\theta`$; energy closure of a forward-ODE/inverse heat-release round trip | Closed form |
 | `test_03_spray_correlations` | $`\rho_g^{-1/4}`$ density scaling; continuity at breakup; Newton residual of the Naber-Siebers inversion; error norms | Closed form |
 | `test_04_vv_gci` | Exact recovery of $`p = 2`$ and $`\phi_\mathrm{ext}`$ for $`\phi = 10 + 2h^2`$; unequal refinement ratios; oscillatory and divergent triplets | Celik et al. (2008) |
-| `test_05_plotting_and_pipeline` | Figure export without global state; end-to-end example runs | — |
+| `test_05_plotting_and_pipeline` | Figure export without global state, with the stated resolution; the altitude example runs as a script and prints the numbers of the [table below](#example-synthetic-altitude-sweep); the committed example cases match their generator | This README; generator scripts |
 | `test_06_ignition_kinetics` | Livengood-Wu root for constant and exponential delay histories; Hardenberg-Hase hand calculation that distinguishes the published product form | Heywood (2018), Eq. 10.37 |
 | `test_07_exergy_second_law` | Zero exergy at the dead state and non-negativity without clipping; zero destruction for a reversible cycle; Gouy-Stodola closure on a First-Law-consistent cycle and detection of an inconsistent one | Kotas (1995) |
 | `test_08_fuels_and_case` | $`c_p`$(298 K) and enthalpies of formation of H<sub>2</sub>, H<sub>2</sub>O, CH<sub>4</sub>, CO<sub>2</sub>; stoichiometric A/F of H<sub>2</sub>, CH<sub>4</sub>, iso-octane, n-dodecane; 29.5 % H<sub>2</sub> in stoichiometric H<sub>2</sub>-air; element conservation; recovery of a manufactured heat release with $`x_b`$-dependent $`\gamma`$ | NIST-JANAF, ATcT, Heywood (2018) App. D |
@@ -883,14 +883,14 @@ The next version is **v0.6.0**. It connects models that exist in the library to 
 
 ```bash
 pytest                 # full test suite
-pytest -n auto         # the same on all CPU cores (pytest-xdist)
+pytest -n auto --dist loadfile  # the same on all CPU cores (pytest-xdist)
 pytest -m unit         # fast unit tests
 pytest -m strict_audit # analytical audits
 pyrefly check          # static type check
 mkdocs serve           # documentation site at http://127.0.0.1:8000/combusta/ (pip install -e ".[docs]")
 ```
 
-Continuous integration runs the type check and the test suite (which also runs the altitude example end to end) on Python 3.11, 3.12, 3.13, and 3.14 for every pull request and every push to `main`; the tests run on all cores of the runner (pytest-xdist), and the Python 3.12 job also measures line coverage (with the `sys.monitoring` core) and writes it to the job summary. The documentation workflow builds the [documentation site](https://alpztel.github.io/combusta/) with warnings as errors and deploys it to GitHub Pages from `main`. CodeQL scans the code and Dependabot keeps dependencies current. Pull requests into `main` require the test jobs to pass. Releases are built, attested, and published to [PyPI](https://pypi.org/project/combusta/) by trusted publishing from the release workflow. See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for the code of conduct, [SECURITY.md](SECURITY.md) for reporting vulnerabilities, [ACCESSIBILITY.md](ACCESSIBILITY.md) for the accessibility of outputs and documentation, and [CHANGELOG.md](CHANGELOG.md) and the [releases page](https://github.com/alpztel/combusta/releases) for the version history.
+Continuous integration runs the type check and the test suite (which also runs the altitude example end to end) on Python 3.11, 3.12, 3.13, and 3.14 for every pull request and every push to `main`. Two more jobs test the oldest supported versions of the dependencies and Windows. The Python 3.12 job requires at least 90 % line coverage and writes the figures to its summary; unexpected warnings are errors. The documentation workflow builds the [documentation site](https://alpztel.github.io/combusta/) with warnings as errors and deploys it to GitHub Pages from `main`. CodeQL scans the code and Dependabot keeps dependencies current. Pull requests into `main` require the test jobs to pass. Releases are built, attested, and published to [PyPI](https://pypi.org/project/combusta/) by trusted publishing from the release workflow. See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for the code of conduct, [SECURITY.md](SECURITY.md) for reporting vulnerabilities, [ACCESSIBILITY.md](ACCESSIBILITY.md) for the accessibility of outputs and documentation, and [CHANGELOG.md](CHANGELOG.md) and the [releases page](https://github.com/alpztel/combusta/releases) for the version history.
 
 ## How to cite
 

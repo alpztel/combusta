@@ -151,5 +151,8 @@ def test_committed_example_cases_come_from_the_generator(tmp_path: Path, monkeyp
     module.main()
     for name in ("synthetic_slow_burn", "synthetic_fast_burn"):
         new, old = load_case(tmp_path / name), load_case(root / "examples" / "cases" / name)
-        assert new.case.geometry == old.case.geometry and new.case.operating_point == old.case.operating_point
+        assert new.case.geometry == old.case.geometry
+        for key in ("rpm", "lambda_air", "fuel_mass_per_cycle_kg", "trapped_mass_kg"):
+            # The last digit depends on the NumPy version.
+            assert getattr(new.case.operating_point, key) == pytest.approx(getattr(old.case.operating_point, key), rel=1e-12)
         np.testing.assert_allclose(new.case.trace.pressure_pa, old.case.trace.pressure_pa, rtol=1e-7)
