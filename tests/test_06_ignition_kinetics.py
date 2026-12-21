@@ -6,6 +6,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy.integrate import trapezoid
+from scipy.optimize import brentq
 
 from combusta.constants import R_UNIVERSAL
 from combusta.exceptions import PhysicalBoundsError
@@ -22,6 +24,7 @@ from combusta.ignition import (
     livengood_wu_integral,
     solve_livengood_wu,
 )
+from combusta.ignition.cfd_detector import _parabolic_vertex
 
 
 @pytest.mark.unit
@@ -355,7 +358,14 @@ class TestStrictAuditIgnitionKinetics:
         assert res_two_stage.two_stage_detected
         assert abs(res_two_stage.theta_lthr_peak_deg - lthr_peak_target) < 0.5
         assert abs(res_two_stage.theta_hthr_peak_deg - hthr_peak_target) < 0.5
-        assert lthr_peak_target < res_two_stage.theta_ntc_deg < hthr_peak_target
+        # The rate minimum between the peaks, the heat released up to it, and the temperature at the first peak.
+        between = (theta > lthr_peak_target) & (theta < hthr_peak_target)
+        ntc = float(theta[between][np.argmin(dq_two_stage[between])])
+        assert abs(res_two_stage.theta_ntc_deg - ntc) < 0.05
+        assert res_two_stage.ntc_min_rate_j_per_deg == pytest.approx(float(dq_two_stage[between].min()), rel=1e-3)
+        early = (theta >= -15.0) & (theta <= ntc)
+        assert res_two_stage.q_lthr_j == pytest.approx(float(trapezoid(dq_two_stage[early], theta[early])), rel=0.01)
+        assert res_two_stage.temperature_lthr_k == pytest.approx(580.0 + 8.0 * (res_two_stage.theta_lthr_peak_deg + 20.0))
 
         t_single = np.maximum(0.0, theta + 5.0)
         dq_single_stage = np.where(
@@ -372,3 +382,24 @@ class TestStrictAuditIgnitionKinetics:
         assert not res_single.two_stage_detected
         assert np.isnan(res_single.theta_lthr_peak_deg)
         assert np.isnan(res_single.theta_ntc_deg)
+
+
+@pytest.mark.strict_audit
+def test_burn_angles_and_peak_of_a_parabolic_heat_release() -> None:
+    """dQ = c (theta - a)(b - theta): cumulative fraction 3u^2 - 2u^3 with u = (theta - a)/(b - a)."""
+    theta = np.arange(-10.0, 40.01, 0.1)
+    a, b = 2.0, 27.0
+    dq = np.where((theta > a) & (theta < b), 0.3 * (theta - a) * (b - theta), 0.0)
+    pressure = 5.0e6 + 1.0e4 * theta
+    m = extract_cfd_ignition_metrics(theta, dq, pressure, theta_soi_deg=-5.0)
+    for fraction, angle in ((0.01, m.theta_ca01_deg), (0.02, m.theta_ca02_deg), (0.05, m.theta_ca05_deg),
+                            (0.50, m.theta_ca50_deg)):
+        u = brentq(lambda x: 3.0 * x**2 - 2.0 * x**3 - fraction, 0.0, 1.0)
+        assert angle == pytest.approx(a + u * (b - a), abs=0.02), fraction
+
+
+@pytest.mark.unit
+def test_parabolic_vertex_is_exact_on_an_uneven_grid() -> None:
+    x = np.array([0.0, 0.4, 1.1, 1.5, 2.3])
+    y = 7.0 - 2.0 * (x - 1.23) ** 2
+    assert _parabolic_vertex(x, y, 2) == pytest.approx((1.23, 7.0), rel=1e-12)

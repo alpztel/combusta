@@ -312,7 +312,8 @@ class TestStrictAuditExergySecondLaw:
         vol_eval = v_eval * m_cyl
         p_eval = r_spec * t_eval / v_eval
 
-        delta_t = 1.0e-4
+        # Steps where truncation and round-off of the central differences are both below 1e-10.
+        delta_t = 5.0e-2
         delta_v = 1.0e-6
 
         p_t_p = r_spec * (t_eval + delta_t) / v_eval
@@ -452,3 +453,41 @@ class TestStrictAuditExergySecondLaw:
         assert ds_alt.t0_k < ds_sea.t0_k
         assert e_tm_alt > e_tm_sea
         assert recovery_gain_pct > 15.0
+
+
+@pytest.mark.strict_audit
+def test_kotas_factor_of_a_fuel_with_oxygen_and_sulphur() -> None:
+    """All terms of the correlation (README Section 12), with atomic ratios converted by hand."""
+    h_c, o_c, s_c = 2.0, 0.3, 0.02
+    h, o, s = h_c * 1.00794 / 12.0107, o_c * 15.9994 / 12.0107, s_c * 32.065 / 12.0107
+    phi = 1.0401 + 0.1728 * h + 0.0432 * o + 0.2169 * s * (1.0 - 2.0628 * h)
+    result = compute_fuel_chemical_exergy(30.0e6, h_c_atomic=h_c, o_c_atomic=o_c, s_c_atomic=s_c)
+    assert result.phi_factor == pytest.approx(phi, rel=1e-12)
+    assert compute_fuel_chemical_exergy(30.0e6, h_c_mass=h, o_c_mass=o, s_c_mass=s).phi_factor == pytest.approx(phi, rel=1e-12)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("fuel, phi", [("diesel", 1.066), ("jet-a1", 1.066), ("hydrogen", 0.985)])
+def test_chemical_exergy_of_named_fuels(fuel: str, phi: float) -> None:
+    result = compute_fuel_chemical_exergy(50.0e6, fuel_type=fuel)
+    assert (result.phi_factor, result.e_chem_j_per_kg) == pytest.approx((phi, phi * 50.0e6), rel=1e-12)
+
+
+@pytest.mark.strict_audit
+def test_balance_residual_vanishes_for_consistent_inputs_and_shows_an_error() -> None:
+    """The rate balance closes at every crank angle; an overstated heat release appears as its exergy surplus."""
+    geom = SliderCrankGeometry(bore_m=0.080, stroke_m=0.090, conrod_m=0.150, compression_ratio=16.0)
+    cyc = generate_synthetic_rk45_cycle(geom, q_comb_total_j=1300.0, q_ht_total_j=150.0)
+    dead_state, phi = DeadStateConditions.from_altitude(0.0), 1.05
+
+    def rates(dq: np.ndarray):
+        return compute_exergy_rates(cyc.theta_deg, cyc.pressure_pa, cyc.temperature_k, cyc.volume_m3,
+                                    cyc.dv_dtheta_m3_per_deg, dq, cyc.wall_heat_loss_rate_j_per_deg, dead_state,
+                                    cyc.trapped_mass_kg, 450.0, phi, gas_mixture=DRY_AIR)
+
+    dq = cyc.gross_heat_release_rate_j_per_deg
+    exact = rates(dq)
+    assert float(np.max(np.abs(exact.cumulative_balance_residual_j))) < 1e-4 * phi * 1300.0
+    # Extra heat dQ' adds phi dQ' to the input and (phi - 1 + T0/T) dQ' to the destruction.
+    surplus = rates(1.1 * dq).balance_residual_rate_j_per_deg - exact.balance_residual_rate_j_per_deg
+    np.testing.assert_allclose(surplus, 0.1 * dq * (1.0 - dead_state.t0_k / cyc.temperature_k), atol=1e-9)

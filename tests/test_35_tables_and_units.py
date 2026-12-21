@@ -26,6 +26,7 @@ from combusta import (
 )
 from combusta import constants
 from combusta.emissions import SPECIES_MOLAR_MASS, UNBURNED_SPECIES_LHV
+from combusta.io.forte_summary import _TO_SI
 
 PI = 3.141592653589793
 UNIT_TABLES = {
@@ -138,3 +139,10 @@ def test_standard_error_of_the_monte_carlo_standard_deviation(case) -> None:
     r = pressure_measurement_uncertainty(case, PressureMeasurementUncertainty(pegging_offset_pa=1.0e3), n_samples=9, seed=1)
     m = r.metrics["p_max"]
     assert m.mc_std_se == pytest.approx(m.mc_std / 4.0, rel=1e-12)
+
+
+@pytest.mark.unit
+def test_units_of_the_forte_engine_summary() -> None:
+    expected = {"MPa": 1e6, "kPa": 1e3, "bar": 1e5, "Pa": 1.0, "kJ": 1e3, "J": 1.0, "kW": 1e3, "W": 1.0, "g": 1e-3,
+                "kg": 1.0, "cm3": 1e-6, "cm": 1e-2, "mm": 1e-3, "m": 1.0, "K": 1.0, "deg": 1.0, "": 1.0}
+    assert dict(_TO_SI) == pytest.approx(expected, rel=1e-14)
