@@ -1038,3 +1038,86 @@ def plot_pre_chamber(
         for ax in (ax_p, ax_d, ax_q):
             ax.grid(True, lw=0.4, alpha=0.5)
         return _finalize_and_save(fig, save_path, dpi)
+
+
+def plot_cycles(
+    theta_deg: FloatArray,
+    pressure_pa: FloatArray,
+    imep_pa: FloatArray,
+    *,
+    cycle_numbers: Sequence[int] | None = None,
+    classification: Sequence[str] | None = None,
+    convergence: tuple[FloatArray, FloatArray, float] | None = None,
+    theta_limits_deg: tuple[float, float] | None = None,
+    title: str | None = None,
+    save_path: str | Path | None = None,
+    dpi: int = 300,
+) -> Figure:
+    """All cycles with their mean, gross IMEP per cycle, and the convergence of its COV.
+
+    Parameters
+    ----------
+    theta_deg : NDArray[np.float64]
+        Crank angle [deg ATDC], shape ``(n_theta,)``.
+    pressure_pa : NDArray[np.float64]
+        Pressure of every cycle [Pa], shape ``(n_cycles, n_theta)``.
+    imep_pa : NDArray[np.float64]
+        Gross IMEP of every cycle [Pa] in recording order.
+    cycle_numbers : Sequence[int] | None
+        Numbers of the cycles; 1, 2, ... if not given.
+    classification : Sequence[str] | None
+        ``"normal"``, ``"partial_burn"``, or ``"misfire"`` per cycle.
+    convergence : tuple | None
+        Number of cycles, COV of the first cycles [-], and relative tolerance.
+    theta_limits_deg : tuple[float, float] | None
+        Crank-angle range of the pressure panel.
+    title, save_path, dpi
+        Figure title, output file, and resolution.
+    """
+    p = np.asarray(pressure_pa, dtype=np.float64) * 1.0e-6
+    if p.ndim != 2 or p.shape != (len(imep_pa), len(theta_deg)):
+        raise ValueError("pressure_pa must have one row per cycle and one column per crank angle.")
+    classes = np.array(["normal"] * p.shape[0] if classification is None else list(classification))
+    # Ordinary cycles recede; the mean and the abnormal cycles carry the information.
+    styles = (("normal", "single cycles", "#A6A6A6", "o"), ("partial_burn", "partial burn", _PALETTE[1], "^"),
+              ("misfire", "misfire", _PALETTE[2], "X"))
+    with matplotlib.rc_context(_SAE_IEEE_RCPARAMS):
+        rows = 2 if convergence is None else 3
+        fig = Figure(figsize=(7.6, 3.0 * rows), dpi=dpi, constrained_layout=True)
+        ax_p, ax_i = fig.add_subplot(rows, 1, 1), fig.add_subplot(rows, 1, 2)
+        number = np.arange(1, p.shape[0] + 1) if cycle_numbers is None else np.asarray(cycle_numbers)
+        for name, label, color, marker in styles:
+            index = np.flatnonzero(classes == name)
+            if index.size == 0:
+                continue
+            # Vector files stay small: many cycles are embedded as one image.
+            lines = ax_p.plot(theta_deg, p[index].T, color=color, lw=0.5 if name == "normal" else 1.0,
+                              alpha=0.6 if name == "normal" else 1.0, zorder=1 if name == "normal" else 3, rasterized=True)
+            lines[0].set_label(label)
+            ax_i.plot(number[index], np.asarray(imep_pa)[index] * 1.0e-5, marker, color=color, ms=4.0 if name == "normal" else 6.0,
+                      ls="none", label=label, zorder=2 if name == "normal" else 3)
+        ax_p.plot(theta_deg, p.mean(axis=0), color=_PALETTE[0], lw=1.6, label="mean cycle", zorder=4)
+        ax_i.axhline(float(np.mean(imep_pa)) * 1.0e-5, color=_PALETTE[0], lw=1.2, label="mean", zorder=1)
+        ax_p.set_xlabel("Crank angle [deg ATDC]")
+        ax_p.set_ylabel("Cylinder pressure [MPa]")
+        if theta_limits_deg is not None:
+            ax_p.set_xlim(max(theta_limits_deg[0], float(theta_deg[0])), min(theta_limits_deg[1], float(theta_deg[-1])))
+        ax_i.set_xlabel("Cycle number")
+        ax_i.set_ylabel("Gross IMEP [bar]")
+        axes = [ax_p, ax_i]
+        if convergence is not None:
+            n, cov, tolerance = convergence
+            ax_c = fig.add_subplot(rows, 1, 3)
+            final = float(cov[-1]) * 100.0
+            ax_c.axhspan(final * (1.0 - tolerance), final * (1.0 + tolerance), color="#DDDDDD", lw=0.0,
+                         label=f"±{tolerance * 100:g} % of the final value")
+            ax_c.plot(n, np.asarray(cov) * 100.0, color=_PALETTE[0], lw=1.4, label="COV of the first N cycles")
+            ax_c.set_xlabel("Number of cycles N")
+            ax_c.set_ylabel("COV of gross IMEP [%]")
+            axes.append(ax_c)
+        if title:
+            ax_p.set_title(title)
+        for ax in axes:
+            ax.grid(True, lw=0.4, alpha=0.5)
+            ax.legend(loc="best")
+        return _finalize_and_save(fig, save_path, dpi)

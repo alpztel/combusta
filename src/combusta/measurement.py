@@ -83,14 +83,14 @@ GROSS_WORK_EXPONENTS: Final[Mapping[str, int]] = {
 """Metrics proportional to a power of the gross indicated work (thermal-shock correction)."""
 
 
-def _depends_on_pressure(key: str, case: EngineCase) -> bool:
+def depends_on_pressure(key: str, case: EngineCase) -> bool:
     """Whether metric ``key`` is computed from the cylinder pressure of ``case``."""
     if key == "wall_heat_loss":  # traced, or from a correlation that uses the pressure
         return case.trace.wall_heat_loss_j_per_deg is None
     return key not in ("ignition_timing", "combustion_efficiency") and not key.startswith(EMISSION_INDEX_PREFIX)
 
 
-def _gross_work_exponent(key: str) -> int | None:
+def gross_work_exponent(key: str) -> int | None:
     """Power of the gross indicated work in metric ``key``; ``None`` if it does not depend on it."""
     return -1 if key.startswith(SPECIFIC_EMISSION_PREFIX) else GROSS_WORK_EXPONENTS.get(key)
 
@@ -376,7 +376,7 @@ def pressure_measurement_uncertainty(
     nominal = run()
     signed: dict[str, dict[str, float]] = {k: {} for k in metrics}
     corrections: dict[str, float] = {}
-    shock_keys = {k: e for k in metrics if (e := _gross_work_exponent(k)) is not None}
+    shock_keys = {k: e for k in metrics if (e := gross_work_exponent(k)) is not None}
     half_width = 0.0
     if shock is not None:
         imep, p_max, rpm = nominal["imep_gross"], nominal["p_max"], case.operating_point.rpm
@@ -494,7 +494,7 @@ def measurement_contributions(
     """
     values = compute_cycle_metrics(case, **metric_kwargs).values  # type: ignore[arg-type]
     keys = [k for k, v in values.items()
-            if k not in case.scalars and math.isfinite(v) and _depends_on_pressure(k, case)]
+            if k not in case.scalars and math.isfinite(v) and depends_on_pressure(k, case)]
     sources: dict[str, dict[str, float]] = {k: {} for k in keys}
     notes: list[str] = []
     if inputs.budget_sources():

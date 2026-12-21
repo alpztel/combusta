@@ -31,6 +31,7 @@ from scipy.integrate import solve_ivp
 
 from combusta.case import CycleTrace, EngineCase, OperatingPoint
 from combusta.exceptions import PhysicalBoundsError
+from combusta.multicycle import MultiCycleTrace, PeggingSettings
 from combusta.prechamber import PreChamberGeometry, transfer_rate
 from combusta.thermo.fuels import Fuel, make_product_mixture, make_reactant_mixture
 from combusta.thermo.heat_release import REFERENCE_TEMPERATURE_K
@@ -266,6 +267,9 @@ def write_case_directory(
     wall_heat_loss_sign: float = 1.0,
     uncertainty: dict[str, float] | None = None,
     configuration: str | None = None,
+    cycles: MultiCycleTrace | None = None,
+    cycle_layout: Literal["columns", "rows"] = "columns",
+    pegging: PeggingSettings | None = None,
 ) -> Path:
     """Write ``case.toml`` and a trace CSV for a case; return the case-file path.
 
@@ -289,13 +293,35 @@ def write_case_directory(
         Fuel name to write; defaults to ``case.operating_point.fuel.name``.
     configuration : str | None
         Configuration name for grouping sweep cases.
+    cycles : MultiCycleTrace | None
+        Write these cycles instead of the trace of ``case``, as ``cycles.csv`` [bar] in the
+        format ``"csv_cycles"``; the volume, temperature, and wall heat loss are left out.
+    cycle_layout : {"columns", "rows"}, default="columns"
+        One pressure column per cycle, or a cycle-number column.
+    pegging : PeggingSettings | None
+        ``[pegging]`` table for ``cycles``; needed with them.
     """
+    if (cycles is None) != (pegging is None):
+        raise ValueError("cycles and pegging must be given together.")
     if wall_heat_loss_sign not in (1.0, -1.0):
         raise ValueError("wall_heat_loss_sign must be +1.0 or -1.0.")
     out = Path(directory)
     out.mkdir(parents=True, exist_ok=True)
     tr = case.trace
-    if trace_format == "forte_thermo":
+    trace_table: dict[str, object] = {"format": trace_format, "wall_heat_loss_sign": wall_heat_loss_sign}
+    if cycles is not None:
+        trace_table = {"format": "csv_cycles"}
+        trace_name = "cycles.csv"
+        theta, bar = cycles.crank_angle_deg, cycles.pressure_pa * 1e-5
+        if cycle_layout == "columns":
+            lines = [",".join(["Crank Angle [deg]", *(f"Cycle {n} [bar]" for n in cycles.cycle_numbers)])]
+            data = [theta, *bar]
+        elif cycle_layout == "rows":
+            lines = ["Cycle,Crank Angle [deg],Pressure [bar]"]
+            data = [np.repeat(cycles.cycle_numbers, theta.size), np.tile(theta, cycles.n_cycles), bar.ravel()]
+        else:
+            raise ValueError(f"Unknown cycle_layout {cycle_layout!r}.")
+    elif trace_format == "forte_thermo":
         if tr.volume_m3 is None:
             raise ValueError("forte_thermo format needs a volume trace.")
         cols = ["Crank Angle [deg]", "Pressure [MPa]", "Volume [cm^3]"]
@@ -346,9 +372,11 @@ def write_case_directory(
         "",
         "[trace]",
         f"file = {_toml_value(trace_name)}",
-        f"format = {_toml_value(trace_format)}",
-        f"wall_heat_loss_sign = {wall_heat_loss_sign!r}",
+        *(f"{k} = {_toml_value(v)}" for k, v in trace_table.items()),
     ]
+    if pegging is not None:
+        toml += ["", "[pegging]", f"method = {_toml_value(pegging.method)}"]
+        toml += [f"{k} = {list(v) if isinstance(v, tuple) else _toml_value(v)}" for k, v in pegging.settings().items()]
     if case.wall_heat_transfer is not None:
         settings = ((f.name, getattr(case.wall_heat_transfer, f.name)) for f in fields(case.wall_heat_transfer))
         toml += ["", "[wall_heat_transfer]"] + [f"{k} = {_toml_value(v)}" for k, v in settings if v is not None]

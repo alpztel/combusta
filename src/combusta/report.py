@@ -24,11 +24,12 @@ from typing import Final, Literal, TypeAlias
 
 from combusta.casefile import LoadedCase, load_case
 from combusta.case_validation import CaseValidation, validate_cases
-from combusta.compare import MISSING_WALL_LOSS_NOTE, CaseComparison, compare_cases
+from combusta.compare import METRIC_SPECS, MISSING_WALL_LOSS_NOTE, CaseComparison, compare_cases
 from combusta.plotting.publication_plots import (
     CaseOverlayTrace,
     SweepPlotSeries,
     plot_case_overlay,
+    plot_cycles,
     plot_pre_chamber,
     plot_sweep_overview,
 )
@@ -41,6 +42,13 @@ from combusta.measurement import (
     PressureMeasurementUncertainty,
     measurement_contributions,
     pressure_measurement_uncertainty,
+)
+from combusta.multicycle import (
+    DEFAULT_EXPONENT_BOUNDS,
+    CovConvergence,
+    MultiCycleResult,
+    analyze_cycles,
+    cov_convergence,
 )
 from combusta.prechamber import (
     PreChamberMetrics,
@@ -155,6 +163,9 @@ def _data_checks(
             )
     if not significance_test:
         return warnings
+    warnings += [f"{item.case.name}: the values are those of the mean of {item.pegging.trace.n_cycles} cycles. Peak "
+                 "pressure and burn angles differ from the means of the single cycles, and the scatter is not part of "
+                 "the significance test." for item in loaded if item.pegging is not None]
     scatter = [item.case.name for item in loaded if item.experiment is not None]
     if scatter:
         warnings.append(f"The [experiment] uncertainty of {', '.join(scatter)} is not part of the significance "
@@ -1059,6 +1070,8 @@ def _validation_checks(simulation: LoadedCase, experiment: LoadedCase) -> list[s
     if experiment.uncertainties:
         checks.append(f"{d.name}: the [uncertainty] table holds numerical uncertainties and is not used for the "
                       "experiment; use [measurement] and [experiment].")
+    if simulation.pegging is not None:
+        checks.append(f"{s.name}: S is evaluated from the mean of {simulation.pegging.trace.n_cycles} cycles.")
     for name, table in (("measurement", simulation.measurement), ("experiment", simulation.experiment)):
         if table is not None:
             checks.append(f"{s.name}: the [{name}] table is not used for the simulation.")
@@ -1087,8 +1100,13 @@ def write_validation_report(
     from combusta import __version__
 
     simulation, experiment = load_case(simulation_path), load_case(experiment_path)
+    recorded = None if experiment.pegging is None else analyze_cycles(
+        experiment.case, experiment.pegging.trace,
+        combustion_window_deg=combustion_window_deg, gross_window_deg=gross_window_deg,
+        revolutions_per_cycle=revolutions_per_cycle, variable_composition=variable_composition)
     result = validate_cases(
         simulation.case, experiment.case,
+        cycles=recorded,
         numerical_uncertainties=simulation.uncertainties,
         measurement=experiment.measurement,
         experiment_uncertainty=experiment.experiment,
@@ -1131,8 +1149,12 @@ def write_validation_report(
               f"- The numerical uncertainties of the case file are expanded values and were divided by "
               f"{numerical_coverage_factor:g} to obtain standard uncertainties.",
               "- All parts of u_val are independent. The cycle-to-cycle part assumes independent cycles.",
-              "- D is evaluated from the trace of the case file. If that is an average over cycles, its peak pressure, "
-              "pressure-rise rate, and burn angles differ from the mean of the single-cycle values.",
+              ("- D is evaluated from the trace of the case file. If that is an average over cycles, its peak pressure, "
+               "pressure-rise rate, and burn angles differ from the mean of the single-cycle values."
+               if experiment.pegging is None else
+               f"- D is the mean of the single-cycle values of {experiment.pegging.trace.n_cycles} cycles for every "
+               "metric that depends on the pressure; the scatter comes from the same cycles. ISFC and specific emissions "
+               "follow from the mean work."),
               *(f"- {n}" for n in result.notes), ""]
     settings = {"coverage_factor": coverage_factor, "numerical_coverage_factor": numerical_coverage_factor,
                 "combustion_window_deg": combustion_window_deg, "gross_window_deg": gross_window_deg,
@@ -1151,3 +1173,165 @@ def write_validation_report(
     result.to_dataframe().to_csv(metrics_path, index=False)
     return ValidationReport(validation=result, simulation=simulation, experiment=experiment, markdown=markdown,
                             report_path=report_path, metrics_path=metrics_path, warnings=tuple(warnings))
+
+
+MULTICYCLE_REPORT_FILE: Final[str] = "multicycle_report.md"
+MULTICYCLE_STATISTICS_FILE: Final[str] = "multicycle_statistics.csv"
+MULTICYCLE_CYCLES_FILE: Final[str] = "multicycle_cycles.csv"
+MULTICYCLE_FIGURE_FILE: Final[str] = "multicycle.png"
+
+
+@dataclass(frozen=True, slots=True)
+class MultiCycleReport:
+    """Result of :func:`write_multicycle_report`.
+
+    Attributes
+    ----------
+    case : LoadedCase
+        The loaded recording; ``case.pegging`` holds the pegged cycles.
+    result : MultiCycleResult
+        Metrics per cycle and their statistics.
+    convergence : CovConvergence | None
+        Convergence of the COV of gross IMEP (``None`` if it is not defined).
+    markdown : str
+        Report text.
+    report_path, statistics_path, cycles_path, figure_path : Path
+        Written files.
+    warnings : tuple[str, ...]
+        Data checks that failed.
+    """
+
+    case: LoadedCase
+    result: MultiCycleResult
+    convergence: CovConvergence | None
+    markdown: str
+    report_path: Path
+    statistics_path: Path
+    cycles_path: Path
+    figure_path: Path
+    warnings: tuple[str, ...]
+
+
+def _multicycle_checks(loaded: LoadedCase, result: MultiCycleResult) -> list[str]:
+    """Properties of a recording that limit its statistics."""
+    checks = []
+    if "ignored_columns" in loaded.case.metadata:
+        checks.append(f"Columns that were not used: {loaded.case.metadata['ignored_columns']}.")
+    exponents = None if loaded.pegging is None else loaded.pegging.polytropic_exponents
+    if exponents is not None:
+        low, high = DEFAULT_EXPONENT_BOUNDS
+        at_bound = int(sum(min(n - low, high - n) < 1.0e-3 for n in exponents))
+        if at_bound:
+            checks.append(f"The estimated polytropic exponent of {at_bound} cycles lies at a limit of the search interval "
+                          f"[{low:g}, {high:g}]; the window is not polytropic or too noisy.")
+    correlated = [f"{METRIC_SPECS[k].label} ({st.lag1_autocorrelation:.2f})" for k, st in result.statistics.items()
+                  if k in METRIC_SPECS and st.correlated]
+    if correlated:
+        checks.append(f"The lag-1 autocorrelation exceeds 2/√n for {', '.join(correlated)}: consecutive cycles are not "
+                      "independent, and u(mean) is too small.")
+    return checks
+
+
+def write_multicycle_report(
+    case_path: str | Path,
+    out_dir: str | Path,
+    *,
+    misfire_fraction: float | None = None,
+    partial_burn_fraction: float | None = None,
+    cov_tolerance: float = 0.03,
+    figure: bool = True,
+    figure_format: FigureFormat = "png",
+    combustion_window_deg: tuple[float, float] = (-40.0, 90.0),
+    gross_window_deg: tuple[float, float] = (-180.0, 180.0),
+    revolutions_per_cycle: int = 2,
+    variable_composition: bool = True,
+) -> MultiCycleReport:
+    """Analyze the cycles of a case file with trace format ``"csv_cycles"`` and write the report.
+
+    The cycles are pegged as the ``[pegging]`` table of the case file states. Both thresholds of
+    :func:`combusta.multicycle.analyze_cycles` are needed for a classification and have no
+    default. ``cov_tolerance`` is the band of :func:`combusta.multicycle.cov_convergence`.
+    Writes ``multicycle_report.md``, ``multicycle_statistics.csv`` (one row per metric),
+    ``multicycle_cycles.csv`` (one row per cycle), and ``multicycle.png`` (or ``.pdf`` / ``.svg``).
+    """
+    from combusta import __version__
+
+    figure_name = figure_file_name(MULTICYCLE_FIGURE_FILE, figure_format)
+    loaded = load_case(case_path)
+    if loaded.pegging is None:
+        raise ValueError(f"{loaded.case.name}: the case holds one cycle; a multi-cycle analysis needs trace format "
+                         "\"csv_cycles\".")
+    trace, offsets, exponents = loaded.pegging.trace, loaded.pegging.offsets_pa, loaded.pegging.polytropic_exponents
+    result = analyze_cycles(
+        loaded.case, trace, misfire_fraction=misfire_fraction, partial_burn_fraction=partial_burn_fraction,
+        combustion_window_deg=combustion_window_deg, gross_window_deg=gross_window_deg,
+        revolutions_per_cycle=revolutions_per_cycle, variable_composition=variable_composition)
+    imep = result.values["imep_gross"]
+    defined = trace.n_cycles >= 3 and result.statistics["imep_gross"].mean > 0.0 and result.statistics["imep_gross"].std > 0.0
+    convergence = cov_convergence(imep, tolerance=cov_tolerance) if defined else None
+    warnings = _data_checks([loaded], set(result.values), significance_test=False) + _multicycle_checks(loaded, result)
+
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    figure_path = out / figure_name
+    if figure:
+        plot_cycles(trace.crank_angle_deg, trace.pressure_pa, imep, cycle_numbers=trace.cycle_numbers,
+                    classification=result.classification,
+                    convergence=None if convergence is None else (convergence.n_cycles.astype(float), convergence.cov, cov_tolerance),
+                    theta_limits_deg=combustion_window_deg, title=loaded.case.name, save_path=figure_path)
+
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    lines = ["# Multi-cycle analysis", "", f"Generated by Combusta {__version__} on {stamp}.", ""]
+    if loaded.case.is_synthetic:
+        lines += ["> [!WARNING]",
+                  "> This case contains **synthetic verification data**. The numbers are not engineering results.", ""]
+    lines += ["## Case", "", *_provenance_table([loaded]), "",
+              f"{trace.n_cycles} cycles, numbers {trace.cycle_numbers[0]} to {trace.cycle_numbers[-1]}, "
+              f"{trace.crank_angle_deg.size} samples from {trace.crank_angle_deg[0]:g} to {trace.crank_angle_deg[-1]:g} "
+              "deg ATDC.", ""]
+    lines += ["## Data checks", "", *([f"- {w}" for w in warnings] or ["- All checks passed."]), ""]
+    lines += ["## Pegging", "", f"Method: `{loaded.case.metadata['pegging']}`.", ""]
+    if loaded.pegging.method == "none":
+        lines += ["The recorded pressures were taken as absolute.", ""]
+    else:
+        lines += [f"Offsets added to the cycles: {offsets.min() * 1e-5:.4g} to {offsets.max() * 1e-5:.4g} bar, mean "
+                  f"{offsets.mean() * 1e-5:.4g} bar, standard deviation {offsets.std(ddof=1) * 1e-5:.3g} bar."
+                  + ("" if exponents is None else f" Estimated exponents: {exponents.min():.3f} to {exponents.max():.3f}."), ""]
+    lines += ["## Statistics", "", result.to_markdown(), ""]
+    lines += ["## Classification", ""]
+    if result.classification is None:
+        lines += ["Not classified: both thresholds, `--misfire-fraction` and `--partial-burn-fraction`, are needed.", ""]
+    else:
+        for name, cycle_class in (("Misfire", "misfire"), ("Partial burn", "partial_burn")):
+            numbers = result.cycles_in(cycle_class)  # type: ignore[arg-type]
+            lines.append(f"- {name}: " + (f"cycles {', '.join(map(str, numbers))}." if numbers else "none."))
+        lines += ["", "Abnormal cycles are part of the statistics above.", ""]
+    lines += ["## Convergence of the COV of gross IMEP", ""]
+    if convergence is None:
+        lines += ["Not evaluated: it needs at least three cycles, a positive mean IMEP, and a scatter.", ""]
+    else:
+        lines += [(f"The COV stays within {cov_tolerance * 100:g} % of its final value from {convergence.cycles_to_settle} "
+                   "cycles on." if convergence.cycles_to_settle is not None else
+                   f"The COV does not stay within {cov_tolerance * 100:g} % of its final value before the last cycle: the "
+                   "record is too short.")
+                  + " This compares the record with itself; it does not show that the record is long enough in absolute "
+                  "terms (da Silva et al., 2019).", ""]
+    settings = {"misfire_fraction": misfire_fraction, "partial_burn_fraction": partial_burn_fraction,
+                "cov_tolerance": cov_tolerance, "combustion_window_deg": combustion_window_deg,
+                "gross_window_deg": gross_window_deg, "revolutions_per_cycle": revolutions_per_cycle,
+                "variable_composition": variable_composition}
+    lines += ["## Analysis settings", "", *(f"- `{k}` = `{v}`" for k, v in settings.items()), ""]
+    lines += ["## Analysis notes", "", *(f"- {n}" for n in result.mean_cycle.notes), ""]
+    if figure:
+        lines += ["## Figure", "", _figure_markdown("Cycles, gross IMEP per cycle, and convergence of its COV", figure_name), ""]
+    markdown = "\n".join(lines)
+    report_path, statistics_path, cycles_path = (
+        out / name for name in (MULTICYCLE_REPORT_FILE, MULTICYCLE_STATISTICS_FILE, MULTICYCLE_CYCLES_FILE))
+    report_path.write_text(markdown + "\n", encoding="utf-8")
+    result.statistics_dataframe().to_csv(statistics_path, index=False)
+    table = result.cycles_dataframe()
+    table.insert(1, "pegging_offset_pa", offsets)
+    table.to_csv(cycles_path, index=False)
+    return MultiCycleReport(case=loaded, result=result, convergence=convergence, markdown=markdown,
+                            report_path=report_path, statistics_path=statistics_path, cycles_path=cycles_path,
+                            figure_path=figure_path, warnings=tuple(warnings))

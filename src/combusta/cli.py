@@ -1,4 +1,4 @@
-"""Command-line interface: ``combusta inspect``, ``compare``, ``matched``, ``prechamber``, ``measurement``, ``validate``.
+"""Command-line interface: ``combusta inspect``, ``compare``, ``matched``, ``prechamber``, ``measurement``, ``validate``, ``multicycle``.
 
 ``combusta inspect FILE`` lists the columns of a CSV export, their units, and the
 canonical fields they are matched to; use it on the first file of a new format and
@@ -22,6 +22,9 @@ pegging offset, gain, noise, optionally thermal shock) into the cycle metrics (s
 ``combusta validate SIMULATION EXPERIMENT`` compares a simulation with an experiment following
 ASME V&V 20: comparison error, validation uncertainty with the origin of every part, and the
 metrics for which information is missing (see :mod:`combusta.case_validation`).
+
+``combusta multicycle CASE`` analyzes a recording of many cycles: pegging as stated in the case
+file, statistics, misfire classification, and convergence of the COV (see :mod:`combusta.multicycle`).
 """
 
 from __future__ import annotations
@@ -173,6 +176,28 @@ def _validate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _multicycle(args: argparse.Namespace) -> int:
+    from combusta.report import write_multicycle_report
+
+    report = write_multicycle_report(
+        args.case, args.out,
+        misfire_fraction=args.misfire_fraction, partial_burn_fraction=args.partial_burn_fraction,
+        cov_tolerance=args.cov_tolerance,
+        figure=not args.no_figure, figure_format=args.figure_format,
+        combustion_window_deg=(float(args.combustion_window[0]), float(args.combustion_window[1])),
+        gross_window_deg=(float(args.gross_window[0]), float(args.gross_window[1])),
+        revolutions_per_cycle=int(args.revolutions),
+    )
+    print(report.result.to_markdown())
+    if report.warnings:
+        print("\nData checks:")
+        for w in report.warnings:
+            print(f"  - {w}")
+    print(f"\nWrote {report.report_path}, {report.statistics_path}, {report.cycles_path}"
+          + ("" if args.no_figure else f", {report.figure_path}"))
+    return 0
+
+
 def _add_analysis_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--baseline", help="Baseline name (default: the first).")
     p.add_argument("--combustion-window", nargs=2, type=float, default=(-40.0, 90.0),
@@ -278,6 +303,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_v.add_argument("--gross-window", nargs=2, type=float, default=(-180.0, 180.0), metavar=("START", "END"))
     p_v.add_argument("--revolutions", type=int, choices=(1, 2), default=2)
     p_v.set_defaults(func=_validate)
+
+    p_c = sub.add_parser("multicycle", help="Statistics of a recording with many cycles.")
+    p_c.add_argument("case", type=Path, help="case.toml with trace format csv_cycles, or its directory.")
+    p_c.add_argument("--out", type=Path, default=Path("combusta_multicycle"), help="Output directory.")
+    p_c.add_argument("--misfire-fraction", type=float, metavar="F",
+                     help="Misfire below this fraction of the median gross heat release (no default).")
+    p_c.add_argument("--partial-burn-fraction", type=float, metavar="F",
+                     help="Partial burn below this fraction of the median gross heat release (no default).")
+    p_c.add_argument("--cov-tolerance", type=float, default=0.03, metavar="T",
+                     help="Relative band for the convergence of the COV of IMEP (default 0.03).")
+    p_c.add_argument("--combustion-window", nargs=2, type=float, default=(-40.0, 90.0), metavar=("START", "END"))
+    p_c.add_argument("--gross-window", nargs=2, type=float, default=(-180.0, 180.0), metavar=("START", "END"))
+    p_c.add_argument("--revolutions", type=int, choices=(1, 2), default=2)
+    p_c.add_argument("--no-figure", action="store_true", help="Do not write the figure.")
+    _add_figure_format(p_c)
+    p_c.set_defaults(func=_multicycle)
     return parser
 
 

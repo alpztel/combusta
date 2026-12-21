@@ -44,6 +44,7 @@ Combusta, içten yanmalı motor çevrimlerini simülasyon (ör. ANSYS Forte) ve 
 - **Vaka dosyaları ve komut satırı:** her vaka bir `case.toml` ile tanımlanır; `combusta compare` girdilerin SHA-256 özetini içeren bir rapor üretir.
 - **Eşleştirilmiş karşılaştırma:** avans taramaları aynı CA50'de ya da her konfigürasyonun kendi MBT avansında karşılaştırılır (`combusta matched`).
 - **Ön yanma odası analizi:** ön oda ve ana oda, orifislerle bağlı iki hacim olarak incelenir; jet zamanlaması, jet kütlesi ve ısı salımı paylaşımı hesaplanır (`combusta prechamber`).
+- **Çok çevrimli kayıtlar:** seviyeleme, IMEP'in COV değeri, tekleme ve kısmi yanma sınıflandırması, ortalamanın belirsizliği (`combusta multicycle`).
 - **Ölçüm belirsizliği:** ÜÖN faz hatası, seviyeleme ofseti, kazanç hatası ve gürültünün metriklere etkisi hesaplanır (`combusta measurement`).
 - **Emisyon ve doğrulama:** ppm → g/kWh dönüşümü, emisyon indeksi, yanma verimi; simülasyonun deneyle ASME V&V 20 karşılaştırması (E = S − D, u<sub>val</sub>; `combusta validate`).
 
@@ -78,7 +79,7 @@ Tüm modeller analitik çözümlere ve literatür verisine karşı doğrulanmı�
 | How much does the pressure measurement matter? | Effect of TDC phasing, pegging, gain, noise, and thermal shock on every metric, linear and Monte Carlo | `combusta measurement` |
 | How large is the discretization error? | Grid Convergence Index, least-squares uncertainty from four or more grids, time-step and iterative error | Python |
 | Does the simulation agree with the experiment? | ASME V&V 20 comparison error and validation uncertainty of every metric, with the origin of each part | `combusta validate`, Python |
-| How repeatable is the engine? | Pegging, COV and lowest normalized value of IMEP, Type A uncertainty, misfire classification | Python |
+| How repeatable is the engine? | Pegging, COV and lowest normalized value of IMEP, Type A uncertainty, misfire classification | `combusta multicycle`, Python |
 | Ignition, sprays, Second Law? | Ignition-delay correlations, spray penetration and liquid length, exergy budget, standard atmosphere | Python |
 
 Cases are plain TOML files, reports record the SHA-256 of every trace, and figures are written as PNG, PDF, or SVG with a LaTeX table.
@@ -183,6 +184,28 @@ combusta validate cfd_case bench_case --out validation
 
 The numerical uncertainty comes from `[uncertainty]` of the simulation, the experimental uncertainty from `[measurement]` and `[experiment]` (cycle-to-cycle scatter and other systematic errors) of the bench case. The report gives $`E = S - D`$, $`u_\mathrm{val}`$, $`|E|/u_\mathrm{val}`$, and the interval of the model error for every metric, the parts of $`u_\mathrm{val}`$, and the differences between the two cases that enter $`E`$. A metric for which a part was not stated gets no verdict; the report lists what is missing. The [case file reference](docs/case-file.md#experiment) describes the tables.
 
+If the bench case is a recording of many cycles, the measured values and their scatter come from its cycles, and no `[experiment.standard_deviation]` is needed.
+
+### Analyze a recording of many cycles
+
+A case file can point to a table with one pressure column per cycle, or with a cycle-number column (`format = "csv_cycles"`). Its `[pegging]` table states how the absolute pressure level is set; there is no default:
+
+```toml
+[trace]
+file = "cycles.csv"
+format = "csv_cycles"
+
+[pegging]
+method = "reference_pressure"     # pressure at inlet BDC = intake manifold pressure
+reference_pressure_pa = 1.013e5
+```
+
+```bash
+combusta multicycle bench_case --misfire-fraction 0.1 --partial-burn-fraction 0.8 --out cycles
+```
+
+The report gives the pegging offsets, the statistics of every metric, the numbers of the misfiring and partially burning cycles, and the number of cycles from which the COV of IMEP stays within 3 % of its final value ([Section 15](#15-multi-cycle-analysis)). The thresholds in the example are illustrative; without thresholds the cycles are not classified. All other commands use the mean cycle of such a case. The [case file reference](docs/case-file.md#pegging) describes the layouts and pegging methods.
+
 ### Compare two engine configurations in Python
 
 ```python
@@ -251,13 +274,13 @@ print(result.summary())
 | `combusta.thermal_shock` | Thermal-shock error of piezoelectric transducers: gross-IMEP correlations (Rai et al., 1999) and the pressure error from the diaphragm temperature (Lee et al., 2005) |
 | `combusta.prechamber` | Two-volume pre-chamber analysis: isentropic orifice flow, open-system heat release of both volumes with burned/unburned composition and burned gas carried by the jet, jet timing and mass, discharge-coefficient fit, offset between the two pressure traces |
 | `combusta.sweep` | Spark-timing sweeps: `metrics_at` (interpolation to a target CA50 or spark timing), `find_mbt` (quadratic MBT fit with uncertainty), `compare_matched` |
-| `combusta.report`, `combusta.cli` | `write_comparison_report`, `write_matched_report`, `write_pre_chamber_report`, `write_measurement_report`, `write_validation_report` (PNG, PDF, or SVG figures; LaTeX tables); the `combusta inspect`, `compare`, `matched`, `prechamber`, `measurement`, and `validate` commands |
+| `combusta.report`, `combusta.cli` | `write_comparison_report`, `write_matched_report`, `write_pre_chamber_report`, `write_measurement_report`, `write_validation_report`, `write_multicycle_report` (PNG, PDF, or SVG figures; LaTeX tables); the `combusta inspect`, `compare`, `matched`, `prechamber`, `measurement`, `validate`, and `multicycle` commands |
 | `combusta.synthetic` | Manufactured single-zone and two-volume pre-chamber cycles with known heat release, and their case files, for testing a pipeline before real data exist |
 | `combusta.thermo` | Fuels and stoichiometry, NASA 7-coefficient polynomials, slider-crank kinematics, heat release, burn fractions, IMEP, Woschni and Hohenberg heat transfer, knock metrics, TDC phasing check |
 | `combusta.emissions` | Exhaust composition, ppm to mass and back (wet/dry), specific emissions, emission indices, combustion efficiency |
 | `combusta.vv` | Grid Convergence Index (`compute_gci`, `compute_grid_size`), least-squares uncertainty from four or more grids (`least_squares_uncertainty`, Eça & Hoekstra, 2014), spatial and temporal error terms, their fit to arbitrary grids and time steps, the iterative error, and their combination (`space_time_error_terms`, `space_time_least_squares`, `iterative_error_estimate`, `combine_numerical_uncertainties`), and ASME V&V 20 validation (`validate` and uncertainty helpers) |
 | `combusta.signal` | Zero-phase Savitzky-Golay and Butterworth filtering; fourth-order and spline differentiation |
-| `combusta.io` | ANSYS Forte `thermo.csv`, `spray.csv`, `dynamic.csv` readers and a generic crank-angle table reader, with unit detection, explicit column mapping (`ColumnSpec`), and `inspect_columns`; ECN spray data loader |
+| `combusta.io` | ANSYS Forte `thermo.csv`, `spray.csv`, `dynamic.csv` readers, a generic crank-angle table reader, and a multi-cycle table reader (`parse_cycles_csv`), with unit detection, explicit column mapping (`ColumnSpec`), and `inspect_columns`; ECN spray data loader |
 | `combusta.ignition` | Wolfer, Assanis et al. and Hardenberg-Hase ignition delay; Livengood-Wu integral; CFD ignition and two-stage heat-release detection |
 | `combusta.spray` | Hiroyasu-Arai and Naber-Siebers tip penetration; variable-profile steady jet (local mixture fraction and penetration, Pickett et al., 2011); liquid length (Siebers, 1999); altitude density scaling; penetration error norms |
 | `combusta.exergy` | Dead state from the standard atmosphere; fuel chemical exergy; thermomechanical exergy; Gouy-Stodola destruction; budget of a gas of constant composition or of a premixed charge that burns |
@@ -822,7 +845,11 @@ r_1 = \frac{\sum_{i=1}^{N-1} (x_i - \bar x)(x_{i+1} - \bar x)}{\sum_{i=1}^{N} (x
 
 A clearly positive $`r_1`$, for example from residual gas linking consecutive cycles, means that $`s/\sqrt N`$ is too small. How many cycles are enough depends on the engine and the metric. da Silva et al. (2019) needed 250–700 cycles for the COV of IMEP of a diesel engine, taking it as stable once it stayed within 3 % of its 1000-cycle value. `cov_convergence` applies that criterion to the recorded cycles. It shows whether the record has settled relative to itself, not whether it is long enough in absolute terms. `CycleStatistics.standard_uncertainty(u_B)` combines the Type A value with a Type B part such as the pressure-measurement uncertainty of Section 8, giving $`u_D`$ for a validation.
 
-The metrics of the ensemble-averaged pressure trace are reported as well. Gross IMEP is linear in pressure, so the mean cycle has the mean IMEP; nonlinear metrics such as the peak pressure and the burn angles differ.
+For independent cycles, $`r_1`$ of a long recording is approximately normal with standard deviation $`1/\sqrt N`$; reports warn above $`2/\sqrt N`$.
+
+The metrics of the ensemble-averaged pressure trace are reported as well. Gross IMEP is linear in pressure, so the mean cycle has the mean IMEP; nonlinear metrics such as the peak pressure and the burn angles differ. ISFC and specific emissions need care: the fuel of $`N`$ cycles divided by their work is the value of the mean cycle, while the mean of the single-cycle ratios is larger and grows without limit when a cycle does almost no work. In a manufactured set of 120 cycles with one misfire, the mean of the ratios was 92.9 g/kWh and the ISFC of the set 59.6 g/kWh.
+
+A validation (Section 8) takes $`D`$, $`s`$, and $`n`$ from the recorded cycles: $`D`$ is the mean of the single-cycle values, to which $`s/\sqrt n`$ belongs. ISFC and specific emissions follow from the mean work, with the relative scatter of the IMEP.
 
 A cycle can be classified by its gross heat release relative to the median cycle: misfire below one threshold, partial burn below another. Definitions in the literature differ, so both thresholds are required arguments without defaults.
 
@@ -871,8 +898,9 @@ Verification checks that the equations are implemented correctly; it says nothin
 | `test_37_reacting_exergy` | Reaction exergy of a hydrogen charge from the Gibbs energy of formation of water vapour; mixture entropies equal the species sums; the balance closes within 0.02 % on manufactured hydrogen and methane cycles at five mixtures and two altitudes; the exergy destruction equals $`T_0`$ times the entropy generated between the end states; adiabatic combustion at constant volume; reduction to the equations for constant composition; liquid fuels and inconsistent heat release are rejected or reported | NIST-JANAF; closed form; manufactured cycles |
 | `test_38_measurement_in_comparison` | Gain and pegging errors in the difference of two cases, independent and shared, against their closed forms; quadrature with the numerical part; no significance between identical cases; a shared TDC error against a Monte Carlo experiment on the difference; noise is never shared; thermal-shock residual in every metric of the gross work; report, CSV file, and command line | JCGM 100:2008; closed form |
 | `test_39_validate_cases` | A manufactured simulation with a model error of 3 % against an experiment with known gain, pegging, scatter, and numerical uncertainties: $`E`$, every part of $`u_\mathrm{val}`$, and the verdict against their closed forms; in 400 random experiments $`E`$ scatters with $`u_\mathrm{val}`$ and the interval contains the model error as often as a normal distribution predicts; noise is not counted twice; the thermal-shock correction enters $`D`$; every missing part is named; swapped cases and differing operating points are rejected or reported; case-file table, report, CSV file, and command line | ASME V&V 20; JCGM 100:2008; closed form |
+| `test_40_multicycle_files` | Manufactured cycles with known offsets, written with one column per cycle and with a cycle-number column, are pegged and give the statistics of the arrays they came from; every pegging method of a case file against its function; header names, units, incomplete cycles, and missing pegging; misfire and partial-burn numbers; a drift in the recording is reported; $`D`$ and $`s/\sqrt n`$ of a validation against their closed forms, with ISFC from the mean work; report, CSV files, figure, and command line | Manufactured cycles; closed form |
 
-At the time of writing, 649 tests pass on Python 3.11 to 3.14 (one further module runs only on local ANSYS Forte output, see below), the package type-checks cleanly with pyrefly, and the tests execute about 93 % of the lines of `combusta` (measured with `pytest-cov`; the Python 3.12 job publishes the figure in its summary). Line coverage does not show whether a wrong number would be noticed. In December 2026, 190 random small errors (a constant changed by 2 %, or an operator swapped) were put into the numerical modules one at a time. After the gaps they revealed were closed, the tests detect 181 of them; the other nine change only tolerances, limits, or nothing.
+At the time of writing, 701 tests pass on Python 3.11 to 3.14 (one further module runs only on local ANSYS Forte output, see below), the package type-checks cleanly with pyrefly, and the tests execute about 93 % of the lines of `combusta` (measured with `pytest-cov`; the Python 3.12 job publishes the figure in its summary). Line coverage does not show whether a wrong number would be noticed. In December 2026, 190 random small errors (a constant changed by 2 %, or an operator swapped) were put into the numerical modules one at a time. After the gaps they revealed were closed, the tests detect 181 of them; the other nine change only tolerances, limits, or nothing.
 
 ## Example: synthetic altitude sweep
 
@@ -914,11 +942,11 @@ Within 0.85 ms after injection the Hiroyasu-Arai tip does not reach the 38 mm bo
 - **Knock.** MAPO and ringing intensity need a local pressure signal; spatially averaged CFD pressure removes the acoustic modes.
 - **GCI with adaptive meshing.** Adaptive mesh refinement is not a systematic refinement, and both the GCI and the least-squares procedure assume geometrically similar grids characterized by one cell size. The least-squares procedure tolerates the resulting scatter but cannot remove a lack of similarity; uncertainties from cell counts of AMR runs should be interpreted with care. A time-step study needs an explicitly controlled time step; with CFL-limited adaptive time stepping (as in ANSYS Forte), scaling the CFL limits is not by itself a systematic refinement. Roache (2009, Sec. 8.11) instead repeats the run with the stored adaptive time-step sequence scaled by a factor, which requires a solver that accepts a prescribed time-step history.
 - **Exergy.** For premixed gaseous fuels, `compute_reacting_exergy_rates` follows the change of composition ([Section 12](#12-second-law-analysis)). `compute_exergy_rates` uses one gas of constant composition and is the only choice for liquid fuels, whose vapour properties are not in the species data. On manufactured cycles it left 2.7–5 % of the fuel exergy open with the dry-air default and 0.1–1.6 % with the burned gas; the budget warns above 1 %.
-- **Multi-cycle analysis.** The Type A uncertainty of a cycle mean assumes independent cycles (check $`r_1`$); polytropic pegging is only as good as the exponent given; misfire and partial-burn thresholds must be chosen by the user. Wall heat loss comes from a correlation or is taken as zero. There is no reader for multi-cycle test-bench files yet.
+- **Multi-cycle analysis.** The Type A uncertainty of a cycle mean assumes independent cycles (check $`r_1`$); polytropic pegging is only as good as the exponent given; misfire and partial-burn thresholds must be chosen by the user. Wall heat loss comes from a correlation or is taken as zero. The reader needs one crank-angle grid for all cycles and rejects recordings with incomplete cycles. Formats of indicating systems other than plain tables are not read; the reader has been tested on manufactured files only.
 - **Pre-chamber.** Each volume is one zone of uniform state; burned/unburned composition assumes one charge for both volumes (no separately fuelled pre-chamber) and counts residual gas as unburned charge; the orifice flow is quasi-steady with a constant discharge coefficient; the main-chamber trace must exclude the pre-chamber volume. Without exported zone temperatures or masses, the mass exchange follows the small pressure difference across the orifices and is very sensitive to an offset between the two pressure traces ([Section 10](#10-pre-chamber-two-volume-analysis)); large offsets make the integration fail. Give a compression window to estimate and remove the offset. The main-chamber heat release is hardly affected.
 - **Matched comparison.** MBT is defined on gross IMEP, assuming friction and pumping work independent of spark timing; the MBT-timing uncertainty is propagated to first order, which assumes a smooth metric near MBT; targets outside a sweep are rejected.
 - **Measurement uncertainty.** Encoder resolution and geometry errors are not modeled. Thermal shock is covered for gross-work metrics only, by correlations calibrated on one spark-ignition engine; the Monte Carlo trial count is too small for coverage intervals. Matched comparisons do not include measurement errors, and `compare` propagates noise without a filter.
-- **Validation.** `combusta validate` compares cycle metrics, not traces. It does not evaluate the uncertainty of the simulation inputs, takes the scatter of the cycles as given, and evaluates $`D`$ from the trace of the case file: for a cycle-averaged trace, peak pressure and burn angles differ from the means of the single cycles.
+- **Validation.** `combusta validate` compares cycle metrics, not traces. It does not evaluate the uncertainty of the simulation inputs, and assumes independent cycles. If the case file holds an averaged trace instead of the recorded cycles, $`D`$ is evaluated from it, and peak pressure and burn angles differ from the means of the single cycles.
 - **Readers.** The ANSYS Forte readers were checked on four closed-cycle runs of one engine and one solver version. Other headers are mapped in the case file (`[trace.columns]`), and the sign of the wall heat-loss column should be checked for every new source (`wall_heat_loss_sign`); see the [CFD output checklist](docs/forte-output-checklist.md).
 
 ## Roadmap
@@ -928,7 +956,7 @@ The next version is **v0.6.0**. It connects models that exist in the library to 
 | Area | Planned work |
 | :--- | :--- |
 | Models that can bias a result | Wall heat loss from Woschni or Hohenberg in case files and multi-cycle analysis ([#48](https://github.com/alpztel/combusta/issues/48), done); pre-chamber pressure referencing ([#49](https://github.com/alpztel/combusta/issues/49), done); exergy budget with burned gas ([#50](https://github.com/alpztel/combusta/issues/50), done) |
-| Uncertainty and multi-cycle workflow | Measurement uncertainty in comparisons ([#51](https://github.com/alpztel/combusta/issues/51), done); ASME V&V 20 from the command line ([#52](https://github.com/alpztel/combusta/issues/52), done); multi-cycle files and command ([#53](https://github.com/alpztel/combusta/issues/53)) |
+| Uncertainty and multi-cycle workflow | Measurement uncertainty in comparisons ([#51](https://github.com/alpztel/combusta/issues/51), done); ASME V&V 20 from the command line ([#52](https://github.com/alpztel/combusta/issues/52), done); multi-cycle files and command ([#53](https://github.com/alpztel/combusta/issues/53), done) |
 | Real data | Validation against engine measurements ([#11](https://github.com/alpztel/combusta/issues/11)); energy residual of the ANSYS Forte runs ([#54](https://github.com/alpztel/combusta/issues/54)) |
 | Maintenance | Deprecated names ([#55](https://github.com/alpztel/combusta/issues/55)); shared parser code ([#56](https://github.com/alpztel/combusta/issues/56)); CI requirements ([#57](https://github.com/alpztel/combusta/issues/57)) |
 

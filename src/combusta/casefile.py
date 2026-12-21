@@ -26,7 +26,7 @@ Example::
 
     [trace]
     file = "thermo.csv"
-    format = "forte_thermo"
+    format = "forte_thermo"           # or "csv", "csv_cycles"
     wall_heat_loss_sign = 1.0
 
     [trace.columns]
@@ -55,8 +55,10 @@ from combusta.compare import metric_keys
 from combusta.emissions import SPECIES_MOLAR_MASS, species_mass_from_mole_fraction
 from combusta.exceptions import CaseFileError, CombustaError
 from combusta.io.forte_parser import THERMO_FIELDS, ColumnSpec, parse_thermo_csv
+from combusta.io.cycles_csv import CYCLE_FIELDS, CycleTableData, parse_cycles_csv
 from combusta.io.trace_csv import TRACE_FIELDS, parse_trace_csv
 from combusta.measurement import PressureMeasurementUncertainty
+from combusta.multicycle import MultiCycleTrace, PeggingResult, PeggingSettings, peg_recording
 from combusta.thermal_shock import THERMAL_SHOCK_CORRELATIONS
 from combusta.prechamber import PreChamberGeometry
 from combusta.thermo.fuels import (
@@ -77,8 +79,9 @@ FloatArray: TypeAlias = NDArray[np.float64]
 CASE_FILE_NAME: Final[str] = "case.toml"
 """File name looked up when a directory is given instead of a case file."""
 
-TRACE_FORMATS: Final[tuple[str, ...]] = ("forte_thermo", "csv")
-"""Supported trace formats: ANSYS Forte ``thermo.csv`` and a generic crank-angle table."""
+TRACE_FORMATS: Final[tuple[str, ...]] = ("forte_thermo", "csv", "csv_cycles")
+"""Supported trace formats: ANSYS Forte ``thermo.csv``, a generic crank-angle table, and a table
+of many consecutive cycles."""
 
 FUEL_ALIASES: Final[Mapping[str, Fuel]] = {
     **{name.lower(): fuel for name, fuel in FUEL_LIBRARY.items()},
@@ -96,7 +99,7 @@ FUEL_ALIASES: Final[Mapping[str, Fuel]] = {
 _TOP_LEVEL_KEYS: Final[frozenset[str]] = frozenset({
     "name", "source", "description", "configuration", "geometry", "operating_point", "trace",
     "scalars", "emissions_kg_per_cycle", "emissions_ppm", "uncertainty", "metadata", "pre_chamber",
-    "measurement", "wall_heat_transfer", "experiment",
+    "measurement", "wall_heat_transfer", "experiment", "pegging",
 })
 _TRACE_KEYS: Final[frozenset[str]] = frozenset({"file", "format", "wall_heat_loss_sign", "columns"})
 _PRE_CHAMBER_KEYS: Final[frozenset[str]] = frozenset({
@@ -166,6 +169,9 @@ class LoadedCase:
         Standard uncertainties of the pressure measurement from ``[measurement]``.
     experiment : ExperimentUncertainty | None
         Cycle-to-cycle scatter and further systematic uncertainties from ``[experiment]``.
+    pegging : PeggingResult | None
+        Pegged cycles of a multi-cycle recording (``format = "csv_cycles"``) and the offsets
+        added to them; the trace of ``case`` is then the mean cycle.
     """
 
     case: EngineCase
@@ -177,6 +183,7 @@ class LoadedCase:
     pre_chamber: PreChamberInput | None = None
     measurement: PressureMeasurementUncertainty | None = None
     experiment: ExperimentUncertainty | None = None
+    pegging: PeggingResult | None = None
 
 
 def _table(data: Mapping[str, Any], key: str, where: str, *, required: bool) -> dict[str, Any]:
@@ -269,7 +276,9 @@ def load_case(path: str | Path) -> LoadedCase:
     The trace file path is resolved relative to the case file. Trace format
     ``"forte_thermo"`` uses :func:`~combusta.io.forte_parser.parse_thermo_csv` (volume
     required), format ``"csv"`` uses :func:`~combusta.io.trace_csv.parse_trace_csv`
-    (volume optional; taken from the geometry when absent).
+    (volume optional; taken from the geometry when absent). Format ``"csv_cycles"`` uses
+    :func:`~combusta.io.cycles_csv.parse_cycles_csv`; the cycles are pegged as ``[pegging]``
+    states, and the case holds their mean.
 
     Raises
     ------
@@ -330,7 +339,25 @@ def load_case(path: str | Path) -> LoadedCase:
     sign = float(sign)
     columns_table = _table(trace_table, "columns", f"{where} [trace]", required=False)
 
-    if fmt == "forte_thermo":
+    pegging: PeggingResult | None = None
+    cycle_metadata: dict[str, str] = {}
+    if fmt != "csv_cycles" and "pegging" in data:
+        raise CaseFileError(f"{where}: [pegging] needs trace format \"csv_cycles\".")
+    if fmt == "csv_cycles":
+        if "wall_heat_loss_sign" in trace_table:
+            raise CaseFileError(f"{where} [trace]: 'wall_heat_loss_sign' is not used with format \"csv_cycles\".")
+        if "pre_chamber" in data:
+            raise CaseFileError(f"{where}: [pre_chamber] cannot be combined with format \"csv_cycles\".")
+        settings = _pegging(data, where)
+        cycles = parse_cycles_csv(trace_file, columns=_column_map(columns_table, CYCLE_FIELDS, f"{where} [trace.columns]"))
+        pegging = _pegged(cycles, settings, geometry, where)
+        volume = temperature = wall = None
+        theta, pressure, units = cycles.crank_angle_deg, pegging.trace.mean_pressure(), cycles.source_units
+        cycle_metadata = {"cycles": str(pegging.trace.n_cycles), "pegging": settings.describe(),
+                          "cycle_layout": cycles.layout}
+        if cycles.ignored_columns:
+            cycle_metadata["ignored_columns"] = ", ".join(cycles.ignored_columns)
+    elif fmt == "forte_thermo":
         cmap = _column_map(columns_table, THERMO_FIELDS, f"{where} [trace.columns]")
         parsed = parse_thermo_csv(trace_file, columns=cmap)
         volume, temperature, wall = parsed.volume_m3, parsed.temperature_k, parsed.wall_heat_loss_j_per_deg
@@ -366,6 +393,7 @@ def load_case(path: str | Path) -> LoadedCase:
         "trace_format": fmt,
         "trace_sha256": digest,
         "wall_heat_loss_sign": f"{sign:+.0f}",
+        **cycle_metadata,
     })
 
     emissions, emission_sources = _emissions(data, where, operating_point)
@@ -407,7 +435,38 @@ def load_case(path: str | Path) -> LoadedCase:
         pre_chamber=pre_chamber,
         measurement=_measurement(data, where),
         experiment=_experiment(data, where, metric_keys(case)),
+        pegging=pegging,
     )
+
+
+def _window(value: Any, name: str, where: str) -> tuple[float, float]:
+    """A crank-angle window ``[start, end]``."""
+    if not isinstance(value, list) or len(value) != 2 or not all(
+            isinstance(w, (int, float)) and not isinstance(w, bool) for w in value):
+        raise CaseFileError(f"{where}: '{name}' must be two angles [start, end].")
+    return float(value[0]), float(value[1])
+
+
+def _pegging(data: Mapping[str, Any], where: str) -> PeggingSettings:
+    """Read the ``[pegging]`` table, which a multi-cycle recording must have."""
+    table = dict(_table(data, "pegging", where, required=False))
+    p_where = f"{where} [pegging]"
+    if not table:
+        raise CaseFileError(f"{p_where}: required with trace format \"csv_cycles\"; use method = \"none\" if the "
+                            "recorded pressures are absolute.")
+    values: dict[str, Any] = {k: table.pop(k) for k in ("method", "polytropic_exponent")
+                              if isinstance(table.get(k), str)}
+    if "window_deg" in table:
+        values["window_deg"] = _window(table.pop("window_deg"), "window_deg", p_where)
+    return _build(PeggingSettings, {**values, **_numbers(table, p_where)}, p_where)
+
+
+def _pegged(cycles: CycleTableData, settings: PeggingSettings, geometry: SliderCrankGeometry, where: str) -> PeggingResult:
+    try:
+        trace = MultiCycleTrace(cycles.crank_angle_deg, cycles.pressure_pa, cycles.cycle_numbers)
+        return peg_recording(trace, settings, geometry)
+    except (ValueError, CombustaError) as exc:
+        raise CaseFileError(f"{where}: {exc}") from exc
 
 
 def _emissions(data: Mapping[str, Any], where: str, op: OperatingPoint) -> tuple[dict[str, float], dict[str, str]]:
@@ -511,10 +570,7 @@ def _pre_chamber(
     geometry = _build(PreChamberGeometry, geo_values, pc_where)
     window = table.get("reference_window_deg")
     if window is not None:
-        if not isinstance(window, list) or len(window) != 2 or not all(
-                isinstance(w, (int, float)) and not isinstance(w, bool) for w in window):
-            raise CaseFileError(f"{pc_where}: 'reference_window_deg' must be two angles [start, end].")
-        window = (float(window[0]), float(window[1]))
+        window = _window(window, "reference_window_deg", pc_where)
     offset_u = _numbers({k: v for k, v in table.items() if k == "pressure_offset_uncertainty_pa"},
                         pc_where).get("pressure_offset_uncertainty_pa")
     if offset_u is not None and offset_u < 0.0:

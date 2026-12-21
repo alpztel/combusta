@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from combusta.io.cycles_csv import CYCLE_FIELDS, CycleTableData, parse_cycles_csv
 from combusta.io.ecn_loader import (
     ECNSprayDataset,
     load_ecn_spray_data,
@@ -25,6 +26,9 @@ from combusta.io.forte_summary import ForteEngineSummary, parse_engine_summary
 from combusta.io.trace_csv import TRACE_FIELDS, TraceTableData, parse_trace_csv
 
 __all__ = [
+    "CYCLE_FIELDS",
+    "CycleTableData",
+    "parse_cycles_csv",
     "DYNAMIC_FIELDS",
     "SPRAY_FIELDS",
     "THERMO_FIELDS",
