@@ -243,7 +243,7 @@ print(result.summary())
 | `combusta.io` | ANSYS Forte `thermo.csv`, `spray.csv`, `dynamic.csv` readers and a generic crank-angle table reader, with unit detection, explicit column mapping (`ColumnSpec`), and `inspect_columns`; ECN spray data loader |
 | `combusta.ignition` | Wolfer, Assanis et al. and Hardenberg-Hase ignition delay; Livengood-Wu integral; CFD ignition and two-stage heat-release detection |
 | `combusta.spray` | Hiroyasu-Arai and Naber-Siebers tip penetration; variable-profile steady jet (local mixture fraction and penetration, Pickett et al., 2011); liquid length (Siebers, 1999); altitude density scaling; penetration error norms |
-| `combusta.exergy` | Dead state from the standard atmosphere; fuel chemical exergy; thermomechanical exergy; Gouy-Stodola destruction; cycle exergy budget |
+| `combusta.exergy` | Dead state from the standard atmosphere; fuel chemical exergy; thermomechanical exergy; Gouy-Stodola destruction; budget of a gas of constant composition or of a premixed charge that burns |
 | `combusta.plotting` | Headless publication figures (cycle diagnostics, case overlay, sweep overview, pre-chamber diagnostics, log P-V, spray, GCI) |
 | `combusta.constants` | Physical constants, unit conversion tables, ISO 2533 standard atmosphere |
 
@@ -661,6 +661,20 @@ Because $`dE_d`$ is computed from entropy generation, the balance
 
 is an independent check: it vanishes, to discretization error, only when pressure, temperature, and heat-release inputs satisfy the First Law with the chosen gas model. The cycle budget also reports the fuel exergy not released as heat, $`m_f\,\varphi\,Q_\mathrm{LHV} - \varphi\int dQ_g`$.
 
+**Charge that burns.** The equations above treat combustion as heat supplied to a gas of constant composition. For a premixed gaseous fuel, `compute_reacting_exergy_rates` follows the change from unburned to burned gas instead. Both gases share $`T`$ and $`P`$ as in Section 3, and $`x`$ follows from the chemical heat release, $`dQ_{ch} = m\,\Delta h_c\,dx`$. With absolute energies and entropies and $`\Delta g = g_u - g_b`$, $`g = h - Ts`$, the First and Second Law give
+
+```math
+m\,\Delta g(T_0, P_0)\,dx = (P - P_0)\,dV + \left(1 - \frac{T_0}{T_w}\right)dQ_w + dE_{tm} + dE_d
+```
+
+```math
+dE_d = T_0\left[\frac{m\,\Delta g(T, P)}{T}\,dx + \left(\frac{1}{T_w} - \frac{1}{T}\right)dQ_w\right]
+```
+
+The dead state of $`E_{tm}`$ has the current composition. The second equation comes from the Gibbs relation of the charge and does not use the balance, so the closure check stays independent. With equal heat capacities and gas constants of both gases it reduces to the equation for constant composition with $`\varphi = \Delta g(T_0, P_0)/\Delta h_c`$. The derivation is Combusta's own.
+
+$`\Delta g(T_0, P_0)`$ is the exergy of turning the premixed charge into its products with water as vapour. For hydrogen at $`\lambda = 2`$ it gives $`\varphi = 0.937`$, less than the 0.985 of pure hydrogen, because mixing with air has already destroyed exergy and the products still differ from the environment. On manufactured hydrogen and methane cycles the balance closes within 0.02 % of the released exergy. On two ANSYS Forte runs of an open-chamber hydrogen engine the closure error fell from 3.3 % and 2.8 % of the fuel exergy with dry air to 0.04 % and 0.16 %.
+
 ### 13. Spray tip penetration
 
 Hiroyasu and Arai (1990), with nozzle diameter $`d_0`$, injection pressure drop $`\Delta P`$, and liquid and gas densities $`\rho_l`$, $`\rho_g`$:
@@ -821,8 +835,9 @@ Verification checks that the equations are implemented correctly; it says nothin
 | `test_34_pressure_offset` | Offsets from −5 to +20 kPa added to a manufactured two-volume cycle are recovered within 20 Pa and the discharge coefficient within 3 %, independent of the declared one; the stated uncertainty matches the scatter of 150 noisy samples; the corrected analysis returns both heat releases (3 % and 0.5 %); unsuitable windows and swapped traces are rejected; report, case-file keys, and command line | Manufactured cycle |
 | `test_35_tables_and_units` | Every unit token against its exact definition; molar masses and heating values against NIST molar masses and enthalpies of formation; display values of every metric against its unit; IMEP of a rectangular diagram; the standard error of a Monte Carlo standard deviation | BIPM SI brochure; NIST Chemistry WebBook; closed form |
 | `test_36_closed_form_details` | Jet start and end at the zero crossings of a cosine pressure difference; apparent heat release equal to gross minus wall loss; pegging window centred on its reference angle; default swept volume of the Woschni model; expanded uncertainty in the validation summary; speed of sound at sea level and 11 km; standard entropies of the gases and their continuity at 1000 K | Closed form; ISO 2533; NIST-JANAF |
+| `test_37_reacting_exergy` | Reaction exergy of a hydrogen charge from the Gibbs energy of formation of water vapour; mixture entropies equal the species sums; the balance closes within 0.02 % on manufactured hydrogen and methane cycles at five mixtures and two altitudes; the exergy destruction equals $`T_0`$ times the entropy generated between the end states; adiabatic combustion at constant volume; reduction to the equations for constant composition; liquid fuels and inconsistent heat release are rejected or reported | NIST-JANAF; closed form; manufactured cycles |
 
-At the time of writing, 562 tests pass on Python 3.11 to 3.14 (one further module runs only on local ANSYS Forte output, see below), the package type-checks cleanly with pyrefly, and the tests execute about 93 % of the lines of `combusta` (measured with `pytest-cov`; the Python 3.12 job publishes the figure in its summary). Line coverage does not show whether a wrong number would be noticed. In December 2026, 190 random small errors (a constant changed by 2 %, or an operator swapped) were put into the numerical modules one at a time. After the gaps they revealed were closed, the tests detect 181 of them; the other nine change only tolerances, limits, or nothing.
+At the time of writing, 589 tests pass on Python 3.11 to 3.14 (one further module runs only on local ANSYS Forte output, see below), the package type-checks cleanly with pyrefly, and the tests execute about 93 % of the lines of `combusta` (measured with `pytest-cov`; the Python 3.12 job publishes the figure in its summary). Line coverage does not show whether a wrong number would be noticed. In December 2026, 190 random small errors (a constant changed by 2 %, or an operator swapped) were put into the numerical modules one at a time. After the gaps they revealed were closed, the tests detect 181 of them; the other nine change only tolerances, limits, or nothing.
 
 ## Example: synthetic altitude sweep
 
@@ -863,7 +878,7 @@ Within 0.85 ms after injection the Hiroyasu-Arai tip does not reach the 38 mm bo
 - **Spray.** Tip-penetration correlations do not predict liquid wall wetting (Section 13).
 - **Knock.** MAPO and ringing intensity need a local pressure signal; spatially averaged CFD pressure removes the acoustic modes.
 - **GCI with adaptive meshing.** Adaptive mesh refinement is not a systematic refinement, and both the GCI and the least-squares procedure assume geometrically similar grids characterized by one cell size. The least-squares procedure tolerates the resulting scatter but cannot remove a lack of similarity; uncertainties from cell counts of AMR runs should be interpreted with care. A time-step study needs an explicitly controlled time step; with CFL-limited adaptive time stepping (as in ANSYS Forte), scaling the CFL limits is not by itself a systematic refinement. Roache (2009, Sec. 8.11) instead repeats the run with the stored adaptive time-step sequence scaled by a factor, which requires a solver that accepts a prescribed time-step history.
-- **Exergy.** The budget uses a single gas model of constant composition. On manufactured hydrogen, methane, and n-dodecane cycles the balance left 2.7–5 % of the fuel exergy open with the dry-air default and 0.1–1.6 % with the burned gas; the budget warns above 1 %.
+- **Exergy.** For premixed gaseous fuels, `compute_reacting_exergy_rates` follows the change of composition ([Section 12](#12-second-law-analysis)). `compute_exergy_rates` uses one gas of constant composition and is the only choice for liquid fuels, whose vapour properties are not in the species data. On manufactured cycles it left 2.7–5 % of the fuel exergy open with the dry-air default and 0.1–1.6 % with the burned gas; the budget warns above 1 %.
 - **Multi-cycle analysis.** The Type A uncertainty of a cycle mean assumes independent cycles (check $`r_1`$); polytropic pegging is only as good as the exponent given; misfire and partial-burn thresholds must be chosen by the user. Wall heat loss comes from a correlation or is taken as zero. There is no reader for multi-cycle test-bench files yet.
 - **Pre-chamber.** Each volume is one zone of uniform state; burned/unburned composition assumes one charge for both volumes (no separately fuelled pre-chamber) and counts residual gas as unburned charge; the orifice flow is quasi-steady with a constant discharge coefficient; the main-chamber trace must exclude the pre-chamber volume. Without exported zone temperatures or masses, the mass exchange follows the small pressure difference across the orifices and is very sensitive to an offset between the two pressure traces ([Section 10](#10-pre-chamber-two-volume-analysis)); large offsets make the integration fail. Give a compression window to estimate and remove the offset. The main-chamber heat release is hardly affected.
 - **Matched comparison.** MBT is defined on gross IMEP, assuming friction and pumping work independent of spark timing; the MBT-timing uncertainty is propagated to first order, which assumes a smooth metric near MBT; targets outside a sweep are rejected.
@@ -876,7 +891,7 @@ The next version is **v0.6.0**. It connects models that exist in the library to 
 
 | Area | Planned work |
 | :--- | :--- |
-| Models that can bias a result | Wall heat loss from Woschni or Hohenberg in case files and multi-cycle analysis ([#48](https://github.com/alpztel/combusta/issues/48), done); pre-chamber pressure referencing ([#49](https://github.com/alpztel/combusta/issues/49), done); exergy budget with burned gas ([#50](https://github.com/alpztel/combusta/issues/50)) |
+| Models that can bias a result | Wall heat loss from Woschni or Hohenberg in case files and multi-cycle analysis ([#48](https://github.com/alpztel/combusta/issues/48), done); pre-chamber pressure referencing ([#49](https://github.com/alpztel/combusta/issues/49), done); exergy budget with burned gas ([#50](https://github.com/alpztel/combusta/issues/50), done) |
 | Uncertainty and multi-cycle workflow | Measurement uncertainty in comparisons ([#51](https://github.com/alpztel/combusta/issues/51)); ASME V&V 20 from the command line ([#52](https://github.com/alpztel/combusta/issues/52)); multi-cycle files and command ([#53](https://github.com/alpztel/combusta/issues/53)) |
 | Real data | Validation against engine measurements ([#11](https://github.com/alpztel/combusta/issues/11)); energy residual of the ANSYS Forte runs ([#54](https://github.com/alpztel/combusta/issues/54)) |
 | Maintenance | Deprecated names ([#55](https://github.com/alpztel/combusta/issues/55)); shared parser code ([#56](https://github.com/alpztel/combusta/issues/56)); CI requirements ([#57](https://github.com/alpztel/combusta/issues/57)) |

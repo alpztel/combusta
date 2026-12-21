@@ -13,6 +13,8 @@ An audit of 0.5.0 looked for inputs that gave a wrong or incomplete result witho
 - Wall heat loss from the Woschni or Hohenberg correlation for cases without a traced loss: `WallHeatTransfer`, `EngineCase.wall_heat_transfer`, and the `[wall_heat_transfer]` table of a case file. The loss is evaluated at the gas temperature of the analysis, in the iteration on the burned fraction, and for every cycle in `analyze_cycles`. Notes and reports name the correlation, its settings, and whether it is calibrated. The pre-chamber analysis does not use it. Closes #48.
 - `estimate_pressure_offset`: constant offset between the pre-chamber and main-chamber pressure traces, estimated from the compression stroke together with an effective discharge coefficient. `combusta prechamber --reference-window` (case key `reference_window_deg`) removes it before the analysis; `--offset-uncertainty` (`pressure_offset_uncertainty_pa`) reports the change of every result for a given offset. Closes #49.
 - `tests/test_34_pressure_offset.py`.
+- `ReactingCharge` and `compute_reacting_exergy_rates`: exergy budget of a premixed gaseous charge that changes from unburned to burned gas, with the reaction exergy of the charge and the destruction from its Gibbs energy. The balance closes within 0.02 % on manufactured cycles, where the constant-composition model with dry air left up to 5 % open. Closes #50.
+- `tests/test_37_reacting_exergy.py`.
 - `compute_heat_release(dq_ht_j_per_deg=...)` also accepts a function of the gas temperature.
 - `manufactured_cycle(wall_heat_transfer=..., wall_temperature_k=...)`: manufactured cycles that lose heat by a correlation.
 - `tests/test_33_wall_heat_transfer.py`.

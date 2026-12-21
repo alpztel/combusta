@@ -331,7 +331,9 @@ def compute_exergy_rates(
         NASA ideal-gas thermodynamic model of constant composition. Dry air does not describe
         a burning charge: on manufactured hydrogen, methane, and n-dodecane cycles it leaves
         3-5 % of the fuel exergy unaccounted for, the burned-gas mixture
-        (:func:`~combusta.thermo.fuels.make_product_mixture`) 0.1-1.6 %.
+        (:func:`~combusta.thermo.fuels.make_product_mixture`) 0.1-1.6 %. For gaseous fuels,
+        :func:`~combusta.exergy.reacting_charge.compute_reacting_exergy_rates` follows the
+        change of composition and closes the balance.
 
     Returns
     -------
@@ -373,7 +375,6 @@ def compute_exergy_rates(
         gas_mixture=gas_mixture,
         volume_m3=v,
     )
-    de_tm_dtheta = compute_derivative(theta, e_tm)
 
     # 5. Exergy destruction from entropy generation (Gouy-Stodola), independent of step 4
     if np.any(t <= 0.0):
@@ -382,29 +383,38 @@ def compute_exergy_rates(
         1.0 / wall_temperature_k - 1.0 / t
     ) * dq_ht
 
-    # 6. Exergy balance residual (consistency check of the inputs)
-    de_residual = de_in_dtheta - de_work_dtheta - de_heat_loss_dtheta - de_tm_dtheta - de_dest_dtheta
+    return assemble_exergy_rates(theta, thermomechanical_exergy_j=e_tm, work=de_work_dtheta,
+                                 heat_loss=de_heat_loss_dtheta, source=de_in_dtheta, destruction=de_dest_dtheta)
 
-    # Cumulative integrals via trapezoidal rule with initial=0
-    cum_work = np.asarray(cumulative_trapezoid(de_work_dtheta, theta, initial=0), dtype=np.float64)
-    cum_heat_loss = np.asarray(cumulative_trapezoid(de_heat_loss_dtheta, theta, initial=0), dtype=np.float64)
-    cum_in = np.asarray(cumulative_trapezoid(de_in_dtheta, theta, initial=0), dtype=np.float64)
-    cum_dest = np.asarray(cumulative_trapezoid(de_dest_dtheta, theta, initial=0), dtype=np.float64)
-    cum_residual = np.asarray(cumulative_trapezoid(de_residual, theta, initial=0), dtype=np.float64)
+
+def assemble_exergy_rates(
+    theta: FloatArray,
+    *,
+    thermomechanical_exergy_j: FloatArray,
+    work: FloatArray,
+    heat_loss: FloatArray,
+    source: FloatArray,
+    destruction: FloatArray,
+) -> ExergyRatesResult:
+    """Balance residual and cumulative values (trapezoidal rule) of the given rates [J/deg]."""
+    residual = source - work - heat_loss - compute_derivative(theta, thermomechanical_exergy_j) - destruction
+
+    def cumulative(rate: FloatArray) -> FloatArray:
+        return np.asarray(cumulative_trapezoid(rate, theta, initial=0), dtype=np.float64)
 
     return ExergyRatesResult(
         crank_angle_deg=theta,
-        thermomechanical_exergy_j=e_tm,
-        work_exergy_rate_j_per_deg=de_work_dtheta,
-        heat_loss_exergy_rate_j_per_deg=de_heat_loss_dtheta,
-        combustion_source_exergy_rate_j_per_deg=de_in_dtheta,
-        exergy_destruction_rate_j_per_deg=de_dest_dtheta,
-        cumulative_work_exergy_j=cum_work,
-        cumulative_heat_loss_exergy_j=cum_heat_loss,
-        cumulative_combustion_source_exergy_j=cum_in,
-        cumulative_exergy_destruction_j=cum_dest,
-        balance_residual_rate_j_per_deg=de_residual,
-        cumulative_balance_residual_j=cum_residual,
+        thermomechanical_exergy_j=thermomechanical_exergy_j,
+        work_exergy_rate_j_per_deg=work,
+        heat_loss_exergy_rate_j_per_deg=heat_loss,
+        combustion_source_exergy_rate_j_per_deg=source,
+        exergy_destruction_rate_j_per_deg=destruction,
+        cumulative_work_exergy_j=cumulative(work),
+        cumulative_heat_loss_exergy_j=cumulative(heat_loss),
+        cumulative_combustion_source_exergy_j=cumulative(source),
+        cumulative_exergy_destruction_j=cumulative(destruction),
+        balance_residual_rate_j_per_deg=residual,
+        cumulative_balance_residual_j=cumulative(residual),
     )
 
 
@@ -503,7 +513,8 @@ def compute_exergy_cycle_budget(
         warnings.warn(
             f"The exergy balance does not close: the error is {100.0 * closure_err / e_in_fuel:.1f} % of the fuel "
             "exergy. The pressure, temperature, and heat-release inputs do not satisfy the First Law with the gas "
-            "model used; dry air is the default of compute_exergy_rates (see its gas_mixture argument).",
+            "model used; dry air is the default of compute_exergy_rates. For a burning gaseous charge use "
+            "compute_reacting_exergy_rates.",
             UserWarning,
             stacklevel=2,
         )
