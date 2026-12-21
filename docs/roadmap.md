@@ -28,7 +28,7 @@ These items depend on data and do not hold the release.
 
 | Issue | Work | Needed |
 | :--- | :--- | :--- |
-| [#11](https://github.com/alpztel/combusta/issues/11) | Validate the analyses against engine measurements | An openly available data set with geometry and cycle-resolved pressure |
+| [#11](https://github.com/alpztel/combusta/issues/11) | Validate the analyses against engine measurements ([comparison](validation.md) of IMEP, scatter, and burn angles **done**) | For the energy balance and the TDC check: measurements with consistent fuel and air flows, and a motored trace |
 | [#54](https://github.com/alpztel/combusta/issues/54) | Find the cause of the energy residual in the ANSYS Forte runs | A motored run and a grid study ([background](forte-output-checklist.md)) |
 
 ### 4. Maintenance

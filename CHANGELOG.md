@@ -32,12 +32,19 @@ An audit of 0.5.0 looked for inputs that gave a wrong or incomplete result witho
 - `tests/test_33_wall_heat_transfer.py`.
 
 ### Fixed
+- A pressure trace over the full 720 deg cycle without a temperature stopped with a temperature error, or gave a heat release during the gas exchange. The heat release is now evaluated in the closed part of the cycle only; the net IMEP still uses the whole trace.
+- Burn angles were withheld for burning cycles with pressure oscillations or noise: 618 of 2100 measured dual-fuel cycles. The check now sums the heat release over intervals of 5 deg, with a limit of 0.4 instead of 0.5 (`MIN_NET_TO_ABSOLUTE`). Both values are heuristics, checked on 3909 measured cycles.
 - `load_ecn_spray_data` took a first data row with an empty cell for a unit row and dropped it without a message; it now reports the missing value. If a header appeared twice, the last column replaced the first; the first is now used, as in the other readers.
 - The committed example cases (`examples/cases`) had been written before the forward model conserved energy, so `combusta compare` reported about 110 % of the fuel energy as heat release. They are regenerated and release their fuel energy within 0.1 %; a test now checks them.
 - `manufactured_cycle` failed with a temperature-range error for some pin offsets (for example 1.5 mm and 1.57 mm) when the cycle started at BDC, because SciPy's estimate of the first step ignores `max_step`. All forward integrations now start with `ODE_FIRST_STEP_DEG`.
 - `write_case_directory` lost the pin offset, the crown-area multiplier, the scalars, and the emissions of a case; loading the written case now returns them.
 - `plot_gci_convergence` drew the Richardson curve with the apparent order even when the formal order had limited the extrapolation and the GCI. The curve now uses the order of the GCI and passes through the fine and medium solutions.
 - `compute_fuel_chemical_exergy` gave an unknown `fuel_type` the exergy factor of kerosene; it now raises `ValueError`. `"jp-8"` is accepted.
+
+### Added (measured engine data)
+- [Comparison with four measured engines](docs/validation.md) from open data sets: net IMEP within 0.2 % at 48 operating points of a hydrogen engine and within 0.01 bar for 1809 single cycles of an optical engine, COV of IMEP, burn angles, and pressure-rise rates. `examples/open_engine_data.py` downloads the data and repeats it. Part of #11.
+- `intake_valve_closing_deg` and `exhaust_valve_opening_deg` of `OperatingPoint` and of `[operating_point]`: the heat release is evaluated between them.
+- `tests/test_42_full_cycle_traces.py`, and `tests/test_43_measured_engine_data.py` with excerpts of three data sets (CC BY 4.0).
 
 ### Removed
 - The argument `pressure_coupling` of `hardenberg_hase_delay`. Its value `"additive"`, deprecated since 0.3.0, was not the published correlation; the published product form is now the only one. Remove the argument from calls. Closes #55.

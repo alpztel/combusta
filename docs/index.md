@@ -19,9 +19,9 @@ combusta compare open_chamber pre_chamber --out report
 [Start the tutorial](tutorial.md){ .md-button .md-button--primary }
 [View on GitHub](https://github.com/alpztel/combusta){ .md-button .md-button--primary }
 
-!!! warning "Alpha: not yet validated against engine measurements"
+!!! warning "Alpha: partly validated against engine measurements"
 
-    Every model is verified against closed-form solutions, manufactured solutions, and published data. The readers and the single-zone analysis were also checked against four ANSYS Forte runs of a hydrogen engine. A comparison with measured engine data is still open ([#11](https://github.com/alpztel/combusta/issues/11)).
+    Every model is verified against closed-form solutions, manufactured solutions, and published data. IMEP, its cycle-to-cycle scatter, and burn angles were compared with the published evaluations of [four measured engines](validation.md). The energy balance and the wall heat-loss correlations are not validated yet ([#11](https://github.com/alpztel/combusta/issues/11)).
 
 ## What you can do
 
@@ -91,5 +91,6 @@ Figure of the `compare` report for the two manufactured cases in the repository.
 | Describe your own export | [Case files](case-file.md) |
 | Plan the outputs of a simulation before running it | [CFD output checklist](forte-output-checklist.md) |
 | Check the equations and their sources | [Mathematical formulation](theory.md) |
+| See how it compares with measured engines | [Measured data](validation.md) |
 | Look up a function | [API reference](reference/cases.md) |
 | See what is planned | [Roadmap](roadmap.md) |

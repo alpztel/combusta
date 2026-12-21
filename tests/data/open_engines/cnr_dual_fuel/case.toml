@@ -1,0 +1,24 @@
+# The published pressures are referenced to the intake manifold pressure at -180 deg.
+name = "CNR dual fuel, SPI 45 deg BTDC"
+source = "test_bench"
+
+[geometry]
+bore_m = 0.082
+stroke_m = 0.0904
+conrod_m = 0.145
+compression_ratio = 18.0
+
+[operating_point]
+rpm = 2000.0
+fuel = "methane"
+lambda_air = 1.2
+trapped_mass_kg = 4.2e-4
+intake_valve_closing_deg = -130.0
+exhaust_valve_opening_deg = 140.0
+
+[trace]
+file = "cycles.csv"
+format = "csv_cycles"
+
+[pegging]
+method = "none"

@@ -45,6 +45,7 @@ nav:
       - Case files: case-file.md
       - CFD output checklist: forte-output-checklist.md
   - Theory: theory.md
+  - Measured data: validation.md
   - API reference:
       - Case data and case files: reference/cases.md
       - Comparison and sweeps: reference/comparison.md

@@ -58,6 +58,9 @@ class OperatingPoint:
     wall_temperature_k : float | None
         Representative combustion-chamber wall temperature [K]; required with a wall
         heat-transfer correlation.
+    intake_valve_closing_deg, exhaust_valve_opening_deg : float | None
+        Valve timings [deg ATDC, firing TDC = 0], for example -148 and 140. The heat release is
+        evaluated between them only, because the cylinder is a closed system there.
     """
 
     rpm: float
@@ -69,6 +72,8 @@ class OperatingPoint:
     intake_pressure_pa: float | None = None
     intake_temperature_k: float | None = None
     wall_temperature_k: float | None = None
+    intake_valve_closing_deg: float | None = None
+    exhaust_valve_opening_deg: float | None = None
 
     def __post_init__(self) -> None:
         if not np.isfinite(self.rpm) or self.rpm <= 0.0:
@@ -81,6 +86,11 @@ class OperatingPoint:
         _optional_positive(self.wall_temperature_k, "wall_temperature_k")
         if self.ignition_timing_deg is not None and not np.isfinite(self.ignition_timing_deg):
             raise PhysicalBoundsError("ignition_timing_deg must be finite when provided.")
+        ivc, evo = self.intake_valve_closing_deg, self.exhaust_valve_opening_deg
+        if (ivc is not None and not -360.0 <= ivc < 0.0) or (evo is not None and not 0.0 < evo <= 360.0):
+            raise PhysicalBoundsError(
+                "The intake valve must close before and the exhaust valve open after firing TDC (0 deg), within 360 deg; "
+                f"got {ivc} and {evo}.")
 
     @property
     def fuel_energy_per_cycle_j(self) -> float:
