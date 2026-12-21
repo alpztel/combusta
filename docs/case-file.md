@@ -132,6 +132,26 @@ NOx = 412.0
 H2 = 1500.0
 ```
 
+### `[wall_heat_transfer]`
+
+Wall heat loss from a correlation, for traces without a wall heat-loss column. `operating_point.wall_temperature_k` is required. A traced loss takes precedence.
+
+| Key | Unit | Required | Meaning |
+|---|---|---|---|
+| `model` | – | yes | `"woschni"` or `"hohenberg"` |
+| `multiplier` | – | no (1) | Factor on the heat-transfer coefficient; 1 means not calibrated |
+| `motored_exponent` | – | for `woschni` | Polytropic exponent of the motored pressure in the combustion term |
+| `reference_angle_deg` | deg ATDC | no | `woschni` only: reference state between intake valve closing and combustion; default is the start of the trace, or −180 for longer traces |
+| `swirl_velocity_m_s` | m/s | no (0) | `woschni` only |
+
+```toml
+[wall_heat_transfer]
+model = "hohenberg"
+multiplier = 1.0
+```
+
+The published constants were fitted to other engines and can be wrong by tens of percent for yours. Use a multiplier only if the wall heat loss is known from another source, and check how much the result depends on it. `compare`, `matched`, `measurement`, and the multi-cycle analysis use this table; `prechamber` does not.
+
 ### `[uncertainty]`
 
 Absolute numerical uncertainty $U$ in SI units per metric key (`p_max` in Pa, `ca50` in deg, `imep_gross` in Pa, ...). `compare_cases` flags a difference as significant when it exceeds $\sqrt{U_a^2 + U_b^2}$; the test is made only when both cases give an uncertainty for that metric. Typical sources are a three-grid GCI study (`uncertainty_from_gci`), a study on four or more grids (`least_squares_uncertainty(...).uncertainty_fine`, Eça & Hoekstra, 2014), or a time-step study, combined with `combine_numerical_uncertainties`. Valid keys are the standard metrics and the emissions and scalars of the case; any other key is rejected.

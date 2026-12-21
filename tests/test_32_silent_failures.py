@@ -16,6 +16,7 @@ import pytest
 from combusta import (
     HYDROGEN,
     SliderCrankGeometry,
+    WallHeatTransfer,
     analyze_cycles,
     analyze_pre_chamber,
     compute_cycle_metrics,
@@ -201,8 +202,8 @@ class TestOrificeModelPressureOffset:
             self, cycle, pc_cycle, tmp_path: Path, with_temperatures: bool) -> None:
         c = pc_cycle
         temperature = c.main_chamber_temperature_k if with_temperatures else None
-        op = replace(cycle.case.operating_point, trapped_mass_kg=c.trapped_mass_kg)
-        case = replace(cycle.case, operating_point=op, trace=replace(
+        op = replace(cycle.case.operating_point, trapped_mass_kg=c.trapped_mass_kg, wall_temperature_k=450.0)
+        case = replace(cycle.case, operating_point=op, wall_heat_transfer=WallHeatTransfer("hohenberg"), trace=replace(
             cycle.case.trace, crank_angle_deg=c.crank_angle_deg, pressure_pa=c.main_chamber_pressure_pa,
             volume_m3=c.main_chamber_volume_m3, temperature_k=temperature, wall_heat_loss_j_per_deg=None))
         path = write_case_directory(case, tmp_path / "case")
@@ -217,7 +218,8 @@ class TestOrificeModelPressureOffset:
                          'discharge_coefficient = 0.7\nfile = "pc.csv"\n')
         report = write_pre_chamber_report(path, tmp_path / "out", figure=False, variable_composition=False)
         assert ("offset between the two pressure traces" in report.markdown) is not with_temperatures
-        assert "wall heat" in report.markdown.lower()
+        assert "No wall heat-loss data for the main chamber and the pre-chamber" in report.markdown
+        assert "[wall_heat_transfer] table is not used" in report.markdown
 
 
 @pytest.mark.unit

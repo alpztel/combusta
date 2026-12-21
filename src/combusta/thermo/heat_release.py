@@ -7,6 +7,7 @@ extraction, cycle-integrated IMEP, and MAPO / Eng (2002) Ringing Intensity.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -241,7 +242,7 @@ def compute_heat_release(
     temperature_k: FloatArray | None = None,
     gamma: FloatArray | float | None = None,
     dv_dtheta_m3_per_deg: FloatArray | None = None,
-    dq_ht_j_per_deg: FloatArray | None = None,
+    dq_ht_j_per_deg: FloatArray | Callable[[FloatArray], FloatArray] | None = None,
     mixture: NASAGasMixture = DRY_AIR,
     burned_mixture: NASAGasMixture | None = None,
     combustion_window_deg: tuple[float, float] | None = None,
@@ -278,8 +279,10 @@ def compute_heat_release(
     dv_dtheta_m3_per_deg : NDArray[np.float64] | None, optional
         Analytical volume derivative $dV/d\\theta$ [$\\text{m}^3/\\text{deg}$]; computed
         numerically via 4th-order differentiation if omitted.
-    dq_ht_j_per_deg : NDArray[np.float64] | None, optional
-        Wall heat-loss rate $dQ_{ht}/d\\theta$ [$\\text{J/deg}$] from Woschni/Hohenberg.
+    dq_ht_j_per_deg : NDArray[np.float64] | Callable | None, optional
+        Wall heat-loss rate $dQ_{ht}/d\\theta$ [$\\text{J/deg}$], or a function that returns it
+        for a gas temperature [K]. The function is evaluated again whenever the iteration
+        on $x_b$ changes the temperature.
     mixture : NASAGasMixture, default=DRY_AIR
         NASA polynomial gas model used when ``gamma is None``. When ``burned_mixture``
         is given, this is the unburned charge (e.g. from ``make_reactant_mixture``).
@@ -370,19 +373,26 @@ def compute_heat_release(
     else:
         dv_dtheta = compute_derivative(theta, v_m3, method=derivative_method)
 
-    if dq_ht_j_per_deg is not None:
-        dq_ht = np.asarray(dq_ht_j_per_deg, dtype=np.float64)
-        if dq_ht.shape != theta.shape:
+    def wall_loss(t_vals: FloatArray | None) -> FloatArray:
+        if dq_ht_j_per_deg is None:
+            return np.zeros_like(theta)
+        if callable(dq_ht_j_per_deg):
+            if t_vals is None:
+                raise ValueError("A wall heat-loss function needs temperature_k or trapped_mass_kg.")
+            loss = np.asarray(dq_ht_j_per_deg(t_vals), dtype=np.float64)
+        else:
+            loss = np.asarray(dq_ht_j_per_deg, dtype=np.float64)
+        if loss.shape != theta.shape:
             raise ValueError("dq_ht_j_per_deg must match crank_angle_deg shape.")
-    else:
-        dq_ht = np.zeros_like(theta)
+        return loss
 
-    def first_law(gamma_vals: FloatArray) -> tuple[FloatArray, FloatArray]:
+    def first_law(gamma_vals: FloatArray, loss: FloatArray) -> tuple[FloatArray, FloatArray]:
         inv_gm1 = 1.0 / (gamma_vals - 1.0)
         net = gamma_vals * inv_gm1 * p_pa * dv_dtheta + inv_gm1 * v_m3 * dp_dtheta
-        return net, net + dq_ht
+        return net, net + loss
 
-    dq_net, dq_gross = first_law(gamma_arr)
+    dq_ht = wall_loss(None if temperature_k is None else np.asarray(temperature_k, dtype=np.float64))
+    dq_net, dq_gross = first_law(gamma_arr, dq_ht)
     x_b_result: FloatArray | None = None
     composition_factor: FloatArray | None = None
     iterations = 0
@@ -403,20 +413,23 @@ def compute_heat_release(
         r_u, r_b = mixture.specific_gas_constant, burned_mixture.specific_gas_constant
         burned_gas = burned_mixture
 
-        def blended_rates(t_vals: FloatArray, x_vals: FloatArray) -> tuple[FloatArray, FloatArray, FloatArray]:
+        def blended_rates(
+            t_vals: FloatArray, x_vals: FloatArray, loss: FloatArray
+        ) -> tuple[FloatArray, FloatArray, FloatArray]:
             g_vals = blend_burned_unburned(t_vals, x_vals, mixture, burned_gas).gamma
-            net, gross = first_law(g_vals)
+            net, gross = first_law(g_vals, loss)
             if not composition_change:
                 return g_vals, net, gross
             factor = composition_change_factor(t_vals, x_vals, mixture, burned_gas)
             gross = factor * gross
-            return g_vals, gross - dq_ht, gross
+            return g_vals, gross - loss, gross
 
         while iterations < max_property_iterations:
             iterations += 1
             if temperature_from_mass:
                 t_arr = ideal_gas_temperature((1.0 - x_b) * r_u + x_b * r_b)
-            gamma_arr, dq_net, dq_gross = blended_rates(t_arr, x_b)
+                dq_ht = wall_loss(t_arr)
+            gamma_arr, dq_net, dq_gross = blended_rates(t_arr, x_b, dq_ht)
             x_b_new = _mass_fraction_burned(theta, dq_gross, w_start, w_end)
             change = float(np.max(np.abs(x_b_new - x_b)))
             x_b = x_b_new
@@ -430,7 +443,8 @@ def compute_heat_release(
             )
         if temperature_from_mass:
             t_arr = ideal_gas_temperature((1.0 - x_b) * r_u + x_b * r_b)
-        gamma_arr, dq_net, dq_gross = blended_rates(t_arr, x_b)
+            dq_ht = wall_loss(t_arr)
+        gamma_arr, dq_net, dq_gross = blended_rates(t_arr, x_b, dq_ht)
         if composition_change:
             composition_factor = composition_change_factor(t_arr, x_b, mixture, burned_mixture)
         x_b_result = x_b

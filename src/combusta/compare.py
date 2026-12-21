@@ -19,8 +19,9 @@ errors are usually positively correlated, which makes this test conservative.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 import math
 from typing import Final, TypeAlias
 
@@ -175,7 +176,8 @@ def compute_cycle_metrics(
     indicated fuel conversion efficiency $\\eta_{f,ig} = W_{c,ig} / (m_f Q_{LHV})$, and
     the indicated specific fuel consumption $m_f / W_{c,ig}$ (Heywood, 2018, Eqs. 2.13,
     2.22, 2.24). The trace wall heat-loss channel, when present, must be positive for
-    heat leaving the gas.
+    heat leaving the gas. Without it, the correlation of ``case.wall_heat_transfer`` is
+    evaluated at the gas temperature of the analysis; without either, the loss is zero.
     """
     if revolutions_per_cycle not in (1, 2):
         raise ValueError("revolutions_per_cycle must be 1 (two-stroke) or 2 (four-stroke).")
@@ -204,8 +206,16 @@ def compute_cycle_metrics(
     if w_end <= w_start:
         raise ValueError("combustion_window_deg does not overlap the trace.")
 
-    dq_ht = case.trace.wall_heat_loss_j_per_deg
-    if dq_ht is None:
+    dq_ht: FloatArray | Callable[[FloatArray], FloatArray] | None = case.trace.wall_heat_loss_j_per_deg
+    model, t_wall = case.wall_heat_transfer, op.wall_temperature_k
+    if model is not None and t_wall is not None:
+        if dq_ht is None:
+            notes.append(model.describe(t_wall))
+            dq_ht = partial(model.loss_rate, theta, pressure, volume, geometry=case.geometry, rpm=op.rpm,
+                            wall_temperature_k=t_wall)
+        else:
+            notes.append(f"Wall heat loss from the trace; the {model.model.capitalize()} correlation is not used.")
+    elif dq_ht is None:
         notes.append(MISSING_WALL_LOSS_NOTE)
     temperature: FloatArray | None
     if case.trace.temperature_k is None and op.trapped_mass_kg is not None:
@@ -281,8 +291,8 @@ def compute_cycle_metrics(
         values["heat_release_fraction"] = values["q_gross"] / q_fuel
         if imep.indicated_work_gross_j > 0.0:
             values["isfc_gross"] = op.fuel_mass_per_cycle_kg / imep.indicated_work_gross_j
-    if case.trace.wall_heat_loss_j_per_deg is not None:
-        values["wall_heat_loss"] = float(trapezoid(case.trace.wall_heat_loss_j_per_deg, theta))
+    if dq_ht is not None:
+        values["wall_heat_loss"] = float(trapezoid(hrr.dq_ht_j_per_deg, theta))
     values.update(_emission_metrics(case, imep.indicated_work_gross_j))
     supplied = _merge_scalars(values, case)
     if supplied:

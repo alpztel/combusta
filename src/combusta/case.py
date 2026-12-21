@@ -23,6 +23,7 @@ from numpy.typing import ArrayLike, NDArray
 from combusta.exceptions import PhysicalBoundsError
 from combusta.io.forte_parser import ForteThermoData
 from combusta.thermo.fuels import Fuel, make_reactant_mixture
+from combusta.thermo.heat_transfer import WallHeatTransfer
 from combusta.thermo.kinematics import KinematicsState, SliderCrankGeometry
 
 FloatArray: TypeAlias = NDArray[np.float64]
@@ -55,7 +56,8 @@ class OperatingPoint:
     intake_pressure_pa, intake_temperature_k : float | None
         Intake manifold state [Pa], [K].
     wall_temperature_k : float | None
-        Representative combustion-chamber wall temperature [K].
+        Representative combustion-chamber wall temperature [K]; required with a wall
+        heat-transfer correlation.
     """
 
     rpm: float
@@ -182,6 +184,9 @@ class EngineCase:
         :func:`combusta.emissions.species_mass_from_mole_fraction` for ppm values.
     metadata : Mapping[str, str]
         Free-form provenance (solver version, mesh, file path, ...).
+    wall_heat_transfer : WallHeatTransfer | None
+        Correlation for the wall heat loss, used when the trace has no wall heat loss. Needs
+        ``operating_point.wall_temperature_k``.
     """
 
     name: str
@@ -192,6 +197,7 @@ class EngineCase:
     scalars: Mapping[str, float] = field(default_factory=dict)
     emissions_kg_per_cycle: Mapping[str, float] = field(default_factory=dict)
     metadata: Mapping[str, str] = field(default_factory=dict)
+    wall_heat_transfer: WallHeatTransfer | None = None
 
     def __post_init__(self) -> None:
         if self.source not in ("cfd", "test_bench", "model_1d", "synthetic"):
@@ -202,6 +208,8 @@ class EngineCase:
             raise PhysicalBoundsError("Emission masses must be finite and >= 0 kg.")
         object.__setattr__(self, "emissions_kg_per_cycle", emissions)
         object.__setattr__(self, "metadata", dict(self.metadata))
+        if self.wall_heat_transfer is not None and self.operating_point.wall_temperature_k is None:
+            raise ValueError("wall_heat_transfer needs operating_point.wall_temperature_k.")
 
     @property
     def is_synthetic(self) -> bool:

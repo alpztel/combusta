@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 An audit of 0.5.0 looked for inputs that gave a wrong or incomplete result without saying so. The planned work for the next minor version is described in the [roadmap](docs/roadmap.md).
 
+### Added
+- Wall heat loss from the Woschni or Hohenberg correlation for cases without a traced loss: `WallHeatTransfer`, `EngineCase.wall_heat_transfer`, and the `[wall_heat_transfer]` table of a case file. The loss is evaluated at the gas temperature of the analysis, in the iteration on the burned fraction, and for every cycle in `analyze_cycles`. Notes and reports name the correlation, its settings, and whether it is calibrated. The pre-chamber analysis does not use it. Closes #48.
+- `compute_heat_release(dq_ht_j_per_deg=...)` also accepts a function of the gas temperature.
+- `manufactured_cycle(wall_heat_transfer=..., wall_temperature_k=...)`: manufactured cycles that lose heat by a correlation.
+- `tests/test_33_wall_heat_transfer.py`.
+
 ### Fixed
 - The committed example cases (`examples/cases`) had been written before the forward model conserved energy, so `combusta compare` reported about 110 % of the fuel energy as heat release. They are regenerated and release their fuel energy within 0.1 %; a test now checks them.
 - `manufactured_cycle` failed with a temperature-range error for some pin offsets (for example 1.5 mm and 1.57 mm) when the cycle started at BDC, because SciPy's estimate of the first step ignores `max_step`. All forward integrations now start with `ODE_FIRST_STEP_DEG`.
