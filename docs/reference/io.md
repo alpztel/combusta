@@ -1,5 +1,9 @@
 # Readers
 
+All readers share one module for headers, units, and column matching; `ColumnSpec` maps a header explicitly.
+
+::: combusta.io.table
+
 ::: combusta.io.forte_parser
 
 ::: combusta.io.forte_summary

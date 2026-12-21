@@ -54,8 +54,9 @@ from combusta.case_validation import ExperimentUncertainty
 from combusta.compare import metric_keys
 from combusta.emissions import SPECIES_MOLAR_MASS, species_mass_from_mole_fraction
 from combusta.exceptions import CaseFileError, CombustaError
-from combusta.io.forte_parser import THERMO_FIELDS, ColumnSpec, parse_thermo_csv
+from combusta.io.forte_parser import THERMO_FIELDS, parse_thermo_csv
 from combusta.io.cycles_csv import CYCLE_FIELDS, CycleTableData, parse_cycles_csv
+from combusta.io.table import ColumnSpec
 from combusta.io.trace_csv import TRACE_FIELDS, parse_trace_csv
 from combusta.measurement import PressureMeasurementUncertainty
 from combusta.multicycle import MultiCycleTrace, PeggingResult, PeggingSettings, peg_recording
