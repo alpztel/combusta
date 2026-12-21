@@ -41,7 +41,6 @@ from combusta.exceptions import (
     PhysicalBoundsError,
     TDCPhaseError,
     UnitDetectionError,
-    ValidationAssistantError,
 )
 from combusta.exergy import (
     DIESEL_EN590_EXERGY_FACTOR,
@@ -490,7 +489,6 @@ __all__ = [
     "ThermoOverlayTrace",
     "TwoStageIgnitionResult",
     "UnitDetectionError",
-    "ValidationAssistantError",
     "WOLFER_1938",
     "WoschniCorrelation",
     "__version__",

@@ -18,14 +18,14 @@ import numpy as np
 
 from combusta.constants import ANGLE_TO_DEG, HEAT_RATE_TO_J_PER_DEG, PRESSURE_TO_PA, VOLUME_TO_M3
 from combusta.exceptions import PhysicalBoundsError
-from combusta.io.forte_parser import (
-    THERMO_FIELDS,
+from combusta.io.forte_parser import THERMO_FIELDS
+from combusta.io.table import (
     ColumnMap,
     FloatArray,
-    _check_column_map,
-    _read_raw_columns,
-    _resolve_scaled,
-    _resolve_temperature,
+    check_column_map,
+    read_columns,
+    resolve_scaled,
+    resolve_temperature,
 )
 
 TRACE_FIELDS: Final[Mapping[str, tuple[str, ...]]] = {
@@ -89,22 +89,22 @@ def parse_trace_csv(
     PhysicalBoundsError
         Non-positive pressure, volume, or temperature.
     """
-    spec = _check_column_map(columns, TRACE_FIELDS)
-    data = _read_raw_columns(source)
+    spec = check_column_map(columns, TRACE_FIELDS)
+    data = read_columns(source)
 
-    ca_deg, ca_unit = _resolve_scaled(
+    ca_deg, ca_unit = resolve_scaled(
         data, TRACE_FIELDS["crank_angle"], ANGLE_TO_DEG, "crank_angle",
         override=spec.get("crank_angle"),
     )
-    p_pa, p_unit = _resolve_scaled(
+    p_pa, p_unit = resolve_scaled(
         data, TRACE_FIELDS["pressure"], PRESSURE_TO_PA, "pressure", override=spec.get("pressure")
     )
-    v_m3, v_unit = _resolve_scaled(
+    v_m3, v_unit = resolve_scaled(
         data, TRACE_FIELDS["volume"], VOLUME_TO_M3, "volume", required=False,
         override=spec.get("volume"),
     )
-    t_k, t_unit = _resolve_temperature(data, required=False, override=spec.get("temperature"))
-    q_ht, q_unit = _resolve_scaled(
+    t_k, t_unit = resolve_temperature(data, TRACE_FIELDS["temperature"], required=False, override=spec.get("temperature"))
+    q_ht, q_unit = resolve_scaled(
         data, TRACE_FIELDS["wall_heat_loss"], HEAT_RATE_TO_J_PER_DEG, "wall_heat_loss",
         required=False, override=spec.get("wall_heat_loss"),
     )

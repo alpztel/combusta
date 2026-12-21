@@ -12,8 +12,6 @@ from combusta.io.forte_parser import (
     SPRAY_FIELDS,
     THERMO_FIELDS,
     ColumnInfo,
-    ColumnMap,
-    ColumnSpec,
     ForteDynamicData,
     ForteSprayData,
     ForteThermoData,
@@ -23,6 +21,7 @@ from combusta.io.forte_parser import (
     parse_thermo_csv,
 )
 from combusta.io.forte_summary import ForteEngineSummary, parse_engine_summary
+from combusta.io.table import ColumnMap, ColumnSpec
 from combusta.io.trace_csv import TRACE_FIELDS, TraceTableData, parse_trace_csv
 
 __all__ = [

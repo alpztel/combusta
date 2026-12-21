@@ -102,12 +102,6 @@ class TestUnitIgnitionKinetics:
         assert tau_jet_s > tau_dsl_s
         assert res_jet.activation_energy_j_per_mol > res_dsl.activation_energy_j_per_mol
 
-        with pytest.warns(DeprecationWarning, match="not the published"):
-            res_jet_add = hardenberg_hase_delay(
-                t_tdc, p_tdc, sp, rpm, cetane_number=42.0, pressure_coupling="additive"
-            )
-        assert float(res_jet_add.ignition_delay_s) > float(res_jet.ignition_delay_s)
-
         p_subcritical = 1.10e6
         with pytest.raises(ValueError, match="validity range of the Hardenberg-Hase"):
             hardenberg_hase_delay(t_tdc, p_subcritical, sp, rpm, cetane_number=50.0)

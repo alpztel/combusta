@@ -7,7 +7,8 @@ scaling errors (Heywood, 2018; NIST SP 811, Thompson & Taylor, 2008).
 
 Columns are found through lists of common header aliases. Because export headers
 differ between solver versions and user configurations, every parser also accepts an
-explicit ``columns`` mapping from a canonical field name to a :class:`ColumnSpec`
+explicit ``columns`` mapping from a canonical field name to a
+:class:`~combusta.io.table.ColumnSpec`
 (header name and, if the file carries none, its unit). :func:`inspect_columns` lists
 the headers of a file and the field each one is matched to, which is the first step
 when a new export format arrives.
@@ -17,14 +18,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from io import StringIO
 from pathlib import Path
-import re
-from typing import IO, Final, TypeAlias
+from typing import IO, Final
 
 import numpy as np
 from numpy.typing import NDArray
-import pandas as pd
 
 from combusta.constants import (
     ANGLE_TO_DEG,
@@ -32,7 +30,6 @@ from combusta.constants import (
     LENGTH_TO_M,
     MASS_TO_KG,
     PRESSURE_TO_PA,
-    TEMP_TO_K,
     TIME_TO_S,
     VOLUME_TO_M3,
 )
@@ -41,12 +38,18 @@ from combusta.exceptions import (
     PhysicalBoundsError,
     UnitDetectionError,
 )
+from combusta.io.table import (
+    ColumnMap,
+    ColumnSpec as ColumnSpec,  # kept importable from here, as in 0.5.0
+    check_column_map,
+    locate,
+    read_columns,
+    read_table,
+    resolve_scaled,
+    resolve_temperature,
+)
 
 FloatArray = NDArray[np.float64]
-
-_HEADER_UNIT_RE: Final[re.Pattern[str]] = re.compile(
-    r"^(.*?)\s*(?:\[([^\]]*)\]|\(([^)]*)\))\s*$"
-)
 
 _CA_ALIASES: Final[tuple[str, ...]] = ("crank_angle", "crankangle", "ca", "theta")
 _TIME_ALIASES: Final[tuple[str, ...]] = ("time", "sim_time", "time_after_soi", "asoi")
@@ -86,33 +89,6 @@ _CELL_VOL_ALIASES: Final[tuple[str, ...]] = (
 )
 _MIN_SIZE_ALIASES: Final[tuple[str, ...]] = ("min_cell_size", "min_grid_size")
 
-
-@dataclass(frozen=True, slots=True)
-class ColumnSpec:
-    """Explicit location of one canonical field in a CSV export.
-
-    Parameters
-    ----------
-    column : str
-        Header name as written in the file, with or without its unit in brackets or
-        parentheses (``"In-cylinder volume (cm3)"`` or ``"In-cylinder volume"``).
-        Matching ignores case and treats runs of non-alphanumeric characters as one
-        underscore, so ``"Cyl. Pressure"`` and ``"cyl_pressure"`` are equivalent.
-    unit : str | None, default=None
-        Unit token (for example ``"MPa"``) that overrides the unit in the header. Required
-        when the file has no unit for this column.
-    """
-
-    column: str
-    unit: str | None = None
-
-    def __post_init__(self) -> None:
-        if not _normalize_name(self.column):
-            raise ValueError("ColumnSpec.column must contain at least one letter or digit.")
-
-
-ColumnMap: TypeAlias = Mapping[str, ColumnSpec | str]
-"""Canonical field name -> :class:`ColumnSpec` or bare header name."""
 
 THERMO_FIELDS: Final[Mapping[str, tuple[str, ...]]] = {
     "crank_angle": _CA_ALIASES,
@@ -165,18 +141,6 @@ class ColumnInfo:
     name: str
     unit: str
     matched_fields: tuple[str, ...]
-
-
-def _check_column_map(columns: ColumnMap | None, allowed: Mapping[str, tuple[str, ...]]) -> dict[str, ColumnSpec]:
-    if columns is None:
-        return {}
-    unknown = sorted(set(columns) - set(allowed))
-    if unknown:
-        raise ValueError(f"Unknown field(s) {unknown} in column map; expected a subset of {sorted(allowed)}.")
-    return {
-        field: spec if isinstance(spec, ColumnSpec) else ColumnSpec(column=spec)
-        for field, spec in columns.items()
-    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -278,113 +242,6 @@ class ForteDynamicData:
     source_units: dict[str, str] | None = None
 
 
-def _normalize_name(raw_name: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", raw_name.strip().lower()).strip("_")
-
-
-def _normalize_unit(raw_unit: str) -> str:
-    return (
-        raw_unit.strip()
-        .strip("[]()")
-        .strip()
-        .replace("³", "^3")
-        .replace("²", "^2")
-        .replace("µ", "u")
-        .replace("μ", "u")
-        .replace("°", "")
-        .replace(" ", "")
-    )
-
-
-def _is_numeric_row(line: str) -> bool:
-    tokens = [tok.strip() for tok in line.split(",") if tok.strip()]
-    if not tokens:
-        return False
-    try:
-        for tok in tokens:
-            float(tok)
-        return True
-    except ValueError:
-        return False
-
-
-def _read_raw_columns(
-    source: Path | str | IO[str],
-) -> dict[str, tuple[FloatArray, str]]:
-    """Parse 1-row or 2-row ANSYS Forte CSV headers and extract float64 columns."""
-    return _read_table(source)[0]
-
-
-def _read_table(
-    source: Path | str | IO[str],
-) -> tuple[dict[str, tuple[FloatArray, str]], list[str]]:
-    """Return the normalized columns and the raw header tokens of a CSV export."""
-    if isinstance(source, (str, Path)):
-        text = Path(source).read_text(encoding="utf-8-sig")
-    else:
-        text = source.read()
-
-    active_lines = [
-        ln for ln in text.splitlines()
-        if ln.strip() and not ln.lstrip().startswith("#")
-    ]
-    if len(active_lines) < 2:
-        raise ForteParseError("CSV contains insufficient header/data rows.")
-
-    header_tokens = [tok.strip() for tok in active_lines[0].split(",")]
-    has_unit_row = not _is_numeric_row(active_lines[1])
-    if has_unit_row and len(active_lines) < 3:
-        raise ForteParseError("CSV contains header and unit rows but zero numeric rows.")
-
-    unit_row_tokens = (
-        [tok.strip() for tok in active_lines[1].split(",")]
-        if has_unit_row
-        else [""] * len(header_tokens)
-    )
-    data_start = 2 if has_unit_row else 1
-
-    try:
-        df = pd.read_csv(
-            StringIO("\n".join(active_lines[data_start:])),
-            header=None,
-            dtype=np.float64,
-            skipinitialspace=True,
-        )
-    except ValueError as exc:
-        raise ForteParseError(f"Non-numeric entries detected in data block: {exc}") from exc
-
-    if df.shape[1] != len(header_tokens):
-        raise ForteParseError(
-            f"Column count mismatch: {len(header_tokens)} headers vs {df.shape[1]} data columns."
-        )
-
-    columns: dict[str, tuple[FloatArray, str]] = {}
-    for idx, raw_hdr in enumerate(header_tokens):
-        match = _HEADER_UNIT_RE.match(raw_hdr)
-        if match:
-            col_name = _normalize_name(match.group(1))
-            inline_unit = match.group(2) if match.group(2) is not None else (match.group(3) or "")
-        else:
-            col_name = _normalize_name(raw_hdr)
-            inline_unit = ""
-
-        row_unit = unit_row_tokens[idx] if idx < len(unit_row_tokens) else ""
-        unit_token = _normalize_unit(inline_unit or row_unit)
-        arr: FloatArray = df.iloc[:, idx].to_numpy(dtype=np.float64, copy=True)
-        if not np.all(np.isfinite(arr)):
-            raise ForteParseError(f"Column '{col_name}' contains NaN or infinite values.")
-        if col_name in columns:
-            # Repeated headers (e.g. one "Pressure" per region) get a numeric suffix in
-            # file order, "pressure", "pressure_2", ..., so no column is silently dropped.
-            suffix = 2
-            while f"{col_name}_{suffix}" in columns:
-                suffix += 1
-            col_name = f"{col_name}_{suffix}"
-        columns[col_name] = (arr, unit_token)
-
-    return columns, header_tokens
-
-
 def inspect_columns(
     source: Path | str | IO[str],
     fields: Mapping[str, tuple[str, ...]] | None = None,
@@ -405,87 +262,12 @@ def inspect_columns(
         One entry per column, in file order.
     """
     tables = (THERMO_FIELDS, SPRAY_FIELDS, DYNAMIC_FIELDS) if fields is None else (fields,)
-    columns, headers = _read_table(source)
+    columns, headers = read_table(source)
     infos = []
     for raw_hdr, (name, (_, unit)) in zip(headers, columns.items()):
         matched = sorted({f for table in tables for f, aliases in table.items() if name in aliases})
         infos.append(ColumnInfo(header=raw_hdr, name=name, unit=unit, matched_fields=tuple(matched)))
     return tuple(infos)
-
-
-def _locate(
-    columns: dict[str, tuple[FloatArray, str]],
-    aliases: tuple[str, ...],
-    canonical_name: str,
-    override: ColumnSpec | None,
-    required: bool,
-) -> tuple[str, FloatArray, str] | None:
-    """Find a column by explicit spec or alias; return (name, values, unit token)."""
-    if override is not None:
-        name = _normalize_name(override.column)
-        if name not in columns:
-            # The header may be given as written in the file, unit included.
-            match = _HEADER_UNIT_RE.match(override.column)
-            if match:
-                name = _normalize_name(match.group(1))
-        if name not in columns:
-            raise ForteParseError(
-                f"Column '{override.column}' mapped to '{canonical_name}' not found. "
-                f"Available columns: {sorted(columns)}."
-            )
-        raw_arr, unit = columns[name]
-        return name, raw_arr, _normalize_unit(override.unit) if override.unit else unit
-    for alias in aliases:
-        if alias in columns:
-            raw_arr, unit = columns[alias]
-            return alias, raw_arr, unit
-    if required:
-        raise ForteParseError(
-            f"Required '{canonical_name}' column not found. Checked aliases: {aliases}. "
-            f"Available columns: {sorted(columns)}. Map it explicitly with "
-            f"columns={{'{canonical_name}': ColumnSpec('<header>', '<unit>')}}."
-        )
-    return None
-
-
-def _resolve_scaled(
-    columns: dict[str, tuple[FloatArray, str]],
-    aliases: tuple[str, ...],
-    scale_map: dict[str, float],
-    canonical_name: str,
-    *,
-    required: bool = True,
-    override: ColumnSpec | None = None,
-) -> tuple[FloatArray | None, str | None]:
-    found = _locate(columns, aliases, canonical_name, override, required)
-    if found is None:
-        return None, None
-    alias, raw_arr, unit = found
-    if not unit or unit not in scale_map:
-        raise UnitDetectionError(
-            f"Column '{alias}' ({canonical_name}) has missing or invalid unit "
-            f"'{unit}'. Expected one of {sorted(scale_map.keys())}."
-        )
-    return raw_arr * scale_map[unit], unit
-
-
-def _resolve_temperature(
-    columns: dict[str, tuple[FloatArray, str]],
-    *,
-    required: bool = False,
-    override: ColumnSpec | None = None,
-) -> tuple[FloatArray | None, str | None]:
-    found = _locate(columns, _TEMP_ALIASES, "temperature", override, required)
-    if found is None:
-        return None, None
-    alias, raw_arr, unit = found
-    if not unit or unit not in TEMP_TO_K:
-        raise UnitDetectionError(
-            f"Temperature column '{alias}' has missing or invalid unit '{unit}'. "
-            f"Expected one of {sorted(TEMP_TO_K.keys())}."
-        )
-    scale, offset = TEMP_TO_K[unit]
-    return raw_arr * scale + offset, unit
 
 
 def parse_thermo_csv(
@@ -521,27 +303,27 @@ def parse_thermo_csv(
     PhysicalBoundsError
         If converted $P \\le 0\\,\\text{Pa}$, $V \\le 0\\,\\text{m}^3$, or $T \\le 0\\,\\text{K}$.
     """
-    spec = _check_column_map(columns, THERMO_FIELDS)
-    data = _read_raw_columns(source)
+    spec = check_column_map(columns, THERMO_FIELDS)
+    data = read_columns(source)
 
-    ca_deg, ca_unit = _resolve_scaled(
+    ca_deg, ca_unit = resolve_scaled(
         data, _CA_ALIASES, ANGLE_TO_DEG, "crank_angle", override=spec.get("crank_angle")
     )
-    pres_pa, p_unit = _resolve_scaled(
+    pres_pa, p_unit = resolve_scaled(
         data, _PRESSURE_ALIASES, PRESSURE_TO_PA, "pressure", override=spec.get("pressure")
     )
-    vol_m3, v_unit = _resolve_scaled(
+    vol_m3, v_unit = resolve_scaled(
         data, _VOLUME_ALIASES, VOLUME_TO_M3, "volume", override=spec.get("volume")
     )
-    temp_k, t_unit = _resolve_temperature(data, required=False, override=spec.get("temperature"))
-    time_s, time_unit = _resolve_scaled(
+    temp_k, t_unit = resolve_temperature(data, _TEMP_ALIASES, required=False, override=spec.get("temperature"))
+    time_s, time_unit = resolve_scaled(
         data, _TIME_ALIASES, TIME_TO_S, "time", required=False, override=spec.get("time")
     )
-    mass_kg, m_unit = _resolve_scaled(
+    mass_kg, m_unit = resolve_scaled(
         data, _MASS_ALIASES, MASS_TO_KG, "trapped_mass", required=False,
         override=spec.get("trapped_mass"),
     )
-    wall_ht, ht_unit = _resolve_scaled(
+    wall_ht, ht_unit = resolve_scaled(
         data, _WALL_HEAT_LOSS_ALIASES, HEAT_RATE_TO_J_PER_DEG, "wall_heat_loss",
         required=False, override=spec.get("wall_heat_loss"),
     )
@@ -613,28 +395,28 @@ def parse_spray_csv(
     ForteSprayData
         Frozen SI-normalized spray evolution dataset (s, m, kg, deg/rad).
     """
-    spec = _check_column_map(columns, SPRAY_FIELDS)
-    data = _read_raw_columns(source)
+    spec = check_column_map(columns, SPRAY_FIELDS)
+    data = read_columns(source)
 
-    liq_m, liq_unit = _resolve_scaled(
+    liq_m, liq_unit = resolve_scaled(
         data, _LIQ_PEN_ALIASES, LENGTH_TO_M, "liquid_penetration",
         override=spec.get("liquid_penetration"),
     )
-    vap_m, vap_unit = _resolve_scaled(
+    vap_m, vap_unit = resolve_scaled(
         data, _VAP_PEN_ALIASES, LENGTH_TO_M, "vapor_penetration", required=False,
         override=spec.get("vapor_penetration"),
     )
-    smd_m, smd_unit = _resolve_scaled(
+    smd_m, smd_unit = resolve_scaled(
         data, _SMD_ALIASES, LENGTH_TO_M, "smd", required=False, override=spec.get("smd")
     )
-    time_s, time_unit = _resolve_scaled(
+    time_s, time_unit = resolve_scaled(
         data, _TIME_ALIASES, TIME_TO_S, "time", required=False, override=spec.get("time")
     )
-    ca_deg, ca_unit = _resolve_scaled(
+    ca_deg, ca_unit = resolve_scaled(
         data, _CA_ALIASES, ANGLE_TO_DEG, "crank_angle", required=False,
         override=spec.get("crank_angle"),
     )
-    inj_kg, inj_unit = _resolve_scaled(
+    inj_kg, inj_unit = resolve_scaled(
         data, _INJ_MASS_ALIASES, MASS_TO_KG, "injected_mass", required=False,
         override=spec.get("injected_mass"),
     )
@@ -707,10 +489,10 @@ def parse_dynamic_csv(
     ForteDynamicData
         Frozen SI-normalized dynamic mesh history.
     """
-    spec = _check_column_map(columns, DYNAMIC_FIELDS)
-    data = _read_raw_columns(source)
+    spec = check_column_map(columns, DYNAMIC_FIELDS)
+    data = read_columns(source)
 
-    found = _locate(data, _CELL_COUNT_ALIASES, "cell_count", spec.get("cell_count"), True)
+    found = locate(data, _CELL_COUNT_ALIASES, "cell_count", spec.get("cell_count"), True)
     assert found is not None
     alias, cell_count, raw_u = found
     if raw_u not in ("", "-", "count", "cells", "none"):
@@ -721,18 +503,18 @@ def parse_dynamic_csv(
     if np.any(cell_count <= 0.0):
         raise PhysicalBoundsError("Computational cell count must be strictly positive (> 0).")
 
-    ca_deg, ca_unit = _resolve_scaled(
+    ca_deg, ca_unit = resolve_scaled(
         data, _CA_ALIASES, ANGLE_TO_DEG, "crank_angle", required=False,
         override=spec.get("crank_angle"),
     )
-    time_s, time_unit = _resolve_scaled(
+    time_s, time_unit = resolve_scaled(
         data, _TIME_ALIASES, TIME_TO_S, "time", required=False, override=spec.get("time")
     )
-    mean_vol_m3, vol_unit = _resolve_scaled(
+    mean_vol_m3, vol_unit = resolve_scaled(
         data, _CELL_VOL_ALIASES, VOLUME_TO_M3, "mean_cell_volume", required=False,
         override=spec.get("mean_cell_volume"),
     )
-    min_size_m, size_unit = _resolve_scaled(
+    min_size_m, size_unit = resolve_scaled(
         data, _MIN_SIZE_ALIASES, LENGTH_TO_M, "min_cell_size", required=False,
         override=spec.get("min_cell_size"),
     )

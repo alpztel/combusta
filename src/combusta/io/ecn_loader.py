@@ -9,14 +9,11 @@ uncertainty quantification.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from io import StringIO
 from pathlib import Path
-import re
 from typing import IO, Final
 
 import numpy as np
 from numpy.typing import NDArray
-import pandas as pd
 
 from combusta.constants import LENGTH_TO_M, TIME_TO_S
 from combusta.exceptions import (
@@ -24,11 +21,14 @@ from combusta.exceptions import (
     PhysicalBoundsError,
     UnitDetectionError,
 )
+from combusta.io.table import Columns, TableFormat, locate, read_columns
 
 FloatArray = NDArray[np.float64]
 
-_ECN_HEADER_RE: Final[re.Pattern[str]] = re.compile(
-    r"^(.*?)\s*(?:\[([^\]]*)\]|\(([^)]*)\))\s*$"
+_ECN_FORMAT: Final[TableFormat] = TableFormat(
+    comments=("#", "%"), whitespace=True, table="ECN dataset", column="ECN column",
+    non_numeric="Non-numeric entries in ECN data table: {error}",
+    column_count="ECN column count mismatch: {headers} headers vs {columns} columns.",
 )
 
 _TIME_ALIASES: Final[tuple[str, ...]] = (
@@ -81,56 +81,24 @@ class ECNSprayDataset:
     source_units: dict[str, str] | None = None
 
 
-def _split_ecn_row(line: str, is_csv: bool) -> list[str]:
-    if is_csv:
-        return [tok.strip() for tok in line.split(",")]
-    return [tok.strip() for tok in line.split()]
-
-
-def _normalize_ecn_name(raw_name: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", raw_name.strip().lower()).strip("_")
-
-
-def _normalize_ecn_unit(raw_unit: str) -> str:
-    return (
-        raw_unit.strip()
-        .strip("[]()")
-        .strip()
-        .replace("µ", "u")
-        .replace("μ", "u")
-        .replace(" ", "")
-    )
-
-
-def _is_numeric_tokens(tokens: list[str]) -> bool:
-    if not tokens:
-        return False
-    try:
-        for tok in tokens:
-            float(tok)
-        return True
-    except ValueError:
-        return False
-
-
 def _resolve_ecn_column(
-    columns: dict[str, tuple[FloatArray, str]],
+    columns: Columns,
     aliases: tuple[str, ...],
     scale_map: dict[str, float],
     canonical: str,
     default_unit: str | None,
 ) -> tuple[FloatArray | None, str | None]:
-    for alias in aliases:
-        if alias in columns:
-            raw_arr, raw_u = columns[alias]
-            unit = raw_u or (default_unit or "")
-            if not unit or unit not in scale_map:
-                raise UnitDetectionError(
-                    f"ECN column '{alias}' ({canonical}) has missing/invalid unit '{unit}'. "
-                    f"Expected one of {sorted(scale_map.keys())}."
-                )
-            return raw_arr * scale_map[unit], unit
-    return None, None
+    found = locate(columns, aliases, canonical, None, False)
+    if found is None:
+        return None, None
+    alias, raw_arr, raw_u = found
+    unit = raw_u or (default_unit or "")
+    if not unit or unit not in scale_map:
+        raise UnitDetectionError(
+            f"ECN column '{alias}' ({canonical}) has missing/invalid unit '{unit}'. "
+            f"Expected one of {sorted(scale_map.keys())}."
+        )
+    return raw_arr * scale_map[unit], unit
 
 
 def load_ecn_spray_data(
@@ -168,72 +136,8 @@ def load_ecn_spray_data(
     ECNSprayDataset
         SI-normalized (`s`, `m`) ECN experimental benchmark dataset.
     """
-    if isinstance(source, (str, Path)):
-        path_obj = Path(source)
-        text = path_obj.read_text(encoding="utf-8-sig")
-        label = condition_label or path_obj.stem
-    else:
-        text = source.read()
-        label = condition_label or "ECN_Spray"
-
-    active_lines = [
-        ln.strip()
-        for ln in text.splitlines()
-        if ln.strip() and not ln.lstrip().startswith(("#", "%"))
-    ]
-    if len(active_lines) < 2:
-        raise ForteParseError("ECN dataset contains insufficient header/data rows.")
-
-    is_csv = "," in active_lines[0]
-    header_tokens = _split_ecn_row(active_lines[0], is_csv=is_csv)
-    second_tokens = _split_ecn_row(active_lines[1], is_csv=is_csv)
-    has_unit_row = not _is_numeric_tokens(second_tokens)
-
-    if has_unit_row and len(active_lines) < 3:
-        raise ForteParseError("ECN dataset contains header and unit rows but zero numeric rows.")
-
-    unit_tokens = second_tokens if has_unit_row else [""] * len(header_tokens)
-    data_start = 2 if has_unit_row else 1
-
-    try:
-        if is_csv:
-            df = pd.read_csv(
-                StringIO("\n".join(active_lines[data_start:])),
-                header=None,
-                dtype=np.float64,
-                skipinitialspace=True,
-            )
-        else:
-            df = pd.read_csv(
-                StringIO("\n".join(active_lines[data_start:])),
-                header=None,
-                sep=r"\s+",
-                dtype=np.float64,
-            )
-    except ValueError as exc:
-        raise ForteParseError(f"Non-numeric entries in ECN data table: {exc}") from exc
-
-    if df.shape[1] != len(header_tokens):
-        raise ForteParseError(
-            f"ECN column count mismatch: {len(header_tokens)} headers vs {df.shape[1]} columns."
-        )
-
-    columns: dict[str, tuple[FloatArray, str]] = {}
-    for idx, raw_hdr in enumerate(header_tokens):
-        match = _ECN_HEADER_RE.match(raw_hdr)
-        if match:
-            col_name = _normalize_ecn_name(match.group(1))
-            inline_u = match.group(2) if match.group(2) is not None else (match.group(3) or "")
-        else:
-            col_name = _normalize_ecn_name(raw_hdr)
-            inline_u = ""
-        row_u = unit_tokens[idx] if idx < len(unit_tokens) else ""
-        unit_tok = _normalize_ecn_unit(inline_u or row_u)
-        arr: FloatArray = df.iloc[:, idx].to_numpy(dtype=np.float64, copy=True)
-        if not np.all(np.isfinite(arr)):
-            raise ForteParseError(f"ECN column '{col_name}' contains NaN or infinite values.")
-        columns[col_name] = (arr, unit_tok)
-
+    label = condition_label or (Path(source).stem if isinstance(source, (str, Path)) else "ECN_Spray")
+    columns = read_columns(source, _ECN_FORMAT)
     time_s, t_unit = _resolve_ecn_column(
         columns, _TIME_ALIASES, TIME_TO_S, "time", default_time_unit
     )

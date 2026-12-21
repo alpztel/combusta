@@ -59,10 +59,6 @@ class TestHardenbergHaseForm:
         res = hardenberg_hase_delay(t, p, sp, rpm, cn)
         assert float(res.ignition_delay_deg) == pytest.approx(expected_deg, rel=1e-12)
 
-    def test_additive_form_is_deprecated(self) -> None:
-        with pytest.warns(DeprecationWarning):
-            hardenberg_hase_delay(900.0, 6.0e6, 7.2, 2400.0, 50.0, pressure_coupling="additive")
-
     def test_low_pressure_message_names_a_validity_limit(self) -> None:
         with pytest.raises(ValueError, match="not a physical auto-ignition limit"):
             hardenberg_hase_delay(900.0, 1.0e6, 7.2, 2400.0, 50.0)

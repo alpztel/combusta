@@ -7,10 +7,6 @@ class CombustaError(Exception):
     """Base exception for all ``combusta`` errors."""
 
 
-# Backward-compatible alias (pre-0.3 name)
-ValidationAssistantError = CombustaError
-
-
 class ForteParseError(CombustaError):
     """Raised when an ANSYS Forte CSV file is malformed or lacks required columns."""
 

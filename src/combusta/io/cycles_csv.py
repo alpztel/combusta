@@ -23,22 +23,20 @@ import re
 from typing import IO, Final, Literal
 
 import numpy as np
-from numpy.typing import NDArray
 
 from combusta.constants import ANGLE_TO_DEG, PRESSURE_TO_PA
 from combusta.exceptions import ForteParseError
-from combusta.io.forte_parser import (
-    THERMO_FIELDS,
+from combusta.io.forte_parser import THERMO_FIELDS
+from combusta.io.table import (
     ColumnMap,
     ColumnSpec,
-    _check_column_map,
-    _locate,
-    _normalize_name,
-    _read_raw_columns,
-    _resolve_scaled,
+    FloatArray,
+    check_column_map,
+    locate,
+    normalize_name,
+    read_columns,
+    resolve_scaled,
 )
-
-FloatArray = NDArray[np.float64]
 
 CYCLE_FIELDS: Final[Mapping[str, tuple[str, ...]]] = {
     "crank_angle": THERMO_FIELDS["crank_angle"],
@@ -85,7 +83,7 @@ def _cycle_columns(names: list[str], override: ColumnSpec | None) -> dict[int, l
         bases = "|".join(CYCLE_FIELDS["pressure"])
         pattern = re.compile(rf"(?:(?:{bases})|(?:(?:{bases})_)?cycle_(?P<a>\d+)|(?:{bases})_(?P<b>\d+)|(?P<c>\d+))")
     else:
-        base = re.escape(_normalize_name(override.column))
+        base = re.escape(normalize_name(override.column))
         pattern = re.compile(rf"{base}(?:_(?:cycle_)?(?P<a>\d+))?(?P<b>)(?P<c>)")
     found: dict[int, list[str]] = {}
     for name in names:
@@ -115,19 +113,19 @@ def parse_cycles_csv(source: Path | str | IO[str], *, columns: ColumnMap | None 
     UnitDetectionError
         Missing or unknown unit of a used column.
     """
-    spec = _check_column_map(columns, CYCLE_FIELDS)
-    data = _read_raw_columns(source)
-    located = _locate(data, CYCLE_FIELDS["crank_angle"], "crank_angle", spec.get("crank_angle"), True)
-    theta, theta_unit = _resolve_scaled(data, CYCLE_FIELDS["crank_angle"], ANGLE_TO_DEG, "crank_angle",
+    spec = check_column_map(columns, CYCLE_FIELDS)
+    data = read_columns(source)
+    located = locate(data, CYCLE_FIELDS["crank_angle"], "crank_angle", spec.get("crank_angle"), True)
+    theta, theta_unit = resolve_scaled(data, CYCLE_FIELDS["crank_angle"], ANGLE_TO_DEG, "crank_angle",
                                         override=spec.get("crank_angle"))
     assert located is not None and theta is not None and theta_unit is not None
     used = {located[0]}
     layout: Literal["columns", "rows"]
-    cycle = _locate(data, CYCLE_FIELDS["cycle"], "cycle", spec.get("cycle"), False)
+    cycle = locate(data, CYCLE_FIELDS["cycle"], "cycle", spec.get("cycle"), False)
     if cycle is not None:
         layout = "rows"
-        pressure_column = _locate(data, CYCLE_FIELDS["pressure"], "pressure", spec.get("pressure"), True)
-        values, unit = _resolve_scaled(data, CYCLE_FIELDS["pressure"], PRESSURE_TO_PA, "pressure",
+        pressure_column = locate(data, CYCLE_FIELDS["pressure"], "pressure", spec.get("pressure"), True)
+        values, unit = resolve_scaled(data, CYCLE_FIELDS["pressure"], PRESSURE_TO_PA, "pressure",
                                        override=spec.get("pressure"))
         assert pressure_column is not None and values is not None and unit is not None
         used |= {cycle[0], pressure_column[0]}
@@ -145,7 +143,7 @@ def parse_cycles_csv(source: Path | str | IO[str], *, columns: ColumnMap | None 
         unit_override = None if spec.get("pressure") is None else spec["pressure"].unit
         rows, units = [], set()
         for (name,) in names.values():
-            row, unit = _resolve_scaled(data, (name,), PRESSURE_TO_PA, "pressure",
+            row, unit = resolve_scaled(data, (name,), PRESSURE_TO_PA, "pressure",
                                         override=ColumnSpec(name, unit_override))
             rows.append(row)
             units.add(str(unit))
