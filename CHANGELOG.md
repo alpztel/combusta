@@ -15,6 +15,9 @@ An audit of 0.5.0 looked for inputs that gave a wrong or incomplete result witho
 - `tests/test_34_pressure_offset.py`.
 - `ReactingCharge` and `compute_reacting_exergy_rates`: exergy budget of a premixed gaseous charge that changes from unburned to burned gas, with the reaction exergy of the charge and the destruction from its Gibbs energy. The balance closes within 0.02 % on manufactured cycles, where the constant-composition model with dry air left up to 5 % open. Closes #50.
 - `tests/test_37_reacting_exergy.py`.
+- Measurement uncertainty in comparisons: `combusta compare --measurement` combines the `[measurement]` tables with the numerical uncertainties, `--shared-errors` treats an error as common to all measured cases, and the report and `metrics.csv` show both parts and the uncertainty of every difference. In Python: `measurement_contributions` and the `measurement`, `shared_errors`, and `coverage_factor` arguments of `compare_cases`. Reports say when a `[measurement]` table is not used. Closes #51.
+- `MetricUncertainty.signed_contributions`; the thermal-shock residual now also reaches specific emissions.
+- `tests/test_38_measurement_in_comparison.py`.
 - `compute_heat_release(dq_ht_j_per_deg=...)` also accepts a function of the gas temperature.
 - `manufactured_cycle(wall_heat_transfer=..., wall_temperature_k=...)`: manufactured cycles that lose heat by a correlation.
 - `tests/test_33_wall_heat_transfer.py`.

@@ -15,7 +15,7 @@ and synthetic cases carry a banner.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import math
@@ -32,10 +32,13 @@ from combusta.plotting.publication_plots import (
     plot_sweep_overview,
 )
 from combusta.measurement import (
+    SOURCE_LABELS,
     FloatArray,
+    MeasurementContributions,
     MeasurementUncertaintyResult,
     NoiseFilter,
     PressureMeasurementUncertainty,
+    measurement_contributions,
     pressure_measurement_uncertainty,
 )
 from combusta.prechamber import (
@@ -117,7 +120,11 @@ def _display_path(path: Path) -> str:
         return str(path)
 
 
-def _data_checks(loaded: Sequence[LoadedCase], reported_keys: set[str]) -> list[str]:
+def _data_checks(
+    loaded: Sequence[LoadedCase], reported_keys: set[str], *, measurement: bool | None = None
+) -> list[str]:
+    """Input gaps of the cases; ``measurement`` tells whether measurement errors are included
+    (``None``: this kind of report cannot include them)."""
     warnings: list[str] = []
     for item in loaded:
         case = item.case
@@ -142,7 +149,12 @@ def _data_checks(loaded: Sequence[LoadedCase], reported_keys: set[str]) -> list[
             warnings.append(
                 f"{item.case.name}: [uncertainty] keys {unknown} match no reported metric and were ignored."
             )
-    if not any(item.uncertainties for item in loaded):
+    unused = [item.case.name for item in loaded if item.measurement is not None]
+    if unused and not measurement:
+        hint = "matched reports do not support it" if measurement is None else "add --measurement to include it"
+        warnings.append(f"The [measurement] uncertainty of {', '.join(unused)} is not part of the significance "
+                        f"test; {hint}.")
+    if not measurement and not any(item.uncertainties for item in loaded):
         warnings.append(
             "No numerical uncertainties given: differences cannot be tested for significance."
         )
@@ -177,6 +189,45 @@ def _emission_inputs_table(loaded: Sequence[LoadedCase]) -> list[str]:
     return lines
 
 
+def _difference_uncertainty_table(comparison: CaseComparison) -> list[str]:
+    """Numerical part, measurement part, and U of every tested difference."""
+    names, base = comparison.case_names, comparison.baseline_index
+    others = [i for i in range(len(names)) if i != base]
+    header = ["Metric", "Unit"]
+    for n in names:
+        header += [f"{n}: numerical", f"{n}: measurement"]
+    header += [f"U_Δ {names[i]}" for i in others]
+    lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
+    for r in comparison.rows:
+        if all(u is None for u in r.delta_uncertainties):
+            continue
+        parts = [u for pair in zip(r.numerical_uncertainties, r.measurement_uncertainties) for u in pair]
+        cells = ["–" if u is None else f"{u * r.si_to_display:.3g}"
+                 for u in [*parts, *(r.delta_uncertainties[i] for i in others)]]
+        lines.append("| " + " | ".join([r.label, r.display_unit, *cells]) + " |")
+    return lines
+
+
+def _measurement_section(
+    comparison: CaseComparison, contributions: Mapping[str, MeasurementContributions]
+) -> list[str]:
+    """Report section on the combined uncertainty of the differences."""
+    shared = [SOURCE_LABELS[s] for s in comparison.shared_errors]
+    k = comparison.coverage_factor
+    lines = [
+        "## Uncertainty of the differences", "",
+        f"Numerical uncertainties as declared; measurement uncertainties from the [measurement] tables, expanded with "
+        f"k = {k:g}. Both are combined in quadrature.",
+        ("Treated as one error common to all measured cases: " + ", ".join(shared) + "." if shared
+         else "All measurement errors are treated as independent between the cases.") + " Noise is always independent.",
+        "", *_difference_uncertainty_table(comparison), "",
+    ]
+    for name, c in contributions.items():
+        if c.notes:
+            lines += [f"**{name}**", "", *(f"- {n}" for n in c.notes), ""]
+    return lines
+
+
 def render_report(
     loaded: Sequence[LoadedCase],
     comparison: CaseComparison,
@@ -185,6 +236,7 @@ def render_report(
     figure_name: str | None,
     analysis_settings: Mapping[str, object],
     generated_utc: datetime | None = None,
+    contributions: Mapping[str, MeasurementContributions] | None = None,
 ) -> str:
     """Render the Markdown text of a comparison report."""
     from combusta import __version__
@@ -210,6 +262,8 @@ def render_report(
     lines += [""]
 
     lines += ["## Results", "", comparison.to_markdown(), ""]
+    if contributions:
+        lines += _measurement_section(comparison, contributions)
 
     lines += ["## Analysis settings", ""]
     lines += [f"- `{key}` = `{value}`" for key, value in analysis_settings.items()]
@@ -237,6 +291,10 @@ def write_comparison_report(
     revolutions_per_cycle: int = 2,
     variable_composition: bool = True,
     figure_format: FigureFormat = "png",
+    measurement: bool = False,
+    shared_errors: Collection[str] = (),
+    coverage_factor: float = 2.0,
+    noise_samples: int = 200,
 ) -> ComparisonReport:
     """Load case files, compare them, and write the report files to ``out_dir``.
 
@@ -254,8 +312,16 @@ def write_comparison_report(
         Analysis settings forwarded to :func:`combusta.compare.compute_cycle_metrics`.
     figure_format : {"png", "pdf", "svg"}, default="png"
         Figure file format; PDF and SVG are vector formats.
+    measurement : bool, default=False
+        Include the ``[measurement]`` tables of the cases in the significance test.
+    shared_errors, coverage_factor
+        See :func:`combusta.compare.compare_cases`; used with ``measurement``.
+    noise_samples : int, default=200
+        Monte Carlo trials for the noise of each case.
     """
     figure_name = figure_file_name(FIGURE_FILE, figure_format)
+    if shared_errors and not measurement:
+        raise ValueError("shared_errors needs measurement=True.")
     settings: dict[str, object] = {
         "combustion_window_deg": combustion_window_deg,
         "gross_window_deg": gross_window_deg,
@@ -263,16 +329,33 @@ def write_comparison_report(
         "variable_composition": variable_composition,
     }
     loaded = tuple(load_case(p) for p in case_paths)
+    contributions: dict[str, MeasurementContributions] = {}
+    if measurement:
+        contributions = {
+            item.case.name: measurement_contributions(
+                item.case, item.measurement, noise_samples=noise_samples,
+                combustion_window_deg=combustion_window_deg,
+                gross_window_deg=gross_window_deg,
+                revolutions_per_cycle=revolutions_per_cycle,
+                variable_composition=variable_composition,
+            )
+            for item in loaded if item.measurement is not None
+        }
+        if not contributions:
+            raise ValueError("No case has a [measurement] table; there is no measurement uncertainty to include.")
     comparison = compare_cases(
         [item.case for item in loaded],
         baseline=baseline,
         uncertainties={item.case.name: dict(item.uncertainties) for item in loaded if item.uncertainties},
+        measurement=contributions,
+        shared_errors=shared_errors,
+        coverage_factor=coverage_factor,
         combustion_window_deg=combustion_window_deg,
         gross_window_deg=gross_window_deg,
         revolutions_per_cycle=revolutions_per_cycle,
         variable_composition=variable_composition,
     )
-    warnings = _data_checks(loaded, {row.key for row in comparison.rows})
+    warnings = _data_checks(loaded, {row.key for row in comparison.rows}, measurement=measurement)
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -297,6 +380,7 @@ def write_comparison_report(
         warnings=warnings,
         figure_name=figure_name if figure else None,
         analysis_settings=settings,
+        contributions=contributions,
     )
     report_path = out / REPORT_FILE
     report_path.write_text(markdown + "\n", encoding="utf-8")
