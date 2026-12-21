@@ -22,6 +22,12 @@ the pressure signal, so the noise is not added again (JCGM 100:2008, Sec. 4.3.10
 measured value, because the residual uncertainty belongs to the corrected value (JCGM 100:2008,
 Sec. 3.2.4).
 
+**Recorded cycles.** If the experiment is a multi-cycle recording, $D$, $s$, and $n$ of every metric
+that depends on the pressure come from its cycles: $D$ is the mean of the single-cycle values, to
+which $s/\\sqrt n$ belongs, and not the metric of the averaged trace. ISFC and specific emissions
+are an exception, because the fuel of $n$ cycles divided by their work is not the mean of the
+single-cycle ratios: they follow from the mean work, and their relative scatter is that of the IMEP.
+
 **Missing information.** A part of $u_{val}$ that was not stated makes $u_{val}$ too small, and the
 test would then report a model error that may not exist. Such metrics are listed with the missing
 part and get no verdict. A part that is negligible has to be stated as 0. Within the
@@ -45,8 +51,11 @@ from combusta.measurement import (
     CORRECTION_NOT_APPLIED,
     SOURCE_LABELS,
     PressureMeasurementUncertainty,
+    depends_on_pressure,
+    gross_work_exponent,
     pressure_measurement_uncertainty,
 )
+from combusta.multicycle import MultiCycleResult
 from combusta.vv.validation import (
     DEFAULT_GCI_COVERAGE_FACTOR,
     DEFAULT_VALIDATION_COVERAGE_FACTOR,
@@ -301,6 +310,7 @@ def validate_cases(
     numerical_uncertainties: Mapping[str, float] | None = None,
     measurement: PressureMeasurementUncertainty | None = None,
     experiment_uncertainty: ExperimentUncertainty | None = None,
+    cycles: MultiCycleResult | None = None,
     coverage_factor: float = DEFAULT_VALIDATION_COVERAGE_FACTOR,
     numerical_coverage_factor: float = DEFAULT_GCI_COVERAGE_FACTOR,
     **metric_kwargs: object,
@@ -320,6 +330,10 @@ def validate_cases(
     experiment_uncertainty : ExperimentUncertainty | None
         Cycle-to-cycle scatter and further systematic uncertainties of the experiment.
         Without ``measurement``, the systematic values must contain the pressure errors too.
+    cycles : MultiCycleResult | None
+        Analysis of the recorded cycles of the experiment with the same settings
+        (:func:`combusta.multicycle.analyze_cycles`). It gives $D$, $s$, and $n$ of the
+        metrics that depend on the pressure; ``experiment`` is then the mean cycle.
     coverage_factor : float, default=2.0
         $k$ of the interval of the model error (about 95 % for a normal distribution).
     numerical_coverage_factor : float, default=1.15
@@ -342,23 +356,41 @@ def validate_cases(
     pressure, corrections, notes = _pressure_part(experiment, d_metrics.values, measurement, metric_kwargs)
     u_num = numerical_uncertainties or {}
     extra = experiment_uncertainty or ExperimentUncertainty()
+    scatter = {k: (s, extra.averaged_cycles) for k, s in extra.standard_deviation.items()}
+    recorded = {} if cycles is None else {
+        k: st for k, st in cycles.statistics.items() if k not in experiment.scalars and depends_on_pressure(k, experiment)}
+    twice = sorted(set(scatter) & set(recorded))
+    if twice:
+        raise ValueError(f"standard_deviation of {twice} is given, but it follows from the recorded cycles; remove it.")
+    measured = {k: float(v) for k, v in d_metrics.values.items()}
+    for k, st in recorded.items():
+        if gross_work_exponent(k) == -1:  # per unit of work: from the mean work, which the mean cycle has
+            scatter[k] = (abs(measured[k]) * recorded["imep_gross"].cov, recorded["imep_gross"].n)
+        else:
+            measured[k], scatter[k] = st.mean, (st.std, st.n)
+    if cycles is not None:
+        left_out = [f"{metric_spec(k).label} ({len(cycles.cycle_numbers) - st.n})" for k, st in recorded.items()
+                    if st.n < len(cycles.cycle_numbers) and gross_work_exponent(k) != -1]
+        if left_out:
+            notes.append(f"Not defined in every cycle; number of cycles left out of the mean: {', '.join(left_out)}.")
 
     metrics: list[MetricValidation] = []
     incomplete: list[IncompleteMetric] = []
     keys = [k for k in METRIC_SPECS if k not in _SETTINGS]
     keys += sorted({*s_metrics.values, *d_metrics.values} - set(METRIC_SPECS))
     for key in keys:
-        s, measured = (float(m.values.get(key, math.nan)) for m in (s_metrics, d_metrics))
-        if not (math.isfinite(s) or math.isfinite(measured)):
+        s = float(s_metrics.values.get(key, math.nan))
+        value = measured.get(key, math.nan)
+        if not (math.isfinite(s) or math.isfinite(value)):
             continue
         spec = metric_spec(key)
         correction = corrections.get(key, 0.0)
-        d = measured + correction
+        d = value + correction
         sources = pressure.get(key, {})
         missing = [f"no value from the {name}" for name, v in (("simulation", s), ("experiment", d))
                    if not math.isfinite(v)]
         if not missing:
-            missing = _missing_parts(key, u_num, sources, extra)
+            missing = _missing_parts(key, u_num, sources, extra, key in scatter)
         if missing:
             incomplete.append(IncompleteMetric(key, spec.label, spec.display_unit, spec.si_to_display, s, d,
                                                tuple(missing)))
@@ -366,17 +398,21 @@ def validate_cases(
         parts = {source: abs(v) for source, v in sources.items()}
         if key in extra.systematic_uncertainty:
             parts["systematic"] = extra.systematic_uncertainty[key]
-        std, n = extra.standard_deviation[key], extra.averaged_cycles
-        scatter = float(experimental_uncertainty(standard_deviation=std, n_samples=n))
+        std, n = scatter[key]
+        u_mean = float(experimental_uncertainty(standard_deviation=std, n_samples=n))
         u_d = experimental_uncertainty(standard_deviation=std, n_samples=n,
                                        systematic_standard_uncertainty=math.hypot(*parts.values()))
         numerical = u_num[key] / numerical_coverage_factor
         metrics.append(MetricValidation(
             key=key, label=spec.label, display_unit=spec.display_unit, si_to_display=spec.si_to_display,
             simulation=s, experiment=d, correction=correction,
-            contributions={"numerical": numerical, **parts, "cycle_scatter": scatter},
+            contributions={"numerical": numerical, **parts, "cycle_scatter": u_mean},
             result=validate(s, d, u_num=numerical, u_d=u_d, coverage_factor=coverage_factor),
         ))
+    correlated = [m.label for m in metrics if m.key in recorded and recorded[m.key].correlated]
+    if correlated:
+        notes.append(f"The lag-1 autocorrelation exceeds 2/√n for {', '.join(correlated)}: consecutive cycles are not "
+                     "independent, and the cycle-to-cycle part of u_val is too small.")
     return CaseValidation(
         simulation=s_metrics, experiment=d_metrics, metrics=tuple(metrics), incomplete=tuple(incomplete),
         coverage_factor=coverage_factor, numerical_coverage_factor=numerical_coverage_factor, notes=tuple(notes),
@@ -385,7 +421,8 @@ def validate_cases(
 
 
 def _missing_parts(
-    key: str, u_num: Mapping[str, float], sources: Mapping[str, float], extra: ExperimentUncertainty
+    key: str, u_num: Mapping[str, float], sources: Mapping[str, float], extra: ExperimentUncertainty,
+    scatter_known: bool,
 ) -> list[str]:
     """The parts of $u_{val}$ that were not stated for metric ``key``."""
     missing = []
@@ -398,6 +435,6 @@ def _missing_parts(
             missing.append("systematic errors other than the pressure ([experiment.systematic_uncertainty])")
         elif not sources:
             missing.append("systematic errors of the pressure ([measurement])")
-    if key not in extra.standard_deviation:
+    if not scatter_known:
         missing.append("cycle scatter ([experiment.standard_deviation])")
     return missing

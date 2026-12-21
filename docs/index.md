@@ -55,7 +55,7 @@ combusta compare open_chamber pre_chamber --out report
 
     ---
 
-    Effect of TDC phasing, pegging, gain, noise, and thermal shock on every metric; cycle-to-cycle statistics.
+    Effect of TDC phasing, pegging, gain, noise, and thermal shock on every metric; statistics of recordings with many cycles.
 
     [Measurement and multi-cycle](reference/measurement.md)
 

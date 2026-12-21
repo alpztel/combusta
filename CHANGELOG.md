@@ -19,6 +19,12 @@ An audit of 0.5.0 looked for inputs that gave a wrong or incomplete result witho
 - `combusta validate SIMULATION EXPERIMENT`: ASME V&V 20 validation of every cycle metric, with a report and a CSV file. The report gives the comparison error, the validation uncertainty and the origin of its parts, the interval of the model error, the differences between the two cases, and the metrics for which a part of the uncertainty was not stated; those get no verdict. In Python: `validate_cases` and `write_validation_report`. Closes #52.
 - `[experiment]` table of a case file (`ExperimentUncertainty`): number of averaged cycles, cycle-to-cycle standard deviation, and further systematic uncertainties per metric. `combusta compare` and `matched` say that they do not use it.
 - `tests/test_39_validate_cases.py`.
+- Recordings of many cycles in case files: trace format `csv_cycles` (`parse_cycles_csv`) for tables with one pressure column per cycle or with a cycle-number column, and a required `[pegging]` table (`PeggingSettings`). The case holds the mean cycle, so every command can use it. Closes #53.
+- `combusta multicycle CASE` (`write_multicycle_report`, `plot_cycles`): pegging offsets, statistics of every metric, misfire and partial-burn cycles for thresholds given by the user, convergence of the COV of IMEP, a figure, and CSV files per metric and per cycle.
+- `combusta validate` takes the measured value, the scatter, and the number of cycles from such a recording. ISFC and specific emissions follow from the mean work, not from the mean of the single-cycle ratios.
+- Reports warn when the lag-1 autocorrelation exceeds 2/√n (`CycleStatistics.correlated`).
+- `write_case_directory(cycles=..., cycle_layout=..., pegging=...)`.
+- `tests/test_40_multicycle_files.py`.
 - `MetricUncertainty.signed_contributions`; the thermal-shock residual now also reaches specific emissions.
 - `tests/test_38_measurement_in_comparison.py`.
 - `compute_heat_release(dq_ht_j_per_deg=...)` also accepts a function of the gas temperature.

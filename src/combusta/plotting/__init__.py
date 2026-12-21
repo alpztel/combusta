@@ -12,6 +12,7 @@ from combusta.plotting.publication_plots import (
     plot_gci_convergence,
     plot_pre_chamber,
     plot_pv_log_diagram,
+    plot_cycles,
     plot_sweep_overview,
     plot_thermo_diagnostics,
 )
@@ -26,6 +27,7 @@ __all__ = [
     "plot_gci_convergence",
     "plot_pre_chamber",
     "plot_pv_log_diagram",
+    "plot_cycles",
     "plot_sweep_overview",
     "plot_thermo_diagnostics",
 ]

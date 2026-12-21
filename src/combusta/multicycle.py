@@ -83,12 +83,16 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from combusta.case import CycleTrace, EngineCase
-from combusta.compare import METRIC_SPECS, CycleMetrics, compute_cycle_metrics
+from combusta.compare import METRIC_SPECS, CycleMetrics, compute_cycle_metrics, metric_spec
 from combusta.exceptions import PhysicalBoundsError
+from combusta.thermo.kinematics import SliderCrankGeometry
 from combusta.vv.validation import experimental_uncertainty
 
 FloatArray: TypeAlias = NDArray[np.float64]
 CycleClass: TypeAlias = Literal["normal", "partial_burn", "misfire"]
+
+DEFAULT_EXPONENT_BOUNDS: Final[tuple[float, float]] = (1.05, 1.6)
+"""Search interval of an estimated polytropic exponent."""
 
 PERCENTILES: Final[tuple[float, float, float]] = (5.0, 50.0, 95.0)
 """Percentiles reported by :class:`CycleStatistics`."""
@@ -249,7 +253,7 @@ def peg_polytropic(
     *,
     window_deg: tuple[float, float],
     polytropic_exponent: float | None,
-    exponent_bounds: tuple[float, float] = (1.05, 1.6),
+    exponent_bounds: tuple[float, float] = DEFAULT_EXPONENT_BOUNDS,
 ) -> PeggingResult:
     """Offset that makes the compression in ``window_deg`` polytropic (module docstring).
 
@@ -307,6 +311,104 @@ def peg_polytropic(
                          polytropic_exponents=exponents)
 
 
+PeggingMethod: TypeAlias = Literal["reference_pressure", "mean_pressure", "polytropic", "none"]
+
+_PEGGING_KEYS: Final[Mapping[str, tuple[frozenset[str], frozenset[str]]]] = {
+    "reference_pressure": (frozenset({"reference_pressure_pa"}), frozenset({"reference_angle_deg", "half_window_deg"})),
+    "mean_pressure": (frozenset({"reference_pressure_pa", "window_deg"}), frozenset()),
+    "polytropic": (frozenset({"window_deg", "polytropic_exponent"}), frozenset()),
+    "none": (frozenset(), frozenset()),
+}
+"""Required and optional settings of every pegging method."""
+
+
+@dataclass(frozen=True, slots=True)
+class PeggingSettings:
+    """Pegging method and its reference, as given in the ``[pegging]`` table of a case file.
+
+    There is no default method, reference pressure, window, or exponent. A setting that the
+    method does not use is rejected.
+
+    Parameters
+    ----------
+    method : {"reference_pressure", "mean_pressure", "polytropic", "none"}
+        :func:`peg_to_reference_pressure`, :func:`peg_to_mean_pressure`,
+        :func:`peg_polytropic`, or no change for a recording that is already absolute.
+    reference_pressure_pa : float | None
+        Reference pressure [Pa] of the first two methods.
+    reference_angle_deg, half_window_deg : float | None
+        Reference angle [deg ATDC] (-180 if not given) and half-width of the averaging window
+        [deg] (0 if not given) of ``"reference_pressure"``.
+    window_deg : tuple[float, float] | None
+        Crank-angle window [deg ATDC] of ``"mean_pressure"`` and ``"polytropic"``.
+    polytropic_exponent : float | "estimate" | None
+        Fixed exponent, or ``"estimate"`` to fit it for every cycle.
+    """
+
+    method: PeggingMethod
+    reference_pressure_pa: float | None = None
+    reference_angle_deg: float | None = None
+    half_window_deg: float | None = None
+    window_deg: tuple[float, float] | None = None
+    polytropic_exponent: float | Literal["estimate"] | None = None
+
+    def __post_init__(self) -> None:
+        if self.method not in _PEGGING_KEYS:
+            raise ValueError(f"method must be one of {tuple(_PEGGING_KEYS)}, got {self.method!r}.")
+        required, optional = _PEGGING_KEYS[self.method]
+        given = set(self.settings())
+        if required - given:
+            raise ValueError(f"method '{self.method}' needs {sorted(required - given)}.")
+        if given - required - optional:
+            raise ValueError(f"method '{self.method}' does not use {sorted(given - required - optional)}.")
+        if isinstance(self.polytropic_exponent, str) and self.polytropic_exponent != "estimate":
+            raise ValueError("polytropic_exponent must be a number or \"estimate\".")
+
+    def settings(self) -> dict[str, object]:
+        """The settings that were given, without the method."""
+        names = ("reference_pressure_pa", "reference_angle_deg", "half_window_deg", "window_deg", "polytropic_exponent")
+        return {name: getattr(self, name) for name in names if getattr(self, name) is not None}
+
+    def describe(self) -> str:
+        """Method and settings in one line."""
+        return ", ".join([self.method, *(f"{k} = {v}" for k, v in self.settings().items())])
+
+    def apply(self, trace: MultiCycleTrace, volume_m3: ArrayLike) -> PeggingResult:
+        """Peg ``trace``; ``volume_m3`` is the cylinder volume on its crank-angle grid."""
+        if self.method == "reference_pressure":
+            assert self.reference_pressure_pa is not None
+            return peg_to_reference_pressure(
+                trace, self.reference_pressure_pa,
+                reference_angle_deg=-180.0 if self.reference_angle_deg is None else self.reference_angle_deg,
+                window_deg=self.half_window_deg or 0.0)
+        if self.method == "mean_pressure":
+            assert self.reference_pressure_pa is not None and self.window_deg is not None
+            return peg_to_mean_pressure(trace, self.reference_pressure_pa, window_deg=self.window_deg)
+        if self.method == "polytropic":
+            assert self.window_deg is not None
+            exponent = None if isinstance(self.polytropic_exponent, str) else self.polytropic_exponent
+            return peg_polytropic(trace, volume_m3, window_deg=self.window_deg, polytropic_exponent=exponent)
+        return PeggingResult(trace, np.zeros(trace.n_cycles), "none")
+
+
+def peg_recording(
+    trace: MultiCycleTrace, settings: PeggingSettings, geometry: SliderCrankGeometry
+) -> PeggingResult:
+    """Peg a recording with the volume of ``geometry``; the result must be an absolute pressure.
+
+    Raises
+    ------
+    PhysicalBoundsError
+        Pegged pressure of 0 Pa or less, which shows a wrong reference or a wrong unit.
+    """
+    result = settings.apply(trace, geometry.evaluate(trace.crank_angle_deg).volume_m3)
+    low = [n for n, row in zip(trace.cycle_numbers, result.trace.pressure_pa) if float(np.min(row)) <= 0.0]
+    if low:
+        raise PhysicalBoundsError(f"The pegged pressure is <= 0 Pa in {len(low)} cycles ({', '.join(map(str, low[:10]))}"
+                                  f"{', ...' if len(low) > 10 else ''}); check the [pegging] reference and the units.")
+    return result
+
+
 @dataclass(frozen=True, slots=True)
 class CycleStatistics:
     """Statistics of one metric over the cycles with a finite value (SI units).
@@ -345,6 +447,15 @@ class CycleStatistics:
     lnv: float
     u_mean_type_a: float
     lag1_autocorrelation: float
+
+    @property
+    def correlated(self) -> bool:
+        """Whether $r_1 > 2/\\sqrt n$, about the 95 % limit for independent cycles.
+
+        For a long sequence of independent values $r_1$ is approximately normal with standard
+        deviation $1/\\sqrt n$. Then $s/\\sqrt n$ is too small.
+        """
+        return self.lag1_autocorrelation > 2.0 / math.sqrt(self.n)
 
     def standard_uncertainty(self, systematic_standard_uncertainty: float = 0.0) -> float:
         """$u_D = \\sqrt{(s/\\sqrt n)^2 + u_B^2}$ of the mean, with a Type B part such as the pressure-measurement uncertainty."""
@@ -467,6 +578,32 @@ class MultiCycleResult:
             raise ValueError("No classification: give misfire_fraction and partial_burn_fraction.")
         return sum(c == cycle_class for c in self.classification)
 
+    def cycles_in(self, cycle_class: CycleClass) -> tuple[int, ...]:
+        """Numbers of the cycles in ``cycle_class`` (requires a classification)."""
+        if self.classification is None:
+            raise ValueError("No classification: give misfire_fraction and partial_burn_fraction.")
+        return tuple(n for n, c in zip(self.cycle_numbers, self.classification) if c == cycle_class)
+
+    def statistics_dataframe(self):  # noqa: ANN201 - pandas imported at call time
+        """``pandas.DataFrame`` in SI units with one row per metric."""
+        import pandas as pd
+
+        return pd.DataFrame([
+            {"metric": key, "label": metric_spec(key).label, "cycles": st.n, "mean_si": st.mean, "std_si": st.std,
+             "min_si": st.minimum, "max_si": st.maximum,
+             **{f"p{q:g}_si": v for q, v in st.percentiles.items()}, "cov": st.cov, "lnv": st.lnv,
+             "u_mean_type_a_si": st.u_mean_type_a, "lag1_autocorrelation": st.lag1_autocorrelation,
+             "mean_cycle_si": float(self.mean_cycle.values.get(key, math.nan))}
+            for key, st in self.statistics.items()
+        ])
+
+    def cycles_dataframe(self):  # noqa: ANN201 - pandas imported at call time
+        """``pandas.DataFrame`` in SI units with one row per cycle and one column per metric."""
+        import pandas as pd
+
+        classes = {} if self.classification is None else {"class": self.classification}
+        return pd.DataFrame({"cycle": self.cycle_numbers, **classes, **self.values})
+
     def to_markdown(self, *, digits: int = 4) -> str:
         """Statistics table in display units, followed by the classification counts."""
         lines = [f"{len(self.cycle_numbers)} cycles of **{self.case_name}**.", "",
@@ -491,7 +628,9 @@ class MultiCycleResult:
             )
         lines += ["", "COV and LNV are given for IMEP only. u(mean) assumes independent cycles; a clearly "
                   "positive lag-1 autocorrelation r1 means it is too small. The mean cycle is the analysis of "
-                  "the ensemble-averaged pressure, not the mean of the cycle values. "
+                  "the ensemble-averaged pressure, not the mean of the cycle values. ISFC and specific emissions of the "
+                  "whole recording are those of the mean cycle (all fuel divided by all work); their mean over the "
+                  "cycles is larger and useless with misfires. "
                   + " ".join(n for n in self.mean_cycle.notes if "wall heat" in n.lower())]
         if self.classification is not None and self.thresholds is not None:
             mis, part = self.thresholds
@@ -540,7 +679,8 @@ def analyze_cycles(
                                      variable_composition=variable_composition)
 
     per_cycle = [metrics(f"{case.name}#{n}", row) for n, row in zip(trace.cycle_numbers, trace.pressure_pa)]
-    keys = sorted({k for m in per_cycle for k in m.values})
+    found = {k for m in per_cycle for k in m.values}
+    keys = [k for k in METRIC_SPECS if k in found] + sorted(found - set(METRIC_SPECS))
     values = {k: np.array([float(m.values.get(k, math.nan)) for m in per_cycle]) for k in keys}
     statistics = {}
     for k in keys:

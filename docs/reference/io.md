@@ -6,4 +6,6 @@
 
 ::: combusta.io.trace_csv
 
+::: combusta.io.cycles_csv
+
 ::: combusta.io.ecn_loader

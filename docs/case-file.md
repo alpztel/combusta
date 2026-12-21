@@ -81,10 +81,10 @@ lhv_j_per_kg = 26.8e6             # take the LHV from your fuel specification
 | Key | Default | Meaning |
 | :--- | :--- | :--- |
 | `file` | – | Trace file, relative to the case file. |
-| `format` | `forte_thermo` | `forte_thermo`: ANSYS Forte cylinder-average table; crank angle, pressure, and volume are required. `csv`: generic crank-angle table (test bench, 1D model); only crank angle and pressure are required, volume comes from the geometry when absent. |
-| `wall_heat_loss_sign` | `1.0` | `+1` if the file reports heat leaving the gas as positive, `-1` if as negative. Combusta uses positive = heat leaving the gas. |
+| `format` | `forte_thermo` | `forte_thermo`: ANSYS Forte cylinder-average table; crank angle, pressure, and volume are required. `csv`: generic crank-angle table (test bench, 1D model); only crank angle and pressure are required, volume comes from the geometry when absent. `csv_cycles`: recording of many cycles, see [below](#recordings-of-many-cycles); needs a [`[pegging]`](#pegging) table. |
+| `wall_heat_loss_sign` | `1.0` | `+1` if the file reports heat leaving the gas as positive, `-1` if as negative. Combusta uses positive = heat leaving the gas. Not used with `csv_cycles`. |
 
-Both formats accept CSV files with units inline (`Pressure [MPa]`, `Volume (cm^3)`) or in a second header row. Headers are matched case-insensitively, with runs of non-alphanumeric characters treated as one underscore. A header that appears twice gets a numeric suffix in file order (`pressure`, `pressure_2`), so no column is dropped.
+All formats accept CSV files with units inline (`Pressure [MPa]`, `Volume (cm^3)`) or in a second header row. Headers are matched case-insensitively, with runs of non-alphanumeric characters treated as one underscore. A header that appears twice gets a numeric suffix in file order (`pressure`, `pressure_2`), so no column is dropped.
 
 ### `[trace.columns]`
 
@@ -99,6 +99,49 @@ trapped_mass = "In-cylinder mass (g)"  # the header may also be given with its u
 ```
 
 Canonical fields: `crank_angle`, `pressure`, `volume`, `temperature`, `wall_heat_loss`; `time` and `trapped_mass` are also accepted for `forte_thermo`. Run `combusta inspect <file>` to see the headers, units, and current matches of a file. Accepted unit tokens are listed in `combusta.constants` (`PRESSURE_TO_PA`, `VOLUME_TO_M3`, `TEMP_TO_K`, `ANGLE_TO_DEG`, `HEAT_RATE_TO_J_PER_DEG`, ...).
+
+#### Recordings of many cycles
+
+`format = "csv_cycles"` reads two layouts. With one pressure column per cycle, the headers are a number, `Cycle 12`, or a pressure name with a number:
+
+```text
+Crank Angle [deg],Cycle 1 [bar],Cycle 2 [bar],Cycle 3 [bar]
+-180,0.02,0.05,-0.01
+-179.5,0.02,0.05,-0.01
+```
+
+With a cycle-number column (`Cycle`, `Cycle Number`, `Cycle No`), every row is one sample:
+
+```text
+Cycle,Crank Angle [deg],Pressure [bar]
+1,-180,0.02
+1,-179.5,0.02
+2,-180,0.05
+```
+
+The pressures may be relative, even negative, as a piezoelectric transducer gives them. All cycles need the same crank angles; remove incomplete cycles at the start and end of the recording. Canonical fields in `[trace.columns]` are `crank_angle`, `pressure`, and `cycle`. With one column per cycle, `pressure` names the common part of the headers: `pressure = { column = "Zyl1", unit = "bar" }` stands for `Zyl1_1`, `Zyl1_2`, and so on. Columns that are not used are listed in the report.
+
+The case holds the mean of the pegged cycles, which `compare`, `matched`, and `measurement` use. `combusta multicycle` and `combusta validate` evaluate the single cycles.
+
+### `[pegging]`
+
+How the absolute pressure level of every cycle is set (README Section 15). Required with `csv_cycles`; there is no default method and no default reference.
+
+| `method` | Required keys | Optional keys |
+| :--- | :--- | :--- |
+| `"reference_pressure"`: pressure at one crank angle equals a reference, such as the intake manifold pressure at inlet BDC | `reference_pressure_pa` | `reference_angle_deg` (−180), `half_window_deg` (0): average over this half-width |
+| `"mean_pressure"`: mean pressure over a window equals a reference, such as the exhaust back-pressure | `reference_pressure_pa`, `window_deg` | – |
+| `"polytropic"`: polytropic compression in a window between valve closing and ignition | `window_deg`, `polytropic_exponent` (a number, or `"estimate"` to fit it for every cycle) | – |
+| `"none"`: the recorded pressures are absolute | – | – |
+
+```toml
+[pegging]
+method = "polytropic"
+window_deg = [-100.0, -40.0]
+polytropic_exponent = 1.32
+```
+
+A key that the method does not use is rejected, and so is a pegged pressure of 0 Pa or less.
 
 ### `[scalars]`
 
@@ -215,7 +258,7 @@ isfc_gross = 3.0e-10
 isfc_gross = 1.7e-10              # fuel flow, 1 % of 60 g/kWh
 ```
 
-The keys are those of `[uncertainty]`. `analyze_cycles` gives the standard deviations of a multi-cycle recording. Metrics that need more than the cylinder pressure (efficiency, ISFC, heat release relative to the fuel energy, wall heat loss, emissions, scalars) need an entry in `systematic_uncertainty`; for the other metrics `[measurement]` is enough. Without a `[measurement]` table, the systematic values must contain the pressure errors too. State a negligible part as 0: a part that is missing is not taken as zero, and the metric gets no verdict. Within `[measurement]`, keys that are left out count as 0, as in the other commands; the report names them.
+The keys are those of `[uncertainty]`. If the experiment is a recording of many cycles (`csv_cycles`), the scatter of all metrics that depend on the pressure comes from the recording and must not be given here; scalars and emission indices still need it. Metrics that need more than the cylinder pressure (efficiency, ISFC, heat release relative to the fuel energy, wall heat loss, emissions, scalars) need an entry in `systematic_uncertainty`; for the other metrics `[measurement]` is enough. Without a `[measurement]` table, the systematic values must contain the pressure errors too. State a negligible part as 0: a part that is missing is not taken as zero, and the metric gets no verdict. Within `[measurement]`, keys that are left out count as 0, as in the other commands; the report names them.
 
 ### `[pre_chamber]`
 
@@ -275,11 +318,23 @@ The simulation comes first (`source` = `cfd`, `model_1d`, or `synthetic`), the e
 | Numerical, $u_{num} = U/k_{num}$ | `[uncertainty]` of the simulation; $k_{num}$ from `--numerical-coverage-factor` (default 1.15) |
 | Pressure measurement | `[measurement]` of the experiment, without `noise_pa`, which the scatter already contains |
 | Other systematic errors | `[experiment.systematic_uncertainty]` of the experiment |
-| Cycle-to-cycle scatter, $s/\sqrt{n}$ | `[experiment]` of the experiment |
+| Cycle-to-cycle scatter, $s/\sqrt{n}$ | The recorded cycles (`csv_cycles`), otherwise `[experiment]` of the experiment |
 
 The model error lies in $E \pm k\,u_{val}$ with $k$ from `--coverage-factor` (default 2). The default $k_{num} = 1.15$ is the cautious choice for a GCI; use 2 if the numerical uncertainty is a 95 % value of a normal distribution. The uncertainty of the simulation inputs is not evaluated, so the interval also contains the effect of input errors. With `thermal_shock`, the estimated correction is added to $D$.
 
+With recorded cycles, $D$ is the mean of the single-cycle values. ISFC and specific emissions follow from the mean work instead, because the mean of single-cycle ratios is not the fuel or emission divided by the work of all cycles.
+
 Output: `validation_report.md` (results, parts of $u_{val}$, metrics without enough information and what is missing, differences between the cases that enter $E$) and `validation.csv`. The options `--combustion-window`, `--gross-window`, and `--revolutions` work as for `compare`.
+
+### Recordings of many cycles
+
+```bash
+combusta multicycle bench_case --misfire-fraction 0.1 --partial-burn-fraction 0.8 --out cycles
+```
+
+The case needs trace format `csv_cycles`. A cycle is a misfire or a partial burn when its gross heat release is below the given fraction of the median cycle; definitions in the literature differ, so there are no defaults, and without both thresholds the cycles are not classified. `--cov-tolerance` (default 0.03) is the band for the convergence of the COV of gross IMEP. The options `--combustion-window`, `--gross-window`, `--revolutions`, `--no-figure`, and `--figure-format` work as for `compare`.
+
+Output: `multicycle_report.md` (data checks, pegging offsets, statistics, numbers of the abnormal cycles, convergence), `multicycle_statistics.csv` (one row per metric), `multicycle_cycles.csv` (one row per cycle), and `multicycle.png` (all cycles with the mean cycle, IMEP per cycle, and convergence of its COV).
 
 ### Matched comparison of spark-timing sweeps
 
