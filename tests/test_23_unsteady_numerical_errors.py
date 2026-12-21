@@ -101,6 +101,9 @@ class TestIterativeError:
         fit = iterative_error_estimate(2.0 + 0.3 * self.EPS**0.8, self.EPS)
         assert fit.model == "power"
         assert (fit.phi0, fit.alpha, fit.beta) == pytest.approx((2.0, 0.3, 0.8), rel=1e-6)
+        # The error estimate at the data and at a criterion between two of them.
+        np.testing.assert_allclose(fit.errors, 0.3 * self.EPS**0.8, rtol=1e-4)
+        assert fit.error(3e-8) == pytest.approx(0.3 * 3e-8**0.8, rel=1e-4)
 
     def test_exponential_form(self) -> None:
         phi = 2.0 + 0.5 * np.exp(-0.05 / self.EPS**0.2)

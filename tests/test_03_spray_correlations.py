@@ -17,7 +17,6 @@ from combusta.spray import (
     hiroyasu_arai_penetration,
     naber_siebers_penetration,
 )
-from tests.conftest import assert_package_type_checks
 
 
 @pytest.mark.unit
@@ -417,7 +416,3 @@ class TestStrictAuditSprayCorrelations:
         assert float(forte_parsed.liquid_penetration_m[0]) == pytest.approx(0.045, rel=1.0e-15, abs=1.0e-18)
         assert float(ecn_parsed.time_s[0]) == pytest.approx(1.0e-3, rel=1.0e-15, abs=1.0e-18)
         assert float(ecn_parsed.liquid_penetration_m[0]) == pytest.approx(0.045, rel=1.0e-15, abs=1.0e-18)
-
-    def test_audit_spray_type_check(self) -> None:
-        """AUDIT: pyrefly static type check of the spray/ package."""
-        assert_package_type_checks("spray")

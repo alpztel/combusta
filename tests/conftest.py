@@ -3,10 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-import functools
-from pathlib import Path
-import shutil
-import subprocess
 
 import numpy as np
 from numpy.typing import NDArray
@@ -166,28 +162,3 @@ def generate_synthetic_rk45_cycle(
         wall_heat_loss_rate_j_per_deg=dq_ht_rate,
         trapped_mass_kg=trapped_mass_kg,
     )
-
-
-def assert_package_type_checks(subpackage: str | None = None) -> None:
-    """Run the pyrefly static type checker over the project (PEP 561 typed package)."""
-    project_root = Path(__file__).resolve().parents[1]
-    pkg_root = project_root / "src" / "combusta"
-    target_dir = pkg_root / subpackage if subpackage else pkg_root
-    assert target_dir.exists(), f"Directory {target_dir} does not exist!"
-
-    returncode, output = _pyrefly_project_check(project_root)
-    assert returncode == 0, f"pyrefly type check failed:\n{output}"
-
-
-@functools.cache
-def _pyrefly_project_check(project_root: Path) -> tuple[int, str]:
-    """Run ``pyrefly check`` over the whole project once per test session.
-
-    pyrefly always checks the configured project, so the per-package audits share one run.
-    """
-    pyrefly_path = shutil.which("pyrefly")
-    if pyrefly_path is None:
-        venv_pyrefly = project_root / ".venv" / "Scripts" / "pyrefly.exe"
-        pyrefly_path = str(venv_pyrefly) if venv_pyrefly.exists() else "pyrefly"
-    proc = subprocess.run([pyrefly_path, "check"], capture_output=True, text=True, check=False)
-    return proc.returncode, f"{proc.stdout}\n{proc.stderr}"

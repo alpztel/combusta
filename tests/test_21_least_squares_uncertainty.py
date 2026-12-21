@@ -162,3 +162,16 @@ class TestProcedure:
             res.uncertainty_fine / 2.0)
         with pytest.raises(PhysicalBoundsError):
             numerical_uncertainty_from_least_squares(res, coverage_factor=0.0)
+
+
+@pytest.mark.strict_audit
+def test_reported_standard_deviations_follow_appendix_b() -> None:
+    """sigma^2 = sum(n w_i (phi_i - fit_i)^2) / (n - parameters), with w_i = 1/n or h_i^-1 / sum(h_j^-1)."""
+    h = np.array([1.0, 1.3, 1.7, 2.1, 2.8, 3.5])
+    phi = 5.0 + 0.2 * h**1.5 + 0.02 * np.array([1.0, -1.0, 0.5, 1.0, -0.7, 0.4])
+    result = least_squares_uncertainty(phi, h)
+    assert {f.weighted for f in result.observed_fits} == {True, False}
+    for fit in result.observed_fits:
+        w = (1.0 / h) / float(np.sum(1.0 / h)) if fit.weighted else np.full(h.size, 1.0 / h.size)
+        variance = float(np.sum(h.size * w * (phi - fit.value(h)) ** 2)) / (h.size - 3)
+        assert fit.sigma == pytest.approx(math.sqrt(variance), rel=1e-9)

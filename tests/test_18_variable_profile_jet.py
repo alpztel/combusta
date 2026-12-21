@@ -11,7 +11,7 @@ import math
 
 import numpy as np
 import pytest
-from scipy.integrate import quad
+from scipy.integrate import quad, trapezoid
 
 from combusta.spray import (
     naber_siebers_penetration,
@@ -58,7 +58,7 @@ class TestSteadyJetMixing:
         radius = float(mix0.jet_radius_m)
         r = np.linspace(0.0, radius, 20001)
         local = steady_jet_mixing(np.full_like(r, x), r, **JET).volume_fraction
-        mean = np.trapezoid(2.0 * local * r, r) / radius**2
+        mean = trapezoid(2.0 * local * r, r) / radius**2
         assert mean == pytest.approx(float(mix0.mean_volume_fraction), rel=1e-6)
 
     def test_matches_dimensionless_form_a7(self) -> None:

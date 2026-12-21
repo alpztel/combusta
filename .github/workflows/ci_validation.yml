@@ -15,59 +15,54 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  MPLBACKEND: Agg
+
+# pytest-xdist runs the tests on all cores. loadfile keeps each test module on one worker,
+# so an expensive module fixture is built once. pyproject.toml turns unexpected warnings
+# into errors. --durations lists the slowest tests in the log.
 jobs:
+  # The names of these jobs are required status checks of main; keep them unchanged.
   analytical-validation:
     name: Python ${{ matrix.python-version }} Analytical & V&V Suite (Ubuntu)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
-        # Line coverage is measured in one job only; the job names stay unchanged.
+        # Line coverage is measured in one job only.
         include:
           - python-version: "3.12"
             coverage: true
-
-    env:
-      MPLBACKEND: Agg
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
 
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
+      - name: Set up uv and Python ${{ matrix.python-version }}
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python-version }}
-          cache: "pip"
+          activate-environment: true
+          cache-suffix: ${{ matrix.python-version }}
 
-      - name: Upgrade pip and install package with dev dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+      - name: Install the package with development dependencies
+        run: uv pip install -e ".[dev]"
 
       - name: Static type check (pyrefly)
-        run: |
-          PURELIB=$(python -c "import sysconfig; print(sysconfig.get_path('purelib'))")
-          pyrefly check --site-package-path "$PURELIB"
+        run: pyrefly check --site-package-path "$(python -c "import sysconfig; print(sysconfig.get_path('purelib'))")"
 
-      # The test suite also runs examples/altitude_sweep_demo.py end to end
-      # (test_05_plotting_and_pipeline); --durations lists the slowest tests in the log.
-      # pytest-xdist runs the tests on all cores; loadscope keeps each test class (or
-      # module of test functions) on one worker, so shared fixtures are built once there.
-      - name: Execute analytical thermodynamics, spray scaling & ASME GCI test suite
+      - name: Test suite
         if: ${{ !matrix.coverage }}
-        run: pytest -v --durations=15 -n auto --dist loadscope
+        run: pytest -v --durations=15 -n auto --dist loadfile
 
       # sys.monitoring core: much lower tracing overhead than the default ctrace core on
       # Python 3.12; it measures line coverage (no branch coverage before Python 3.14).
-      - name: Execute the test suite with line coverage
+      - name: Test suite with line coverage
         if: ${{ matrix.coverage }}
         env:
           COVERAGE_CORE: sysmon
-        run: pytest -v --durations=15 -n auto --dist loadscope --cov=combusta --cov-report=term
+        run: pytest -v --durations=15 -n auto --dist loadfile --cov=combusta --cov-report=term --cov-fail-under=90
 
-      # No floor is enforced yet (issue #27): the first measurements set it.
       - name: Publish line coverage in the job summary
         if: ${{ matrix.coverage }}
         run: |
@@ -78,3 +73,49 @@ jobs:
             echo
             python -m coverage report --format=markdown --sort=cover
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # pyproject.toml promises these minimum versions, and nothing else would test them.
+  oldest-dependencies:
+    name: Oldest supported dependencies (Python 3.11)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up uv and Python 3.11
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.11"
+          activate-environment: true
+          cache-suffix: oldest
+
+      - name: Install the oldest allowed runtime dependencies
+        run: |
+          uv pip install --resolution lowest-direct -e .
+          uv pip install pytest pytest-xdist
+          uv pip list
+
+      # Old releases emit their own deprecation warnings, so warnings are not errors here.
+      - name: Test suite
+        run: pytest -n auto --dist loadfile -W default
+
+  # Paths, line endings, and the console encoding differ on Windows.
+  windows:
+    name: Python 3.13 (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up uv and Python 3.13
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+          activate-environment: true
+          cache-suffix: windows
+
+      - name: Install the package with development dependencies
+        run: uv pip install -e ".[dev]"
+
+      - name: Test suite
+        run: pytest --durations=10 -n auto --dist loadfile

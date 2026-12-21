@@ -68,18 +68,18 @@ pip install -e ".[dev]"
 
 ## Before you open a pull request
 
-Run these from the repository root; CI runs the same steps on Python 3.11, 3.12, 3.13, and 3.14, and measures line coverage on 3.12:
+Run these from the repository root; CI runs the same steps on Python 3.11, 3.12, 3.13, and 3.14, with the oldest supported dependencies, and on Windows. The Python 3.12 job requires 90 % line coverage:
 
 ```bash
 pyrefly check            # static type check, 0 errors
 pytest                   # full test suite (also runs examples/altitude_sweep_demo.py)
-pytest -n auto           # the same in parallel on all CPU cores (pytest-xdist)
+pytest -n auto --dist loadfile   # the same in parallel, one worker per test module
 pytest -m unit           # fast subset while iterating
 pytest --cov=combusta     # with line coverage (pytest-cov)
 mkdocs build --strict     # documentation site, warnings as errors (pip install -e ".[docs]")
 ```
 
-The full suite takes under a minute locally. Keep it that way: forward models that an ODE solver calls many times should use plain-float arithmetic (see `combusta.synthetic`), and expensive fixtures should have module scope. CI prints the 15 slowest tests.
+The full suite takes under a minute locally. Keep it that way: forward models that an ODE solver calls many times should use plain-float arithmetic (see `combusta.synthetic`), and expensive fixtures should have module scope. CI prints the 15 slowest tests. A warning that no test expects is a failure (`filterwarnings` in `pyproject.toml`); expect it with `pytest.warns` or fix its cause. Tests must not write into the repository.
 
 Then:
 

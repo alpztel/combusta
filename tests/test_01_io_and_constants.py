@@ -35,7 +35,7 @@ from combusta.io.forte_parser import (
     parse_spray_csv,
     parse_thermo_csv,
 )
-from tests.conftest import PolytropicStrokeReference, assert_package_type_checks
+from tests.conftest import PolytropicStrokeReference
 
 
 @pytest.mark.unit
@@ -214,7 +214,3 @@ class TestStrictAuditIOAndConstants:
         assert v_si == pytest.approx(4.5e-4, rel=1e-14, abs=1e-18)
         assert q_wall_si == pytest.approx(14.2, rel=1e-14, abs=1e-12)
         assert pv_joules == pytest.approx(1125.0, rel=1e-14, abs=1e-11)
-
-    def test_audit_io_and_constants_type_check(self) -> None:
-        """AUDIT: pyrefly type safety across io/ and constants.py."""
-        assert_package_type_checks("io")

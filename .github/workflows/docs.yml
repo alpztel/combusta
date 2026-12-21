@@ -30,20 +30,20 @@ jobs:
   build:
     name: Build documentation (strict)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.13"
-          cache: "pip"
+          activate-environment: true
+          cache-suffix: docs
 
       - name: Install package with documentation dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[docs]"
+        run: uv pip install -e ".[docs]"
 
       # --strict turns warnings (broken links and anchors, docstring problems) into errors.
       - name: Build the site
