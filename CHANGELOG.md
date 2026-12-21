@@ -38,6 +38,7 @@ An audit of 0.5.0 looked for inputs that gave a wrong or incomplete result witho
 - New jobs test the oldest supported dependency versions (on Python 3.11) and Windows. Line coverage below 90 % fails the build, and warnings that no test expects are errors. Part of #57.
 - Faster runs: installation with uv, one worker per test module, and forward integrations with steps of up to 1 deg (`ODE_MAX_STEP_DEG`) at the same accuracy with 2 to 8 times fewer evaluations.
 - The altitude example is tested in a temporary directory (`--out`) and against the README table; the former test passed on the committed figures even if the example wrote none. The type check runs once per job instead of in seven tests.
+- Tests for gaps found with 190 random small errors put into the numerical modules, among them unit and species tables, displayed units, jet timing, the exergy balance residual, and weighted fit deviations (`tests/test_35_tables_and_units.py`, `tests/test_36_closed_form_details.py`). The tests now detect 181 of the 190.
 
 ### Documentation
 - README: reorganized introduction, feature overview, and roadmap; corrected statements about the Forte readers; limitations of the orifice model, missing wall heat loss, direct injection, and the exergy gas model.
