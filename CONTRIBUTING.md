@@ -18,7 +18,7 @@ Please read the [Code of Conduct](CODE_OF_CONDUCT.md) before taking part. Securi
 Never commit, attach, or paste confidential material: engine geometry or meshes, OEM calibration maps, test-cell logs, ANSYS Forte project or restart files, or licensed tutorial files. Tests, examples, and benchmarks use only
 
 1. closed-form or manufactured solutions (polytropic and Otto cycles, forward-integrated Wiebe cycles, power-law grid triplets), or
-2. openly licensed data, such as the Sandia [Engine Combustion Network](https://ecn.sandia.gov/) archives, with their source and terms stated.
+2. openly licensed data, such as the Sandia [Engine Combustion Network](https://ecn.sandia.gov/) archives, with their source and terms stated. Only small excerpts whose licence allows redistribution belong in the repository (`tests/data/`); data under a non-commercial licence do not.
 
 ### SI units inside, conversions at the boundary
 

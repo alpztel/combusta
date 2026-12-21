@@ -64,6 +64,7 @@ Fields of `combusta.case.OperatingPoint`.
 | `trapped_mass_kg` | kg | needed when the trace has no temperature |
 | `ignition_timing_deg` | deg ATDC | spark timing or start of injection |
 | `intake_pressure_pa`, `intake_temperature_k`, `wall_temperature_k` | Pa, K | optional |
+| `intake_valve_closing_deg`, `exhaust_valve_opening_deg` | deg ATDC | optional; the heat release is evaluated between them only. Without them it is evaluated from −180 to 180 deg |
 
 Fuel names (case-insensitive): `hydrogen`/`H2`, `methane`/`CH4`, `iso-octane`/`isooctane`/`C8H18`, `n-dodecane`/`C12H26`, `diesel`, `jet-a1`/`jp-8`, or the full names in `combusta.FUEL_LIBRARY`. Any other C<sub>x</sub>H<sub>y</sub>O<sub>z</sub> fuel is defined as a table with the fields of `combusta.thermo.fuels.Fuel`:
 

@@ -364,7 +364,8 @@ def write_case_directory(
         f"fuel = {_toml_value(fuel_key or op.fuel.name)}",
     ]
     for key in ("lambda_air", "fuel_mass_per_cycle_kg", "trapped_mass_kg", "ignition_timing_deg",
-                "intake_pressure_pa", "intake_temperature_k", "wall_temperature_k"):
+                "intake_pressure_pa", "intake_temperature_k", "wall_temperature_k", "intake_valve_closing_deg",
+                "exhaust_valve_opening_deg"):
         value = getattr(op, key)
         if value is not None:
             toml.append(f"{key} = {float(value)!r}")

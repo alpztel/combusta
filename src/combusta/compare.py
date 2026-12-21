@@ -30,14 +30,14 @@ transducer (fully correlated inputs, JCGM 100:2008, Sec. 5.2); noise is always i
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 import math
 from typing import TYPE_CHECKING, Final, TypeAlias
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.integrate import trapezoid
+from scipy.integrate import cumulative_trapezoid, trapezoid
 
 from combusta.case import EngineCase
 from combusta.emissions import (
@@ -65,6 +65,12 @@ if TYPE_CHECKING:  # measurement imports this module
 FloatArray: TypeAlias = NDArray[np.float64]
 
 J_PER_KWH: Final[float] = 3.6e6
+
+DETECTION_INTERVAL_DEG: Final[float] = 5.0
+"""Crank-angle interval over which the heat release is summed to detect combustion [deg] (heuristic)."""
+
+MIN_NET_TO_ABSOLUTE: Final[float] = 0.4
+"""Smallest ratio of net to absolute heat release of a cycle with combustion (heuristic)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,7 +166,7 @@ def compute_cycle_metrics(
     gross_window_deg: tuple[float, float] = (-180.0, 180.0),
     revolutions_per_cycle: int = 2,
     variable_composition: bool = True,
-    min_net_to_absolute: float = 0.5,
+    min_net_to_absolute: float = MIN_NET_TO_ABSOLUTE,
 ) -> CycleMetrics:
     """Reduce one :class:`EngineCase` to standard indicated-cycle metrics.
 
@@ -176,12 +182,13 @@ def compute_cycle_metrics(
         Crank revolutions per cycle $n_R$ (2 for four-stroke, 1 for two-stroke).
     variable_composition : bool, default=True
         Use $x_b$-weighted unburned/burned gas properties when ``lambda_air`` is known.
-    min_net_to_absolute : float, default=0.5
+    min_net_to_absolute : float, default=0.4
         Plausibility check (a Combusta heuristic, not a literature criterion): burn
-        fractions are reported only if $\\int dQ \\ge$ ``min_net_to_absolute`` $\\cdot
-        \\int |dQ|$ over the window. Real combustion gives a ratio near 1; a motored or
-        misfiring trace gives a small ratio because its apparent heat release is
-        dominated by sign-alternating property and noise errors.
+        fractions are reported only if $\\sum \\Delta Q \\ge$ ``min_net_to_absolute`` $\\cdot
+        \\sum |\\Delta Q|$, with the heat release $\\Delta Q$ of intervals of
+        :data:`DETECTION_INTERVAL_DEG`. The intervals average out knock oscillations and
+        noise. In the measured recordings described in the README (validation section), the
+        ratio is negative for all motored cycles and above 0.4 for all fired cycles.
 
     Notes
     -----
@@ -191,6 +198,10 @@ def compute_cycle_metrics(
     2.22, 2.24). The trace wall heat-loss channel, when present, must be positive for
     heat leaving the gas. Without it, the correlation of ``case.wall_heat_transfer`` is
     evaluated at the gas temperature of the analysis; without either, the loss is zero.
+
+    The closed-system energy balance is evaluated inside ``gross_window_deg`` and between the
+    valve timings of the operating point, if they are given. In a trace over the full
+    four-stroke cycle, the gas exchange contributes to the net IMEP only.
     """
     if revolutions_per_cycle not in (1, 2):
         raise ValueError("revolutions_per_cycle must be 1 (two-stroke) or 2 (four-stroke).")
@@ -214,17 +225,25 @@ def compute_cycle_metrics(
         mixture_note = "Frozen unburned-gas composition (variable_composition=False)."
     notes.append(mixture_note)
 
-    w_start = max(combustion_window_deg[0], float(theta[0]))
-    w_end = min(combustion_window_deg[1], float(theta[-1]))
+    ivc, evo = op.intake_valve_closing_deg, op.exhaust_valve_opening_deg
+    closed = _closed_part(theta, (
+        gross_window_deg[0] if ivc is None else max(ivc, gross_window_deg[0]),
+        gross_window_deg[1] if evo is None else min(evo, gross_window_deg[1])))
+    if closed != slice(0, theta.size):
+        notes.append(f"Heat release between {theta[closed][0]:g} and {theta[closed][-1]:g} deg ATDC only; during "
+                     "the gas exchange the cylinder is not a closed system.")
+    w_start = max(combustion_window_deg[0], float(theta[closed][0]))
+    w_end = min(combustion_window_deg[1], float(theta[closed][-1]))
     if w_end <= w_start:
         raise ValueError("combustion_window_deg does not overlap the trace.")
 
-    dq_ht: FloatArray | Callable[[FloatArray], FloatArray] | None = case.trace.wall_heat_loss_j_per_deg
+    traced_loss = case.trace.wall_heat_loss_j_per_deg
+    dq_ht: FloatArray | Callable[[FloatArray], FloatArray] | None = None if traced_loss is None else traced_loss[closed]
     model, t_wall = case.wall_heat_transfer, op.wall_temperature_k
     if model is not None and t_wall is not None:
         if dq_ht is None:
             notes.append(model.describe(t_wall))
-            dq_ht = partial(model.loss_rate, theta, pressure, volume, geometry=case.geometry, rpm=op.rpm,
+            dq_ht = partial(model.loss_rate, theta[closed], pressure[closed], volume[closed], geometry=case.geometry, rpm=op.rpm,
                             wall_temperature_k=t_wall)
         else:
             notes.append(f"Wall heat loss from the trace; the {model.model.capitalize()} correlation is not used.")
@@ -237,21 +256,23 @@ def compute_cycle_metrics(
         temperature = None
         notes.append("Temperature from the ideal-gas law with trapped mass and composition-dependent R.")
     else:
-        temperature = case.temperature_k()
+        temperature = case.temperature_k()[closed]
 
     def heat_release(burned_gas: NASAGasMixture | None) -> HeatReleaseResult:
-        return compute_heat_release(
-            theta,
-            pressure,
-            volume,
+        result = compute_heat_release(
+            theta[closed],
+            pressure[closed],
+            volume[closed],
             temperature_k=temperature,
             trapped_mass_kg=op.trapped_mass_kg if temperature is None else None,
-            dv_dtheta_m3_per_deg=dv,
+            dv_dtheta_m3_per_deg=dv[closed],
             dq_ht_j_per_deg=dq_ht,
             mixture=unburned,
             burned_mixture=burned_gas,
             combustion_window_deg=(w_start, w_end) if burned_gas is not None else None,
         )
+        return result if result.crank_angle_deg.size == theta.size else _on_full_trace(
+            result, closed, theta, pressure, dv, traced_loss)
 
     try:
         hrr = heat_release(burned)
@@ -305,7 +326,8 @@ def compute_cycle_metrics(
         if imep.indicated_work_gross_j > 0.0:
             values["isfc_gross"] = op.fuel_mass_per_cycle_kg / imep.indicated_work_gross_j
     if dq_ht is not None:
-        values["wall_heat_loss"] = float(trapezoid(hrr.dq_ht_j_per_deg, theta))
+        part = slice(None) if traced_loss is not None else closed
+        values["wall_heat_loss"] = float(trapezoid(hrr.dq_ht_j_per_deg[part], theta[part]))
     values.update(_emission_metrics(case, imep.indicated_work_gross_j))
     supplied = _merge_scalars(values, case)
     if supplied:
@@ -313,6 +335,44 @@ def compute_cycle_metrics(
 
     return CycleMetrics(
         case_name=case.name, values=values, heat_release=hrr, burn=burn, notes=tuple(notes)
+    )
+
+
+def _closed_part(theta: FloatArray, window_deg: tuple[float, float]) -> slice:
+    """Samples inside the window in which the cylinder is a closed system."""
+    inside = np.flatnonzero((theta >= window_deg[0] - 1e-6) & (theta <= window_deg[1] + 1e-6))
+    if inside.size < 5:
+        raise ValueError("The closed part of the cycle (gross_window_deg, valve timings) contains fewer than 5 samples "
+                         "of the trace.")
+    return slice(int(inside[0]), int(inside[-1]) + 1)
+
+
+def _on_full_trace(
+    result: HeatReleaseResult, closed: slice, theta: FloatArray, pressure: FloatArray, dv: FloatArray,
+    traced_loss: FloatArray | None,
+) -> HeatReleaseResult:
+    """``result`` of the closed part on the grid of the whole trace.
+
+    Outside the closed part the heat release is zero, the cumulative values stay constant, and
+    the gas properties keep the value at the end of the closed part.
+    """
+    pad = (closed.start, theta.size - closed.stop)
+
+    def zero(values: FloatArray) -> FloatArray:
+        return np.pad(values, pad)
+
+    def constant(values: FloatArray) -> FloatArray:
+        return np.pad(values, pad, mode="edge")
+
+    x_b, factor = result.mass_fraction_burned, result.composition_factor
+    return replace(
+        result, crank_angle_deg=theta, gamma=constant(result.gamma), dp_dtheta_pa_per_deg=compute_derivative(theta, pressure),
+        dv_dtheta_m3_per_deg=dv, dq_net_j_per_deg=zero(result.dq_net_j_per_deg),
+        dq_ht_j_per_deg=zero(result.dq_ht_j_per_deg) if traced_loss is None else traced_loss,
+        dq_gross_j_per_deg=zero(result.dq_gross_j_per_deg), cumulative_net_j=constant(result.cumulative_net_j),
+        cumulative_gross_j=constant(result.cumulative_gross_j),
+        mass_fraction_burned=None if x_b is None else constant(x_b),
+        composition_factor=None if factor is None else constant(factor),
     )
 
 
@@ -374,9 +434,11 @@ def _combustion_detected(
     mask = (theta >= start) & (theta <= end)
     if int(np.count_nonzero(mask)) < 5:
         return False
-    net = float(trapezoid(dq[mask], theta[mask]))
-    absolute = float(trapezoid(np.abs(dq[mask]), theta[mask]))
-    return absolute > 0.0 and net >= min_ratio * absolute
+    cumulative = cumulative_trapezoid(dq[mask], theta[mask], initial=0)
+    edges = np.linspace(start, end, max(round((end - start) / DETECTION_INTERVAL_DEG), 1) + 1)
+    released = np.diff(np.interp(edges, theta[mask], cumulative))
+    absolute = float(np.sum(np.abs(released)))
+    return absolute > 0.0 and float(np.sum(released)) >= min_ratio * absolute
 
 
 def _refined_peak_angle(theta: FloatArray, values: FloatArray, idx: int) -> float:
