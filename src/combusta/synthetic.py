@@ -20,7 +20,7 @@ here has ``source = "synthetic"``.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 import math
 from pathlib import Path
 from typing import Final, Literal
@@ -185,7 +185,7 @@ def manufactured_cycle(
 
     sol = solve_ivp(
         rhs, (float(theta[0]), float(theta[-1])), [p_ivc_pa], t_eval=theta,
-        rtol=1e-10, atol=1e-6, max_step=0.1,
+        rtol=1e-10, atol=1e-6, max_step=0.1, first_step=ODE_FIRST_STEP_DEG,
     )
     if not sol.success:  # pragma: no cover - integration of a smooth problem
         raise RuntimeError(f"Forward integration failed: {sol.message}")
@@ -252,6 +252,9 @@ def write_case_directory(
     multiplied by ``wall_heat_loss_sign`` and the case file declares the same sign, so
     loading restores the Combusta convention.
 
+    Geometry, operating point, scalars, and emissions are written completely, so loading
+    returns the same values.
+
     Parameters
     ----------
     case : EngineCase
@@ -305,10 +308,7 @@ def write_case_directory(
         *([f"configuration = {_toml_value(configuration)}"] if configuration else []),
         "",
         "[geometry]",
-        f"bore_m = {geo.bore_m!r}",
-        f"stroke_m = {geo.stroke_m!r}",
-        f"conrod_m = {geo.conrod_m!r}",
-        f"compression_ratio = {geo.compression_ratio!r}",
+        *(f"{f.name} = {float(getattr(geo, f.name))!r}" for f in fields(geo)),
         "",
         "[operating_point]",
         f"rpm = {float(op.rpm)!r}",
@@ -326,6 +326,11 @@ def write_case_directory(
         f"format = {_toml_value(trace_format)}",
         f"wall_heat_loss_sign = {wall_heat_loss_sign!r}",
     ]
+    if case.scalars:
+        toml += ["", "[scalars]"] + [f"{_toml_value(k)} = {float(v)!r}" for k, v in case.scalars.items()]
+    if case.emissions_kg_per_cycle:
+        toml += ["", "[emissions_kg_per_cycle]"]
+        toml += [f"{_toml_value(k)} = {float(v)!r}" for k, v in case.emissions_kg_per_cycle.items()]
     if uncertainty:
         toml += ["", "[uncertainty]"] + [f"{k} = {float(v)!r}" for k, v in uncertainty.items()]
     if case.metadata:
@@ -363,6 +368,16 @@ class ManufacturedPreChamberCycle:
     rpm: float
     pre_chamber_burned_fraction: FloatArray | None = None
     main_chamber_burned_fraction: FloatArray | None = None
+
+
+ODE_FIRST_STEP_DEG: Final[float] = 0.01
+"""First step of the forward integrations [deg].
+
+SciPy estimates the first step from the size of the derivative, without regard to
+``max_step``. Near BDC the pressure derivative almost vanishes, so with some pin
+offsets the trial point of that estimate lay far ahead in the cycle and outside the
+temperature range of the gas properties. The error control adapts the later steps.
+"""
 
 
 PRE_CHAMBER_ODE_METHOD: Final = "RK45"
@@ -549,7 +564,7 @@ def manufactured_pre_chamber_cycle(
 
     sol = solve_ivp(rhs, (float(theta[0]), float(theta[-1])), [p_ivc_pa, p_ivc_pa, m_pc0],
                     t_eval=theta, method=PRE_CHAMBER_ODE_METHOD, rtol=1e-10, atol=[1e-4, 1e-4, 1e-15],
-                    max_step=0.05)
+                    max_step=0.05, first_step=ODE_FIRST_STEP_DEG)
     if not sol.success:  # pragma: no cover
         raise RuntimeError(f"Forward integration failed: {sol.message}")
     p_pc, p_mc, m_pc = (np.asarray(sol.y[i], dtype=np.float64) for i in range(3))
@@ -650,7 +665,7 @@ def _blended_pre_chamber_cycle(
 
     sol = solve_ivp(rhs, (float(theta[0]), float(theta[-1])), [p_ivc_pa, p_ivc_pa, m_pc0, 0.0, 0.0],
                     t_eval=theta, method=PRE_CHAMBER_ODE_METHOD, rtol=1e-10,
-                    atol=[1e-4, 1e-4, 1e-15, 1e-15, 1e-15], max_step=0.05)
+                    atol=[1e-4, 1e-4, 1e-15, 1e-15, 1e-15], max_step=0.05, first_step=ODE_FIRST_STEP_DEG)
     if not sol.success:  # pragma: no cover
         raise RuntimeError(f"Forward integration failed: {sol.message}")
     p_pc, p_mc, m_pc, mb_pc, mb_mc = (np.asarray(sol.y[i], dtype=np.float64) for i in range(5))

@@ -420,8 +420,16 @@ def _integrate_pc_mass(
                       gamma_mc=gas_mc.properties(tm, ym).gamma, r_pc=r_p, r_mc=r_m, area_cd=area_cd, rpm=rpm)
         return [-float(x[0])]
 
-    sol = solve_ivp(rhs, (float(theta[0]), float(theta[-1])), [m_pc0], t_eval=theta,
-                    method="LSODA", rtol=1e-9, atol=1e-14)
+    try:
+        sol = solve_ivp(rhs, (float(theta[0]), float(theta[-1])), [m_pc0], t_eval=theta,
+                        method="LSODA", rtol=1e-9, atol=1e-14)
+    except PhysicalBoundsError as exc:
+        raise PhysicalBoundsError(
+            f"The orifice model gives a non-physical pre-chamber state ({exc}) The mass exchange follows the "
+            "small pressure difference across the orifices, so an offset between the two pressure traces of a "
+            "few hundred pascals can cause this. Give both traces the same pressure reference, or supply zone "
+            "temperatures or masses."
+        ) from exc
     if not sol.success:
         raise PhysicalBoundsError(f"Orifice mass integration failed: {sol.message}")
     return np.asarray(sol.y[0], dtype=np.float64)

@@ -85,6 +85,19 @@ METRIC_SPECS: Final[Mapping[str, MetricSpec]] = {
 SPECIFIC_EMISSION_PREFIX: Final[str] = "is_"
 EMISSION_INDEX_PREFIX: Final[str] = "ei_"
 
+MISSING_WALL_LOSS_NOTE: Final[str] = (
+    "No wall heat-loss data: the loss is taken as zero, so the gross heat release is too low by the "
+    "actual loss and the burn angles are affected."
+)
+"""Note of an analysis without a wall heat-loss trace."""
+
+
+def metric_keys(case: EngineCase) -> frozenset[str]:
+    """Keys that the metrics of ``case`` can have: standard metrics, its emissions, and its scalars."""
+    emissions = {prefix + species for species in case.emissions_kg_per_cycle
+                 for prefix in (SPECIFIC_EMISSION_PREFIX, EMISSION_INDEX_PREFIX)}
+    return frozenset(METRIC_SPECS) | emissions | frozenset(case.scalars)
+
 
 @dataclass(frozen=True, slots=True)
 class CycleMetrics:
@@ -95,7 +108,8 @@ class CycleMetrics:
     case_name : str
         Name of the analyzed case.
     values : Mapping[str, float]
-        Metric values keyed as in ``METRIC_SPECS`` plus any case scalars.
+        Metric values keyed as in ``METRIC_SPECS`` plus any case scalars. A scalar with the
+        name of a computed metric is rejected.
     heat_release : HeatReleaseResult
         Underlying heat-release analysis.
     burn : BurnFractionMetrics | None
@@ -191,6 +205,8 @@ def compute_cycle_metrics(
         raise ValueError("combustion_window_deg does not overlap the trace.")
 
     dq_ht = case.trace.wall_heat_loss_j_per_deg
+    if dq_ht is None:
+        notes.append(MISSING_WALL_LOSS_NOTE)
     temperature: FloatArray | None
     if case.trace.temperature_k is None and op.trapped_mass_kg is not None:
         # T = PV/(m R(x_b)) is reconstructed inside the heat-release iteration rather
@@ -268,11 +284,30 @@ def compute_cycle_metrics(
     if case.trace.wall_heat_loss_j_per_deg is not None:
         values["wall_heat_loss"] = float(trapezoid(case.trace.wall_heat_loss_j_per_deg, theta))
     values.update(_emission_metrics(case, imep.indicated_work_gross_j))
-    values.update(case.scalars)
+    supplied = _merge_scalars(values, case)
+    if supplied:
+        notes.append(f"Taken from the case scalars, not computed: {', '.join(supplied)}.")
 
     return CycleMetrics(
         case_name=case.name, values=values, heat_release=hrr, burn=burn, notes=tuple(notes)
     )
+
+
+def _merge_scalars(values: dict[str, float], case: EngineCase) -> list[str]:
+    """Add the case scalars to ``values``; return the standard metrics they supply.
+
+    A scalar may stand in for a standard metric that could not be computed, but never
+    replaces a computed value.
+    """
+    conflicts = sorted(k for k in case.scalars if math.isfinite(values.get(k, math.nan)))
+    if conflicts:
+        raise ValueError(
+            f"{case.name}: scalars {conflicts} have the names of metrics computed from the trace. "
+            "Rename them (for example 'solver_p_max') to compare both values."
+        )
+    supplied = sorted(k for k in case.scalars if k in METRIC_SPECS)
+    values.update(case.scalars)
+    return supplied
 
 
 def _emission_metrics(case: EngineCase, work_gross_j: float) -> dict[str, float]:

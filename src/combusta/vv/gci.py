@@ -528,16 +528,17 @@ def compute_gci(
     Returns
     -------
     GCIResult
+        Immutable verification report including convergence regime, apparent order $p$,
+        Richardson extrapolation $\\phi_{\\text{ext}}^{21}$, fine-grid $\\text{GCI}_{\\text{fine}}^{21}$,
+        and asymptotic range ratios.
 
     Notes
     -----
     A ``DIVERGENT`` triplet ($R \\ge 1$) emits a ``UserWarning``: the returned GCI is
     then not a valid discretization uncertainty. Oscillatory triplets ($R < 0$) are
     evaluated with the Celik et al. (2008) sign factor, but their GCI should be read
-    with care since the solutions are not in the asymptotic range.
-        Immutable verification report including convergence regime, apparent order $p$,
-        Richardson extrapolation $\\phi_{\\text{ext}}^{21}$, fine-grid $\\text{GCI}_{\\text{fine}}^{21}$,
-        and asymptotic range ratios.
+    with care since the solutions are not in the asymptotic range. Three identical
+    solutions give a zero GCI and a ``UserWarning``.
     """
     if not (math.isfinite(phi1) and math.isfinite(phi2) and math.isfinite(phi3)):
         raise PhysicalBoundsError(
@@ -604,6 +605,12 @@ def compute_gci(
 
     # Degenerate zero-difference checks
     if abs(eps21) == 0.0 and abs(eps32) == 0.0:
+        warnings.warn(
+            "The three grid solutions are identical, so no order of accuracy can be observed and the GCI is "
+            "zero by definition. Check that the quantity depends on the grid and that it was not rounded.",
+            UserWarning,
+            stacklevel=2,
+        )
         return GCIResult(
             h1=h1_val,
             h2=h2_val,

@@ -8,6 +8,7 @@ extraction, cycle-integrated IMEP, and MAPO / Eng (2002) Ringing Intensity.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -219,12 +220,17 @@ class KnockMetrics:
     knock_pressure_pa : NDArray[np.float64] | None
         Zero-phase bandpass-isolated acoustic pressure oscillation trace [Pa],
         or ``None`` when ``use_prr_correlation=True`` or Nyquist-limited.
+    method : str
+        How ``mapo_pa`` was obtained: ``"bandpass"`` (measured oscillation) or
+        ``"pressure_rise_correlation"`` (Eng's estimate from the pressure-rise rate, also
+        used when the trace is sampled too coarsely or unevenly for the band-pass filter).
     """
 
     mapo_pa: float
     ringing_intensity_w_m2: float
     max_dp_dtheta_pa_per_deg: float
     knock_pressure_pa: FloatArray | None = None
+    method: Literal["bandpass", "pressure_rise_correlation"] = "bandpass"
 
 
 def compute_heat_release(
@@ -620,6 +626,7 @@ def compute_knock_metrics(
     bandpass filtering when Nyquist sampling permits ($f_s > 2 f_{\\text{high}}$),
     or applies Eng's pressure-rise correlation $\\Delta P_{\\max} = \\beta (dP/dt)_{\\max}$
     ($\\beta = 0.05\\,\\text{ms}$) when ``use_prr_correlation=True`` or sampling is coarse.
+    ``KnockMetrics.method`` states which of the two was used.
 
     Scope: MAPO needs a *local* pressure signal (a transducer or a CFD monitor point).
     A spatially averaged CFD cylinder pressure, such as the one in ANSYS Forte
@@ -666,4 +673,5 @@ def compute_knock_metrics(
         ringing_intensity_w_m2=ri_w_m2,
         max_dp_dtheta_pa_per_deg=max_dp_dtheta,
         knock_pressure_pa=knock_trace,
+        method="pressure_rise_correlation" if knock_trace is None else "bandpass",
     )

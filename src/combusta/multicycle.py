@@ -491,7 +491,8 @@ class MultiCycleResult:
             )
         lines += ["", "COV and LNV are given for IMEP only. u(mean) assumes independent cycles; a clearly "
                   "positive lag-1 autocorrelation r1 means it is too small. The mean cycle is the analysis of "
-                  "the ensemble-averaged pressure, not the mean of the cycle values."]
+                  "the ensemble-averaged pressure, not the mean of the cycle values. Wall heat loss is taken as "
+                  "zero, so the gross heat release is too low by the actual loss."]
         if self.classification is not None and self.thresholds is not None:
             mis, part = self.thresholds
             lines += ["", f"Classification by gross heat release relative to the median cycle: "
@@ -515,7 +516,8 @@ def analyze_cycles(
 
     Each cycle replaces the pressure of ``case``'s trace (its volume, if traced, is kept
     when it is on the same crank-angle grid; temperature and wall heat-loss traces are
-    dropped, since they belong to one cycle). The window, revolution, and composition
+    dropped, since they belong to one cycle; the wall heat loss is therefore zero and the
+    gross heat release too low by the actual loss). The window, revolution, and composition
     settings are passed to :func:`combusta.compare.compute_cycle_metrics`. Give both ``misfire_fraction`` and
     ``partial_burn_fraction`` (fractions of the median gross heat release,
     ``0 < misfire_fraction < partial_burn_fraction <= 1``) to classify the cycles.

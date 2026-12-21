@@ -141,7 +141,9 @@ def compute_fuel_chemical_exergy(
     s_c_atomic : float, default=0.0
         Atomic ratio $S/C = w/x$ [-].
     fuel_type : str | None, default=None
-        Predefined fuel shorthand: 'diesel', 'jet-a1', 'hydrogen', or 'h2'.
+        Predefined fuel shorthand: 'diesel', 'jet-a1', 'jp-8', 'hydrogen', or 'h2'. Any other
+        name raises ``ValueError``. Without a name and without ratios, the liquid-fuel
+        correlation is evaluated for kerosene ($H/C = 1.85$).
 
     Returns
     -------
@@ -157,12 +159,17 @@ def compute_fuel_chemical_exergy(
         if normalized_name in ("diesel", "diesel_en590", "en590"):
             phi = DIESEL_EN590_EXERGY_FACTOR
             return FuelChemicalExergy(lhv_j_per_kg=float(lhv_j_per_kg), phi_factor=phi, e_chem_j_per_kg=phi * lhv_j_per_kg)
-        if normalized_name in ("jet-a1", "jeta1", "jp8", "f34"):
+        if normalized_name in ("jet-a1", "jeta1", "jp-8", "jp8", "f34"):
             phi = JET_A1_EXERGY_FACTOR
             return FuelChemicalExergy(lhv_j_per_kg=float(lhv_j_per_kg), phi_factor=phi, e_chem_j_per_kg=phi * lhv_j_per_kg)
         if normalized_name in ("hydrogen", "h2"):
             phi = HYDROGEN_EXERGY_FACTOR
             return FuelChemicalExergy(lhv_j_per_kg=float(lhv_j_per_kg), phi_factor=phi, e_chem_j_per_kg=phi * lhv_j_per_kg)
+
+        raise ValueError(
+            f"Unknown fuel_type {fuel_type!r}: use 'diesel', 'jet-a1', or 'hydrogen', or omit it and give the "
+            "composition of a liquid fuel (h_c_atomic or h_c_mass)."
+        )
 
     # Resolve mass ratios
     if h_c_mass is not None:

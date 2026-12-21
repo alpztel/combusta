@@ -6,6 +6,8 @@ bore_m = 0.086
 stroke_m = 0.086
 conrod_m = 0.145
 compression_ratio = 12.0
+pin_offset_m = 0.0
+crown_area_multiplier = 1.0
 
 [operating_point]
 rpm = 2000.0

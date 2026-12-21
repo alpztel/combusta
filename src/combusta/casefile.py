@@ -50,6 +50,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from combusta.case import CycleTrace, EngineCase, OperatingPoint
+from combusta.compare import metric_keys
 from combusta.emissions import SPECIES_MOLAR_MASS, species_mass_from_mole_fraction
 from combusta.exceptions import CaseFileError, CombustaError
 from combusta.io.forte_parser import THERMO_FIELDS, ColumnSpec, parse_thermo_csv
@@ -374,6 +375,8 @@ def load_case(path: str | Path) -> LoadedCase:
         )
     except (ValueError, CombustaError) as exc:
         raise CaseFileError(f"{where}: {exc}") from exc
+
+    _check_keys(uncertainties, metric_keys(case), f"{where} [uncertainty]")
 
     pre_chamber = _pre_chamber(data, where, case_file, trace_file, theta, sign)
     if pre_chamber is not None:

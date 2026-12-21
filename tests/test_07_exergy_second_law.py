@@ -231,7 +231,8 @@ class TestUnitExergySecondLaw:
         assert budget.e_released_j == pytest.approx(phi_fuel * 1300.0 * (1.0 - np.exp(-5.0)), rel=1e-3)
 
         # Inconsistent inputs (heat release overstated by 20 %) are detected, not hidden
-        wrong = budget_for(1.2 * cyc.gross_heat_release_rate_j_per_deg)
+        with pytest.warns(UserWarning, match="does not close"):
+            wrong = budget_for(1.2 * cyc.gross_heat_release_rate_j_per_deg)
         assert wrong.closure_error_j / wrong.e_released_j > 1.0e-2
 
         assert abs((budget.eta_first_law / budget.eta_second_law) - phi_fuel) < 1.0e-9

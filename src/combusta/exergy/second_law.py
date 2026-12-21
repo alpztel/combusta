@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Final
+import warnings
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -25,6 +26,9 @@ from combusta.signal.filtering import compute_derivative
 from combusta.thermo.nasa_polynomials import DRY_AIR, NASAGasMixture
 
 FloatArray = NDArray[np.float64]
+
+EXERGY_CLOSURE_WARNING: Final[float] = 0.01
+"""Closure error relative to the fuel exergy above which the budget warns [-] (a Combusta heuristic)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -324,7 +328,10 @@ def compute_exergy_rates(
     phi_factor : float, default=DIESEL_EN590_EXERGY_FACTOR
         Fuel chemical exergy ratio $\\varphi = e_{f,\\text{chem}} / LHV$ [-].
     gas_mixture : NASAGasMixture, default=DRY_AIR
-        NASA ideal-gas thermodynamic model.
+        NASA ideal-gas thermodynamic model of constant composition. Dry air does not describe
+        a burning charge: on manufactured hydrogen, methane, and n-dodecane cycles it leaves
+        3-5 % of the fuel exergy unaccounted for, the burned-gas mixture
+        (:func:`~combusta.thermo.fuels.make_product_mixture`) 0.1-1.6 %.
 
     Returns
     -------
@@ -445,7 +452,8 @@ def compute_exergy_cycle_budget(
     Returns
     -------
     ExergyCycleBudget
-        Budget with an independent closure check (``closure_error_j``).
+        Budget with an independent closure check (``closure_error_j``). A closure error above
+        1 % of the fuel exergy emits a ``UserWarning``.
     """
     if fuel_mass_kg <= 0.0 or lhv_j_per_kg <= 0.0 or phi_factor <= 0.0:
         raise PhysicalBoundsError("Fuel mass, LHV, and phi factor must be strictly positive.")
@@ -490,6 +498,15 @@ def compute_exergy_cycle_budget(
 
     total_shares = work_share + heat_loss_share + exhaust_share + destruction_share + unreleased_share
     closure_err = abs(e_released - (e_work_net + e_heat_loss + delta_e_tm + e_destroyed))
+
+    if closure_err > EXERGY_CLOSURE_WARNING * e_in_fuel:
+        warnings.warn(
+            f"The exergy balance does not close: the error is {100.0 * closure_err / e_in_fuel:.1f} % of the fuel "
+            "exergy. The pressure, temperature, and heat-release inputs do not satisfy the First Law with the gas "
+            "model used; dry air is the default of compute_exergy_rates (see its gas_mixture argument).",
+            UserWarning,
+            stacklevel=2,
+        )
 
     return ExergyCycleBudget(
         e_in_fuel_j=e_in_fuel,
