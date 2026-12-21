@@ -108,6 +108,9 @@ def _prechamber(args: argparse.Namespace) -> int:
         window_deg=(float(args.window[0]), float(args.window[1])),
         figure=not args.no_figure,
         figure_format=args.figure_format,
+        reference_window_deg=None if args.reference_window is None else (
+            float(args.reference_window[0]), float(args.reference_window[1])),
+        offset_uncertainty_pa=args.offset_uncertainty,
     )
     print(report.markdown)
     print(f"\nWrote {report.report_path}, {report.metrics_path}"
@@ -197,6 +200,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_pc.add_argument("--window", nargs=2, type=float, default=(-40.0, 90.0), metavar=("START", "END"),
                       help="Analysis window [deg ATDC].")
     p_pc.add_argument("--no-figure", action="store_true", help="Do not write the figure.")
+    p_pc.add_argument("--reference-window", nargs=2, type=float, metavar=("START", "END"),
+                      help="Compression window [deg ATDC] from which the offset between the two pressure "
+                           "traces is estimated and removed.")
+    p_pc.add_argument("--offset-uncertainty", type=float, metavar="PA",
+                      help="Report the change of the results for this offset uncertainty [Pa].")
     _add_figure_format(p_pc)
     p_pc.set_defaults(func=_prechamber)
 

@@ -36,7 +36,7 @@ from combusta.thermo.fuels import Fuel, make_product_mixture, make_reactant_mixt
 from combusta.thermo.heat_release import REFERENCE_TEMPERATURE_K
 from combusta.thermo.heat_transfer import WallHeatTransfer
 from combusta.thermo.kinematics import SliderCrankGeometry
-from combusta.thermo.nasa_polynomials import NASAGasMixture
+from combusta.thermo.nasa_polynomials import NASAGasMixture, _ScalarNasa
 
 FloatArray = NDArray[np.float64]
 
@@ -418,39 +418,6 @@ several minutes on CI). The explicit RK45 needs no Jacobian, costs at most about
 evaluations under the same perturbations, and agrees with an rtol = 1e-12 DOP853
 solution to 4e-8 in both pressures (LSODA: 1.7e-7).
 """
-
-
-class _ScalarNasa:
-    """Plain-float NASA 7-coefficient evaluation of one mixture (same formulas as NASAGasMixture)."""
-
-    def __init__(self, mixture: NASAGasMixture) -> None:
-        self.r = mixture.specific_gas_constant
-        self.lo = tuple(float(c) for c in mixture.low_coeffs)
-        self.hi = tuple(float(c) for c in mixture.high_coeffs)
-        self.t_mid = float(mixture.t_mid_k)
-
-    def _c(self, t: float) -> tuple[float, ...]:
-        if not 200.0 <= t <= 6000.0:
-            raise PhysicalBoundsError("Temperature outside NASA 7-term validity range [200 K, 6000 K].")
-        return self.lo if t < self.t_mid else self.hi
-
-    def cp(self, t: float) -> float:
-        c = self._c(t)
-        return self.r * (c[0] + t * (c[1] + t * (c[2] + t * (c[3] + t * c[4]))))
-
-    def cv(self, t: float) -> float:
-        return self.cp(t) - self.r
-
-    def gamma(self, t: float) -> float:
-        cp = self.cp(t)
-        return cp / (cp - self.r)
-
-    def enthalpy(self, t: float) -> float:
-        c = self._c(t)
-        return self.r * (t * (c[0] + t * (0.5 * c[1] + t * (c[2] / 3.0 + t * (0.25 * c[3] + 0.2 * c[4] * t)))) + c[5])
-
-    def internal_energy(self, t: float) -> float:
-        return self.enthalpy(t) - self.r * t
 
 
 class _ScalarWallLoss:

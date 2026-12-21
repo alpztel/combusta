@@ -16,7 +16,7 @@ and synthetic cases carry a banner.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import math
 from pathlib import Path
@@ -41,8 +41,10 @@ from combusta.measurement import (
 from combusta.prechamber import (
     PreChamberMetrics,
     PreChamberResult,
+    PressureOffsetEstimate,
     analyze_pre_chamber,
     estimate_discharge_coefficient,
+    estimate_pressure_offset,
     pre_chamber_metrics,
 )
 from combusta.signal.filtering import savgol_zero_phase
@@ -509,6 +511,37 @@ _PRE_CHAMBER_DISPLAY: Final[tuple[tuple[str, str, str, float], ...]] = (
 )
 
 
+def estimate_case_pressure_offset(loaded: LoadedCase, window_deg: tuple[float, float]) -> PressureOffsetEstimate:
+    """:func:`~combusta.prechamber.estimate_pressure_offset` for a case file with a ``[pre_chamber]`` table.
+
+    The trapped mass is ``operating_point.trapped_mass_kg`` or, without it, the mass of both
+    volumes from the temperatures at the first crank angle.
+    """
+    pc, case, op = loaded.pre_chamber, loaded.case, loaded.case.operating_point
+    if pc is None:
+        raise ValueError(f"{case.name}: the case file has no [pre_chamber] table.")
+    if op.lambda_air is None:
+        raise ValueError(f"{case.name}: lambda_air is required for the pre-chamber gas model.")
+    mixture = make_reactant_mixture(op.fuel, op.lambda_air)
+    volume, mass = case.volume_m3(), op.trapped_mass_kg
+    if mass is None:
+        if pc.temperature_k is None or case.trace.temperature_k is None:
+            raise ValueError(f"{case.name}: the offset estimate needs trapped_mass_kg or both temperatures.")
+        mass = float(case.trace.pressure_pa[0] * volume[0] / case.trace.temperature_k[0]
+                     + pc.pressure_pa[0] * pc.geometry.volume_m3 / pc.temperature_k[0]) / mixture.specific_gas_constant
+    return estimate_pressure_offset(
+        case.trace.crank_angle_deg, pc.pressure_pa, case.trace.pressure_pa, volume, pc.geometry,
+        rpm=op.rpm, mixture=mixture, trapped_mass_kg=mass, window_deg=window_deg,
+    )
+
+
+def _shift_pre_chamber(loaded: LoadedCase, shift_pa: float) -> LoadedCase:
+    """The case with ``shift_pa`` added to its pre-chamber pressure."""
+    pc = loaded.pre_chamber
+    assert pc is not None
+    return replace(loaded, pre_chamber=replace(pc, pressure_pa=pc.pressure_pa + shift_pa))
+
+
 def analyze_case_pre_chamber(loaded: LoadedCase, *, variable_composition: bool = True) -> PreChamberResult:
     """Two-volume analysis of a case file with a ``[pre_chamber]`` table.
 
@@ -517,7 +550,8 @@ def analyze_case_pre_chamber(loaded: LoadedCase, *, variable_composition: bool =
     ``trapped_mass_kg`` (total mass of both volumes). Both volumes share the charge of
     the case's fuel and λ; with ``variable_composition`` (default) each volume tracks
     its burned mass fraction and burned gas carried by the jet, as the single-zone
-    analysis does, otherwise both keep the frozen unburned-charge model.
+    analysis does, otherwise both keep the frozen unburned-charge model. The pressure
+    traces are used as given; :func:`write_pre_chamber_report` removes an offset.
     """
     pc = loaded.pre_chamber
     if pc is None:
@@ -568,6 +602,11 @@ class PreChamberReport:
         Report text.
     report_path, metrics_path, figure_path : Path
         Written files.
+    pressure_offset : PressureOffsetEstimate | None
+        Offset that was removed from the pre-chamber pressure, if a window was given.
+    offset_sensitivity : Mapping[str, float] | None
+        Half the change of every metric between the analyses with the offset uncertainty
+        added and subtracted [SI]; ``nan`` where one of them has no value.
     """
 
     case: LoadedCase
@@ -578,19 +617,21 @@ class PreChamberReport:
     report_path: Path
     metrics_path: Path
     figure_path: Path
+    pressure_offset: PressureOffsetEstimate | None = None
+    offset_sensitivity: Mapping[str, float] | None = None
 
 
-def _pre_chamber_checks(loaded: LoadedCase, result: PreChamberResult) -> list[str]:
+def _pre_chamber_checks(loaded: LoadedCase, result: PreChamberResult, referenced: bool) -> list[str]:
     """Input gaps that affect a two-volume analysis."""
     pc = loaded.pre_chamber
     assert pc is not None
     checks = []
-    if result.mass_source == "orifice":
+    if result.mass_source == "orifice" and not referenced:
         checks.append(
             "The mass exchange is computed from the small pressure difference across the orifices. An "
             "offset between the two pressure traces of a few hundred pascals changes the pre-chamber heat "
-            "release by tens of percent. Export the temperatures of both volumes, or make sure that both "
-            "traces have the same pressure reference."
+            "release by tens of percent. Give a compression window (reference_window_deg) to estimate and "
+            "remove the offset, or export the temperatures of both volumes."
         )
     missing = [name for name, trace in (("main chamber", loaded.case.trace.wall_heat_loss_j_per_deg),
                                         ("pre-chamber", pc.wall_heat_loss_j_per_deg)) if trace is None]
@@ -610,17 +651,41 @@ def write_pre_chamber_report(
     figure: bool = True,
     variable_composition: bool = True,
     figure_format: FigureFormat = "png",
+    reference_window_deg: tuple[float, float] | None = None,
+    offset_uncertainty_pa: float | None = None,
 ) -> PreChamberReport:
     """Analyze a pre-chamber case file and write ``prechamber_report.md``, metrics CSV, and figure.
 
     ``variable_composition`` is passed to :func:`analyze_case_pre_chamber`;
     ``figure_format`` is ``"png"``, ``"pdf"``, or ``"svg"``.
+
+    With ``reference_window_deg``, the offset between the two pressure traces is estimated
+    over this part of the compression stroke and removed from the pre-chamber pressure.
+    With ``offset_uncertainty_pa`` > 0, the analysis is repeated with this offset added and
+    subtracted, and the report gives the change of every metric. Both default to the
+    values of the ``[pre_chamber]`` table.
     """
     figure_name = figure_file_name(PRE_CHAMBER_FIGURE_FILE, figure_format)
     loaded = load_case(case_path)
-    result = analyze_case_pre_chamber(loaded, variable_composition=variable_composition)
+    if loaded.pre_chamber is not None:
+        reference_window_deg = reference_window_deg or loaded.pre_chamber.reference_window_deg
+        if offset_uncertainty_pa is None:
+            offset_uncertainty_pa = loaded.pre_chamber.pressure_offset_uncertainty_pa
+    offset = None
+    if reference_window_deg is not None:
+        offset = estimate_case_pressure_offset(loaded, reference_window_deg)
+        loaded = _shift_pre_chamber(loaded, -offset.offset_pa)
     rpm = loaded.case.operating_point.rpm
-    metrics = pre_chamber_metrics(result, rpm=rpm, window_deg=window_deg)
+
+    def analyze(case: LoadedCase) -> tuple[PreChamberResult, PreChamberMetrics]:
+        res = analyze_case_pre_chamber(case, variable_composition=variable_composition)
+        return res, pre_chamber_metrics(res, rpm=rpm, window_deg=window_deg)
+
+    result, metrics = analyze(loaded)
+    sensitivity: dict[str, float] | None = None
+    if offset_uncertainty_pa:
+        high, low = (analyze(_shift_pre_chamber(loaded, s * offset_uncertainty_pa))[1].as_dict() for s in (1.0, -1.0))
+        sensitivity = {k: 0.5 * abs(high[k] - low[k]) for k in high}
     cd_fit = estimate_discharge_coefficient(result) if result.mass_source == "trace" else None
     pc = loaded.pre_chamber
     assert pc is not None
@@ -654,11 +719,25 @@ def write_pre_chamber_report(
               f"- Mass exchange from: **{'zone temperature traces' if result.mass_source == 'trace' else 'orifice model with the trapped mass'}**",
               ""]
     lines += ["## Data checks", "",
-              *([f"- {c}" for c in _pre_chamber_checks(loaded, result)] or ["- All checks passed."]), ""]
-    lines += ["## Results", "", "| Metric | Unit | Value |", "|---|---|---|"]
+              *([f"- {c}" for c in _pre_chamber_checks(loaded, result, offset is not None)] or ["- All checks passed."]), ""]
+    if offset is not None:
+        lines += ["## Pressure offset", "",
+                  f"Pressure offset of the pre-chamber trace, estimated over {offset.window_deg[0]:g} to "
+                  f"{offset.window_deg[1]:g} deg ATDC and removed: **{offset.offset_pa:.0f} Pa** (standard uncertainty "
+                  f"from noise {offset.standard_uncertainty_pa:.2g} Pa, residual {offset.residual_rms_pa:.2g} Pa rms). "
+                  f"The compression stroke corresponds to C_D = {offset.effective_discharge_coefficient:.3f} "
+                  f"(case file: {geo.discharge_coefficient:g}); the analysis uses the value of the case file.", ""]
+    header = "| Metric | Unit | Value |"
+    if sensitivity is not None:
+        header += f" Change for ±{offset_uncertainty_pa:g} Pa |"
+    lines += ["## Results", "", header, "|---|---|---|" + ("---|" if sensitivity is not None else "")]
+
+    def shown(value: float, factor: float) -> str:
+        return "–" if not math.isfinite(value) else f"{value * factor:.4g}"
+
     for key, label, unit, factor in _PRE_CHAMBER_DISPLAY:
-        v = values[key]
-        lines.append(f"| {label} | {unit} | {'–' if not math.isfinite(v) else f'{v * factor:.4g}'} |")
+        change = "" if sensitivity is None else f" ±{shown(sensitivity[key], factor)} |"
+        lines.append(f"| {label} | {unit} | {shown(values[key], factor)} |{change}")
     lines.append("")
     if cd_fit is not None:
         lines += [f"Effective discharge coefficient fitted to the traced mass transfer: **{cd_fit:.3f}** "
@@ -685,11 +764,14 @@ def write_pre_chamber_report(
     import pandas as pd
 
     pd.DataFrame([{"metric": k, "label": label, "value_si": values[k], "display_unit": unit,
-                   "value_display": values[k] * f} for k, label, unit, f in _PRE_CHAMBER_DISPLAY]
+                   "value_display": values[k] * f,
+                   **({} if sensitivity is None else {"offset_change_si": sensitivity[k]})}
+                  for k, label, unit, f in _PRE_CHAMBER_DISPLAY]
                  ).to_csv(metrics_path, index=False)
     return PreChamberReport(
         case=loaded, result=result, metrics=metrics, discharge_coefficient_estimate=cd_fit,
         markdown=markdown, report_path=report_path, metrics_path=metrics_path, figure_path=figure_path,
+        pressure_offset=offset, offset_sensitivity=sensitivity,
     )
 
 

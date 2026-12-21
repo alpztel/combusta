@@ -265,3 +265,36 @@ def compute_cv(temperature_k: ArrayLike, mixture: NASAGasMixture = DRY_AIR) -> F
 def compute_gamma(temperature_k: ArrayLike, mixture: NASAGasMixture = DRY_AIR) -> FloatArray:
     """Vectorized specific heat ratio $\\gamma(T) = c_p(T)/c_v(T)$ [-] for ``mixture``."""
     return mixture.gamma(temperature_k)
+
+
+class _ScalarNasa:
+    """Plain-float NASA 7-coefficient evaluation of one mixture (same formulas as NASAGasMixture)."""
+
+    def __init__(self, mixture: NASAGasMixture) -> None:
+        self.r = mixture.specific_gas_constant
+        self.lo = tuple(float(c) for c in mixture.low_coeffs)
+        self.hi = tuple(float(c) for c in mixture.high_coeffs)
+        self.t_mid = float(mixture.t_mid_k)
+
+    def _c(self, t: float) -> tuple[float, ...]:
+        if not 200.0 <= t <= 6000.0:
+            raise PhysicalBoundsError("Temperature outside NASA 7-term validity range [200 K, 6000 K].")
+        return self.lo if t < self.t_mid else self.hi
+
+    def cp(self, t: float) -> float:
+        c = self._c(t)
+        return self.r * (c[0] + t * (c[1] + t * (c[2] + t * (c[3] + t * c[4]))))
+
+    def cv(self, t: float) -> float:
+        return self.cp(t) - self.r
+
+    def gamma(self, t: float) -> float:
+        cp = self.cp(t)
+        return cp / (cp - self.r)
+
+    def enthalpy(self, t: float) -> float:
+        c = self._c(t)
+        return self.r * (t * (c[0] + t * (0.5 * c[1] + t * (c[2] / 3.0 + t * (0.25 * c[3] + 0.2 * c[4] * t)))) + c[5])
+
+    def internal_energy(self, t: float) -> float:
+        return self.enthalpy(t) - self.r * t

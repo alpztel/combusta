@@ -74,9 +74,10 @@ quantities are less sensitive.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass
 import math
-from typing import Literal, TypeAlias
+from typing import Final, Literal, TypeAlias
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -87,7 +88,7 @@ from combusta.exceptions import PhysicalBoundsError
 from combusta.signal.filtering import compute_derivative
 from combusta.thermo.fuels import blend_burned_unburned
 from combusta.thermo.heat_release import REFERENCE_TEMPERATURE_K, extract_burn_fractions
-from combusta.thermo.nasa_polynomials import NASAGasMixture
+from combusta.thermo.nasa_polynomials import NASAGasMixture, _ScalarNasa
 
 FloatArray: TypeAlias = NDArray[np.float64]
 MassSource: TypeAlias = Literal["trace", "orifice"]
@@ -381,6 +382,60 @@ def _as_trace(values: ArrayLike, shape: tuple[int, ...], name: str, *, positive:
     return arr
 
 
+class _ScalarSpline:
+    """Plain-float evaluation of a cubic spline (same values as ``CubicSpline``)."""
+
+    def __init__(self, x: FloatArray, y: FloatArray) -> None:
+        self.x: list[float] = x.tolist()
+        self.c: list[list[float]] = np.asarray(CubicSpline(x, y).c).T.tolist()
+        self.last = len(self.x) - 2
+
+    def __call__(self, x: float) -> float:
+        i = min(max(bisect_right(self.x, x) - 1, 0), self.last)
+        d = x - self.x[i]
+        c3, c2, c1, c0 = self.c[i]
+        return ((c3 * d + c2) * d + c1) * d + c0
+
+
+class _ScalarLinear:
+    """Plain-float linear interpolation inside the grid (same values as ``numpy.interp``)."""
+
+    def __init__(self, x: FloatArray, y: FloatArray) -> None:
+        self.x: list[float] = x.tolist()
+        self.y: list[float] = y.tolist()
+        self.last = len(self.x) - 2
+
+    def __call__(self, x: float) -> float:
+        i = min(max(bisect_right(self.x, x) - 1, 0), self.last)
+        return self.y[i] + (self.y[i + 1] - self.y[i]) * (x - self.x[i]) / (self.x[i + 1] - self.x[i])
+
+
+class _ScalarZoneGas:
+    """Plain-float counterpart of :class:`_ZoneGas`: gas constant, gamma, and temperature."""
+
+    def __init__(self, gas: _ZoneGas) -> None:
+        self.unburned = _ScalarNasa(gas.unburned)
+        self.burned = None if gas.burned is None else _ScalarNasa(gas.burned)
+
+    def state(self, y: float, pv_per_mass: float) -> tuple[float, float, float]:
+        """$(R, \\gamma, T)$ at burned fraction ``y`` and $pV/m = RT$."""
+        gas_u, gas_b = self.unburned, self.burned
+        if gas_b is None:
+            t = pv_per_mass / gas_u.r
+            return gas_u.r, gas_u.gamma(t), t
+        r = (1.0 - y) * gas_u.r + y * gas_b.r
+        t = pv_per_mass / r
+        cp = (1.0 - y) * gas_u.cp(t) + y * gas_b.cp(t)
+        return r, cp / (cp - r), t
+
+
+def _scalar_flow_function(ratio: float, gamma: float) -> float:
+    """Plain-float :func:`_flow_function`."""
+    r = max(ratio, (2.0 / (gamma + 1.0)) ** (gamma / (gamma - 1.0)))
+    head = 2.0 * gamma / (gamma - 1.0) * (1.0 - r ** ((gamma - 1.0) / gamma))
+    return r ** (1.0 / gamma) * math.sqrt(max(head, 0.0))
+
+
 def _integrate_pc_mass(
     theta: FloatArray,
     p_pc: FloatArray,
@@ -403,22 +458,24 @@ def _integrate_pc_mass(
     # Uniform initial temperature: m_i = p_i V_i / (R_i T0) with m_pc + m_mc = m_total.
     t0 = (p_pc[0] * geometry.volume_m3 / r_pc0 + p_mc[0] * v_mc[0] / r_mc0) / trapped_mass_kg
     m_pc0 = p_pc[0] * geometry.volume_m3 / (r_pc0 * t0)
-    s_pc, s_mc, s_v = CubicSpline(theta, p_pc), CubicSpline(theta, p_mc), CubicSpline(theta, v_mc)
-    area_cd = geometry.discharge_coefficient * geometry.flow_area_m2
+    s_pc, s_mc, s_v = _ScalarSpline(theta, p_pc), _ScalarSpline(theta, p_mc), _ScalarSpline(theta, v_mc)
+    b_pc, b_mc = _ScalarLinear(theta, y_pc), _ScalarLinear(theta, y_mc)
+    zone_pc, zone_mc = _ScalarZoneGas(gas_pc), _ScalarZoneGas(gas_mc)
+    area_cd = geometry.discharge_coefficient * geometry.flow_area_m2 / (6.0 * rpm)
+    v_pc = geometry.volume_m3
 
+    # Plain floats: the solver calls this up to 1e5 times for noisy pressure traces.
     def rhs(th: float, y: FloatArray) -> list[float]:
         m_pc = float(y[0])
         m_mc = trapped_mass_kg - m_pc
         if m_pc <= 0.0 or m_mc <= 0.0:
-            raise PhysicalBoundsError("Orifice integration produced a non-positive zone mass.")
-        pp, pm = np.array([float(s_pc(th))]), np.array([float(s_mc(th))])
-        yp, ym = np.array([np.interp(th, theta, y_pc)]), np.array([np.interp(th, theta, y_mc)])
-        r_p, r_m = gas_pc.r(yp), gas_mc.r(ym)
-        tp = pp * geometry.volume_m3 / (m_pc * r_p)
-        tm = pm * float(s_v(th)) / (m_mc * r_m)
-        x = _transfer(pp, tp, pm, tm, gamma_pc=gas_pc.properties(tp, yp).gamma,
-                      gamma_mc=gas_mc.properties(tm, ym).gamma, r_pc=r_p, r_mc=r_m, area_cd=area_cd, rpm=rpm)
-        return [-float(x[0])]
+            raise PhysicalBoundsError("The orifice integration produced a non-positive zone mass.")
+        pp, pm = s_pc(th), s_mc(th)
+        if pp >= pm:
+            r, gamma, t = zone_pc.state(b_pc(th), pp * v_pc / m_pc)
+            return [-area_cd * pp / math.sqrt(r * t) * _scalar_flow_function(pm / pp, gamma)]
+        r, gamma, t = zone_mc.state(b_mc(th), pm * s_v(th) / m_mc)
+        return [area_cd * pm / math.sqrt(r * t) * _scalar_flow_function(pp / pm, gamma)]
 
     try:
         sol = solve_ivp(rhs, (float(theta[0]), float(theta[-1])), [m_pc0], t_eval=theta,
@@ -657,6 +714,160 @@ def _burned_fraction(theta: FloatArray, dy_dtheta: FloatArray) -> FloatArray:
     """Cumulative burned fraction from $y = 0$ at the first sample, clipped to [0, 1]."""
     y = cumulative_trapezoid(dy_dtheta, theta, initial=0)
     return np.asarray(np.clip(y, 0.0, 1.0), dtype=np.float64)
+
+
+MIN_OFFSET_WINDOW_SAMPLES: Final[int] = 10
+"""Smallest number of samples accepted for :func:`estimate_pressure_offset`."""
+
+
+@dataclass(frozen=True, slots=True)
+class PressureOffsetEstimate:
+    """Result of :func:`estimate_pressure_offset`.
+
+    Attributes
+    ----------
+    offset_pa : float
+        Constant part of the measured $p_{pc} - p_{mc}$ that the orifice flow does not
+        explain [Pa]. Subtract it from the pre-chamber pressure.
+    standard_uncertainty_pa : float
+        Standard uncertainty of the offset from the scatter of the fit [Pa]. It assumes
+        independent sample noise and does not contain errors of the model.
+    effective_discharge_coefficient : float
+        $C_D$ that makes the slope of the fit equal to one [-].
+    residual_rms_pa : float
+        Root-mean-square residual of the fit [Pa].
+    window_deg : tuple[float, float]
+        Crank-angle window of the fit [deg ATDC].
+    """
+
+    offset_pa: float
+    standard_uncertainty_pa: float
+    effective_discharge_coefficient: float
+    residual_rms_pa: float
+    window_deg: tuple[float, float]
+
+
+def estimate_pressure_offset(
+    crank_angle_deg: ArrayLike,
+    pre_chamber_pressure_pa: ArrayLike,
+    main_chamber_pressure_pa: ArrayLike,
+    main_chamber_volume_m3: ArrayLike,
+    geometry: PreChamberGeometry,
+    *,
+    rpm: float,
+    mixture: NASAGasMixture,
+    trapped_mass_kg: float,
+    window_deg: tuple[float, float],
+) -> PressureOffsetEstimate:
+    """Constant offset between the two pressure traces from the compression stroke.
+
+    Before combustion the pre-chamber is a rigid volume filled through the orifices. Its
+    pressure rise fixes the inflow without using the small pressure difference,
+
+    $$\\dot m = \\frac{V_{pc}}{\\gamma R T_{mc}} \\frac{dp}{dt},$$
+
+    (module docstring, energy balance with $dQ = 0$ and inflow at the main-chamber
+    temperature). Inverting the orifice flow gives the pressure difference
+    $\\Delta p_m(\\theta)$ that drives this inflow. The measured difference is then fitted by
+    least squares to $\\Delta p = \\delta + k\\,\\Delta p_m$, where $\\delta$ is the offset. Because
+    $\\Delta p_m \\propto C_D^{-2}$ for small pressure differences, $k$ absorbs an error of the
+    declared discharge coefficient, $C_{D,\\mathrm{eff}} = C_D / \\sqrt{k}$, and the offset does not
+    depend on it. $dp/dt$ comes from a second-order polynomial of $\\ln p_{mc}$ in
+    $\\ln V_{mc}$ over the window, so that noise is not differentiated.
+
+    The method is derived for Combusta. It neglects wall heat transfer in the pre-chamber
+    and needs a window without combustion; a long window that starts soon after intake
+    valve closing separates $\\delta$ from $k$ best.
+
+    Parameters
+    ----------
+    crank_angle_deg, pre_chamber_pressure_pa, main_chamber_pressure_pa, main_chamber_volume_m3 : ArrayLike
+        Traces on a common grid [deg ATDC, Pa, Pa, m^3].
+    geometry : PreChamberGeometry
+        Pre-chamber volume and orifices.
+    rpm : float
+        Engine speed [rev/min].
+    mixture : NASAGasMixture
+        Unburned charge of both volumes.
+    trapped_mass_kg : float
+        Mass in both volumes [kg].
+    window_deg : tuple[float, float]
+        Window after intake valve closing and before ignition [deg ATDC]; required, since
+        Combusta does not know either angle.
+
+    Raises
+    ------
+    ValueError
+        Window outside the trace, too short, or not within the compression stroke.
+    PhysicalBoundsError
+        The measured difference does not follow the orifice model ($k \\le 0$).
+    """
+    theta = np.asarray(crank_angle_deg, dtype=np.float64)
+    if theta.ndim != 1 or theta.size < 5 or np.any(np.diff(theta) <= 0.0):
+        raise ValueError("crank_angle_deg must be strictly increasing with at least 5 samples.")
+    p_pc = _as_trace(pre_chamber_pressure_pa, theta.shape, "pre_chamber_pressure_pa", positive=True)
+    p_mc = _as_trace(main_chamber_pressure_pa, theta.shape, "main_chamber_pressure_pa", positive=True)
+    v_mc = _as_trace(main_chamber_volume_m3, theta.shape, "main_chamber_volume_m3", positive=True)
+    if not (np.isfinite(rpm) and rpm > 0.0 and np.isfinite(trapped_mass_kg) and trapped_mass_kg > 0.0):
+        raise PhysicalBoundsError("rpm and trapped_mass_kg must be finite and > 0.")
+    start, end = float(window_deg[0]), float(window_deg[1])
+    if not start < end:
+        raise ValueError("window_deg must be an increasing pair.")
+    if start < theta[0] or end > theta[-1]:
+        raise ValueError(f"window_deg must lie inside the trace [{theta[0]:g}, {theta[-1]:g}] deg.")
+    sel = (theta >= start) & (theta <= end)
+    if int(np.count_nonzero(sel)) < MIN_OFFSET_WINDOW_SAMPLES:
+        raise ValueError(f"window_deg holds fewer than {MIN_OFFSET_WINDOW_SAMPLES} samples.")
+    v = v_mc[sel]
+    if np.any(np.diff(v) >= 0.0):
+        raise ValueError("window_deg must lie within the compression stroke (falling main-chamber volume).")
+
+    x = np.log(v)
+    x0 = float(x.mean())
+    fit = np.polynomial.Polynomial.fit(x - x0, np.log(p_mc[sel]), 2)
+    p = np.exp(fit(x - x0))
+    dp_dt = p * fit.deriv()(x - x0) * compute_derivative(theta, v_mc)[sel] / v * 6.0 * rpm
+
+    r, v_pc = mixture.specific_gas_constant, geometry.volume_m3
+    t = p * (v + v_pc) / (trapped_mass_kg * r)
+    gamma = mixture.gamma(t)
+    demand = v_pc * dp_dt / (gamma * r * t) / (
+        geometry.discharge_coefficient * geometry.flow_area_m2 * p / np.sqrt(r * t))
+    ratio = _inverse_flow_function(demand, gamma)
+    dp_model = -p * (1.0 - ratio)
+
+    measured = (p_pc - p_mc)[sel]
+    design = np.column_stack([np.ones_like(dp_model), dp_model])
+    (offset, slope), *_ = np.linalg.lstsq(design, measured, rcond=None)
+    if not slope > 0.0:
+        raise PhysicalBoundsError(
+            "The pressure difference does not follow the orifice model during compression: the pre-chamber "
+            "pressure must lag behind the main chamber. Check the assignment of the traces and the window."
+        )
+    residual = measured - design @ np.array([offset, slope])
+    variance = float(residual @ residual) / (measured.size - 2)
+    covariance = np.linalg.inv(design.T @ design) * variance
+    return PressureOffsetEstimate(
+        offset_pa=float(offset),
+        standard_uncertainty_pa=math.sqrt(float(covariance[0, 0])),
+        effective_discharge_coefficient=geometry.discharge_coefficient / math.sqrt(float(slope)),
+        residual_rms_pa=math.sqrt(float(np.mean(residual**2))),
+        window_deg=(start, end),
+    )
+
+
+def _inverse_flow_function(value: FloatArray, gamma: FloatArray) -> FloatArray:
+    """Pressure ratio of subsonic flow with the given :func:`_flow_function` value, by bisection."""
+    lo, hi = critical_pressure_ratio(gamma), np.ones_like(gamma)
+    if np.any(value < 0.0) or np.any(value > _flow_function(lo, gamma)):
+        raise PhysicalBoundsError(
+            "The orifices cannot pass the inflow that the pressure rise needs. Check the orifice area and the window."
+        )
+    for _ in range(60):
+        mid = 0.5 * (lo + hi)
+        above = _flow_function(mid, gamma) > value
+        lo, hi = np.where(above, mid, lo), np.where(above, hi, mid)
+    return np.asarray(0.5 * (lo + hi), dtype=np.float64)
 
 
 def estimate_discharge_coefficient(
