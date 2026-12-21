@@ -35,6 +35,7 @@ from combusta.thermo.heat_transfer import (
     HeatTransferResult,
     HohenbergCorrelation,
     WoschniCorrelation,
+    WallHeatTransfer,
     compute_hohenberg_heat_transfer,
     compute_woschni_heat_transfer,
 )
@@ -94,6 +95,7 @@ __all__ = [
     "compute_gamma",
     "composition_change_factor",
     "compute_heat_release",
+    "WallHeatTransfer",
     "compute_hohenberg_heat_transfer",
     "compute_imep",
     "compute_kinematics",

@@ -34,6 +34,7 @@ from combusta.exceptions import PhysicalBoundsError
 from combusta.prechamber import PreChamberGeometry, transfer_rate
 from combusta.thermo.fuels import Fuel, make_product_mixture, make_reactant_mixture
 from combusta.thermo.heat_release import REFERENCE_TEMPERATURE_K
+from combusta.thermo.heat_transfer import WallHeatTransfer
 from combusta.thermo.kinematics import SliderCrankGeometry
 from combusta.thermo.nasa_polynomials import NASAGasMixture
 
@@ -85,6 +86,8 @@ def manufactured_cycle(
     wiebe_form_factor: float = 2.0,
     combustion_efficiency: float = 1.0,
     wall_heat_loss_j: float = 0.0,
+    wall_heat_transfer: WallHeatTransfer | None = None,
+    wall_temperature_k: float | None = None,
     theta_range_deg: tuple[float, float] = (-180.0, 180.0),
     resolution_deg: float = 0.5,
     ignition_timing_deg: float | None = None,
@@ -122,6 +125,12 @@ def manufactured_cycle(
         Total wall heat loss [J], released as a Gaussian centred 10 deg after the
         combustion start with a 25 deg standard deviation (a prescribed shape, not a
         heat-transfer model).
+    wall_heat_transfer : WallHeatTransfer | None, optional
+        Instead of ``wall_heat_loss_j``: lose heat by this correlation, evaluated with the
+        state of the forward integration. Needs ``wall_temperature_k``. The Woschni
+        reference state is the start of the cycle.
+    wall_temperature_k : float | None, optional
+        Wall temperature [K], stored in the operating point.
     theta_range_deg : tuple[float, float], default=(-180, 180)
         Closed-cycle crank-angle range [deg ATDC].
     resolution_deg : float, default=0.5
@@ -135,6 +144,11 @@ def manufactured_cycle(
         raise PhysicalBoundsError("combustion_efficiency must lie in (0, 1].")
     if combustion_duration_deg <= 0.0 or resolution_deg <= 0.0 or wall_heat_loss_j < 0.0:
         raise PhysicalBoundsError("Duration and resolution must be > 0 and wall heat loss >= 0.")
+    if wall_heat_transfer is not None:
+        if wall_heat_loss_j > 0.0 or wall_temperature_k is None:
+            raise ValueError("wall_heat_transfer needs wall_temperature_k and excludes wall_heat_loss_j.")
+        if wall_heat_transfer.reference_angle_deg not in (None, theta_range_deg[0]):
+            raise ValueError("The reference state of a manufactured cycle is its first crank angle.")
     theta = np.arange(theta_range_deg[0], theta_range_deg[1] + 0.5 * resolution_deg, resolution_deg)
     kin = geometry.evaluate(theta)
     unburned = make_reactant_mixture(fuel, lambda_air)
@@ -159,7 +173,14 @@ def manufactured_cycle(
             return 0.0
         return q_total * a * (m + 1.0) / dur * u**m * math.exp(-a * u ** (m + 1.0)) / norm
 
-    def dq_w(th: float) -> float:
+    correlation = None
+    if wall_heat_transfer is not None and wall_temperature_k is not None:
+        correlation = _ScalarWallLoss(wall_heat_transfer, geometry, rpm=rpm, wall_temperature_k=wall_temperature_k,
+                                      p_ref_pa=p_ivc_pa, v_ref_m3=float(kin.volume_m3[0]), t_ref_k=t_ivc_k)
+
+    def dq_w(th: float, p: float, v: float, t: float) -> float:
+        if correlation is not None:
+            return correlation(p, v, t)
         return w_scale * math.exp(-0.5 * ((th - w_mu) / w_sigma) ** 2)
 
     r_u, r_b = unburned.specific_gas_constant, burned.specific_gas_constant
@@ -181,7 +202,7 @@ def manufactured_cycle(
         # the composition, dx = dQ_ch / (m dh_ref); the pressure responds through
         # D = u_u - u_b + c_v T (R_b - R_u) / R (see composition_change_factor).
         d = (gas_u.enthalpy(t) - r_u * t) - (gas_b.enthalpy(t) - r_b * t) + cv * t * (r_b - r_u) / r_mix
-        return [((g - 1.0) * (dq_g(th) * d / dh_ref - dq_w(th)) - g * float(y[0]) * dv) / v]
+        return [((g - 1.0) * (dq_g(th) * d / dh_ref - dq_w(th, float(y[0]), v, t)) - g * float(y[0]) * dv) / v]
 
     sol = solve_ivp(
         rhs, (float(theta[0]), float(theta[-1])), [p_ivc_pa], t_eval=theta,
@@ -194,7 +215,8 @@ def manufactured_cycle(
     r_arr = (1.0 - xb_arr) * r_u + xb_arr * r_b
     temperature = pressure * kin.volume_m3 / (mass * r_arr)
     dqg = np.array([dq_g(float(th)) for th in theta])
-    dqw = w_scale * np.exp(-0.5 * ((theta - w_mu) / w_sigma) ** 2)
+    dqw = np.array([dq_w(float(th), float(p), float(v), float(t))
+                    for th, p, v, t in zip(theta, pressure, kin.volume_m3, temperature)])
 
     case = EngineCase(
         name=name,
@@ -208,6 +230,7 @@ def manufactured_cycle(
             intake_pressure_pa=p_ivc_pa,
             intake_temperature_k=t_ivc_k,
             ignition_timing_deg=ignition_timing_deg,
+            wall_temperature_k=wall_temperature_k,
         ),
         trace=CycleTrace(
             crank_angle_deg=theta,
@@ -326,6 +349,9 @@ def write_case_directory(
         f"format = {_toml_value(trace_format)}",
         f"wall_heat_loss_sign = {wall_heat_loss_sign!r}",
     ]
+    if case.wall_heat_transfer is not None:
+        settings = ((f.name, getattr(case.wall_heat_transfer, f.name)) for f in fields(case.wall_heat_transfer))
+        toml += ["", "[wall_heat_transfer]"] + [f"{k} = {_toml_value(v)}" for k, v in settings if v is not None]
     if case.scalars:
         toml += ["", "[scalars]"] + [f"{_toml_value(k)} = {float(v)!r}" for k, v in case.scalars.items()]
     if case.emissions_kg_per_cycle:
@@ -425,6 +451,32 @@ class _ScalarNasa:
 
     def internal_energy(self, t: float) -> float:
         return self.enthalpy(t) - self.r * t
+
+
+class _ScalarWallLoss:
+    """Plain-float Woschni or Hohenberg loss rate [J/deg] (same formulas as WallHeatTransfer.loss_rate)."""
+
+    def __init__(self, model: WallHeatTransfer, geometry: SliderCrankGeometry, *, rpm: float,
+                 wall_temperature_k: float, p_ref_pa: float, v_ref_m3: float, t_ref_k: float) -> None:
+        self.model, self.rpm, self.t_wall = model, rpm, wall_temperature_k
+        self.bore = geometry.bore_m
+        self.a_p = geometry.piston_area_m2
+        self.crown = 2.0 * geometry.crown_area_multiplier * self.a_p
+        self.v_d = geometry.displaced_volume_m3
+        self.s_p = geometry.stroke_m * rpm / 30.0
+        self.p_ref, self.v_ref, self.t_ref = p_ref_pa, v_ref_m3, t_ref_k
+
+    def __call__(self, p: float, v: float, t: float) -> float:
+        p_bar = p * 1.0e-5
+        if self.model.motored_exponent is None:
+            h = 130.0 * v**-0.06 * p_bar**0.8 * t**-0.4 * (self.s_p + 1.4) ** 0.8
+        else:
+            motored = self.p_ref * (self.v_ref / v) ** self.model.motored_exponent
+            w = (2.28 * self.s_p + 0.308 * self.model.swirl_velocity_m_s
+                 + 3.24e-3 * self.v_d * self.t_ref / (self.p_ref * self.v_ref) * max(p - motored, 0.0))
+            h = 130.0 * self.bore**-0.2 * p_bar**0.8 * t**-0.53 * w**0.8
+        area = self.crown + math.pi * self.bore * v / self.a_p
+        return self.model.multiplier * h * area * (t - self.t_wall) / (6.0 * self.rpm)
 
 
 class _ScalarSliderCrank:

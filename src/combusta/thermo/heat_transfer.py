@@ -10,11 +10,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
 
 from combusta.exceptions import PhysicalBoundsError
+from combusta.thermo.kinematics import SliderCrankGeometry
 
 FloatArray = NDArray[np.float64]
 
@@ -274,3 +276,97 @@ def compute_hohenberg_heat_transfer(
         c2=c2,
     )
     return model.evaluate(pressure_pa, volume_m3, temperature_k, wall_area_m2)
+
+
+@dataclass(frozen=True, slots=True)
+class WallHeatTransfer:
+    """Choice of a wall heat-loss correlation for the analysis of a case.
+
+    Used when a case has no traced wall heat loss. The correlations carry their published
+    constants; ``multiplier`` scales the heat-transfer coefficient and has to come from a
+    known heat loss of the engine, so 1 means *not calibrated*.
+
+    Parameters
+    ----------
+    model : {"woschni", "hohenberg"}
+        :class:`WoschniCorrelation` or :class:`HohenbergCorrelation`.
+    multiplier : float, default=1.0
+        Factor on the heat-transfer coefficient [-].
+    motored_exponent : float | None
+        Woschni only, and required there: polytropic exponent $n$ of the motored pressure
+        $P_m = P_r (V_r / V)^n$ in the combustion term [-].
+    reference_angle_deg : float | None
+        Woschni only: crank angle of the reference state $(P_r, V_r, T_r)$ [deg ATDC], after
+        intake valve closing and before combustion. Defaults to the start of the trace, or
+        -180 deg for a trace that starts earlier.
+    swirl_velocity_m_s : float, default=0.0
+        Woschni only: swirl velocity $v_u$ [m/s].
+    """
+
+    model: Literal["woschni", "hohenberg"]
+    multiplier: float = 1.0
+    motored_exponent: float | None = None
+    reference_angle_deg: float | None = None
+    swirl_velocity_m_s: float = 0.0
+
+    def __post_init__(self) -> None:
+        if self.model not in ("woschni", "hohenberg"):
+            raise ValueError(f"model must be 'woschni' or 'hohenberg', got {self.model!r}.")
+        if not math.isfinite(self.multiplier) or self.multiplier <= 0.0:
+            raise PhysicalBoundsError(f"multiplier must be finite and > 0, got {self.multiplier}.")
+        if self.model == "hohenberg":
+            if self.motored_exponent is not None or self.reference_angle_deg is not None or self.swirl_velocity_m_s:
+                raise ValueError("motored_exponent, reference_angle_deg, and swirl_velocity_m_s belong to the "
+                                 "woschni model only.")
+            return
+        if self.motored_exponent is None:
+            raise ValueError("The woschni model needs motored_exponent for the motored pressure in its combustion term.")
+        if not math.isfinite(self.motored_exponent) or self.motored_exponent <= 1.0:
+            raise PhysicalBoundsError(f"motored_exponent must be finite and > 1, got {self.motored_exponent}.")
+        if self.reference_angle_deg is not None and not math.isfinite(self.reference_angle_deg):
+            raise PhysicalBoundsError("reference_angle_deg must be finite.")
+        if not math.isfinite(self.swirl_velocity_m_s) or self.swirl_velocity_m_s < 0.0:
+            raise PhysicalBoundsError("swirl_velocity_m_s must be finite and >= 0.")
+
+    def loss_rate(
+        self,
+        crank_angle_deg: FloatArray,
+        pressure_pa: FloatArray,
+        volume_m3: FloatArray,
+        temperature_k: FloatArray,
+        *,
+        geometry: SliderCrankGeometry,
+        rpm: float,
+        wall_temperature_k: float,
+    ) -> FloatArray:
+        """Wall heat-loss rate $dQ_w/d\\theta$ [J/deg], positive for heat leaving the gas."""
+        theta = np.asarray(crank_angle_deg, dtype=np.float64)
+        p = np.asarray(pressure_pa, dtype=np.float64)
+        v = np.asarray(volume_m3, dtype=np.float64)
+        t = np.asarray(temperature_k, dtype=np.float64)
+        area = geometry.evaluate(theta).wall_area_m2
+        if self.model == "hohenberg":
+            result = compute_hohenberg_heat_transfer(p, v, t, area, stroke_m=geometry.stroke_m, rpm=rpm,
+                                                     wall_temp_k=wall_temperature_k)
+        else:
+            assert self.motored_exponent is not None
+            angle = max(float(theta[0]), -180.0) if self.reference_angle_deg is None else self.reference_angle_deg
+            if not theta[0] <= angle <= theta[-1]:
+                raise ValueError(f"reference_angle_deg = {angle:g} lies outside the trace.")
+            i = int(np.argmin(np.abs(theta - angle)))
+            result = compute_woschni_heat_transfer(
+                p, t, area, bore_m=geometry.bore_m, stroke_m=geometry.stroke_m, rpm=rpm,
+                wall_temp_k=wall_temperature_k, displaced_volume_m3=geometry.displaced_volume_m3,
+                motored_pressure_pa=p[i] * (v[i] / v) ** self.motored_exponent,
+                p_ref_pa=float(p[i]), v_ref_m3=float(v[i]), t_ref_k=float(t[i]),
+                swirl_velocity_m_s=self.swirl_velocity_m_s,
+            )
+        return np.asarray(self.multiplier * result.dq_ht_j_per_deg, dtype=np.float64)
+
+    def describe(self, wall_temperature_k: float) -> str:
+        """One sentence for notes and reports: correlation, settings, and calibration state."""
+        text = f"Wall heat loss from the {self.model.capitalize()} correlation, multiplier {self.multiplier:g}, "
+        if self.motored_exponent is not None:
+            text += f"motored exponent {self.motored_exponent:g}, "
+        text += f"wall temperature {wall_temperature_k:g} K"
+        return text + ("; original constants, not calibrated for this engine." if self.multiplier == 1.0 else ".")

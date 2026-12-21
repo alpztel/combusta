@@ -131,7 +131,9 @@ def _data_checks(loaded: Sequence[LoadedCase], reported_keys: set[str]) -> list[
         if case.operating_point.lambda_air is None:
             warnings.append(f"{case.name}: no lambda_air; dry-air properties with frozen composition are used.")
         if case.trace.wall_heat_loss_j_per_deg is None:
-            warnings.append(f"{case.name}: {MISSING_WALL_LOSS_NOTE[0].lower()}{MISSING_WALL_LOSS_NOTE[1:]}")
+            model, t_wall = case.wall_heat_transfer, case.operating_point.wall_temperature_k
+            note = MISSING_WALL_LOSS_NOTE if model is None or t_wall is None else model.describe(t_wall)
+            warnings.append(f"{case.name}: {note[0].lower()}{note[1:]}")
     for item in loaded:
         unknown = sorted(set(item.uncertainties) - reported_keys)
         if unknown:
@@ -595,6 +597,8 @@ def _pre_chamber_checks(loaded: LoadedCase, result: PreChamberResult) -> list[st
     if missing:
         checks.append(f"No wall heat-loss data for the {' and the '.join(missing)}: the loss is taken as zero, "
                       "so the gross heat release there is too low by the actual loss.")
+    if missing and loaded.case.wall_heat_transfer is not None:
+        checks.append("The [wall_heat_transfer] table is not used by the two-volume analysis.")
     return checks
 
 

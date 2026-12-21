@@ -39,7 +39,7 @@ Example::
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 import hashlib
 import math
 from pathlib import Path
@@ -68,6 +68,7 @@ from combusta.thermo.fuels import (
     N_DODECANE,
     Fuel,
 )
+from combusta.thermo.heat_transfer import WallHeatTransfer
 from combusta.thermo.kinematics import SliderCrankGeometry
 
 FloatArray: TypeAlias = NDArray[np.float64]
@@ -94,7 +95,7 @@ FUEL_ALIASES: Final[Mapping[str, Fuel]] = {
 _TOP_LEVEL_KEYS: Final[frozenset[str]] = frozenset({
     "name", "source", "description", "configuration", "geometry", "operating_point", "trace",
     "scalars", "emissions_kg_per_cycle", "emissions_ppm", "uncertainty", "metadata", "pre_chamber",
-    "measurement",
+    "measurement", "wall_heat_transfer",
 })
 _TRACE_KEYS: Final[frozenset[str]] = frozenset({"file", "format", "wall_heat_loss_sign", "columns"})
 _PRE_CHAMBER_KEYS: Final[frozenset[str]] = frozenset({
@@ -372,6 +373,7 @@ def load_case(path: str | Path) -> LoadedCase:
             scalars=_numbers(_table(data, "scalars", where, required=False), f"{where} [scalars]"),
             emissions_kg_per_cycle=emissions,
             metadata=metadata,
+            wall_heat_transfer=_wall_heat_transfer(data, where),
         )
     except (ValueError, CombustaError) as exc:
         raise CaseFileError(f"{where}: {exc}") from exc
@@ -381,11 +383,7 @@ def load_case(path: str | Path) -> LoadedCase:
     pre_chamber = _pre_chamber(data, where, case_file, trace_file, theta, sign)
     if pre_chamber is not None:
         metadata_extra = {"pre_chamber_file": str(pre_chamber.file), "pre_chamber_sha256": pre_chamber.sha256}
-        case = EngineCase(
-            name=case.name, geometry=case.geometry, operating_point=case.operating_point, trace=case.trace,
-            source=case.source, scalars=case.scalars, emissions_kg_per_cycle=case.emissions_kg_per_cycle,
-            metadata={**case.metadata, **metadata_extra},
-        )
+        case = replace(case, metadata={**case.metadata, **metadata_extra})
 
     return LoadedCase(
         case=case,
@@ -431,6 +429,18 @@ def _emissions(data: Mapping[str, Any], where: str, op: OperatingPoint) -> tuple
         )
         sources[species] = f"{value:g} ppm ({basis})"
     return masses, sources
+
+
+def _wall_heat_transfer(data: Mapping[str, Any], where: str) -> WallHeatTransfer | None:
+    """Read the optional ``[wall_heat_transfer]`` table."""
+    table = dict(_table(data, "wall_heat_transfer", where, required=False))
+    if not table:
+        return None
+    w_where = f"{where} [wall_heat_transfer]"
+    if "model" not in table:
+        raise CaseFileError(f"{w_where}: 'model' is required (\"woschni\" or \"hohenberg\").")
+    model = table.pop("model")
+    return _build(WallHeatTransfer, {"model": model, **_numbers(table, w_where)}, w_where)
 
 
 def _measurement(data: Mapping[str, Any], where: str) -> PressureMeasurementUncertainty | None:
