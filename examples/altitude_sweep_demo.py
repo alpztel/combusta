@@ -27,6 +27,7 @@ Model chain, evaluated at 0 ft, 15,000 ft and 30,000 ft (ISO 2533 atmosphere):
 
 from __future__ import annotations
 
+import argparse
 import math
 import sys
 from dataclasses import dataclass
@@ -350,8 +351,11 @@ def print_summary(cases: list[AltitudeCase], tip_times: list[float | None]) -> N
     print()
 
 
-def main() -> None:
-    """Run the three altitude cases and export the figures to ``assets/``."""
+def main(argv: list[str] | None = None) -> None:
+    """Run the three altitude cases and export the figures (default: ``assets/``)."""
+    parser = argparse.ArgumentParser(description="Synthetic aero-diesel altitude sweep.")
+    parser.add_argument("--out", type=Path, default=_REPO_ROOT / "assets", help="Directory of the figures.")
+    assets: Path = parser.parse_args(argv).out
     rng = np.random.default_rng(42)
     cases = [run_altitude_case(alt, rng) for alt in (0.0, 15_000.0, 30_000.0)]
     sprays = [spray_case(c, rho_sea_level=cases[0].rho_soi_kg_m3) for c in cases]
@@ -363,7 +367,6 @@ def main() -> None:
         f"GCI_fine = {gci.gci_fine_21 * 100:.3f} %\n"
     )
 
-    assets = _REPO_ROOT / "assets"
     assets.mkdir(parents=True, exist_ok=True)
     sl, mid, high = cases
     tag = " (synthetic)"
@@ -399,7 +402,7 @@ def main() -> None:
         save_path=assets / "gci_convergence.png",
     )
     for name in ("thermo_diagnostics", "pv_log_diagram", "altitude_spray_comparison", "gci_convergence"):
-        print(f"  saved assets/{name}.png")
+        print(f"  saved {assets / name}.png")
 
 
 if __name__ == "__main__":

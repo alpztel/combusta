@@ -8,6 +8,7 @@ stored in the repository.
 from __future__ import annotations
 
 import dataclasses
+import functools
 from io import StringIO
 import math
 
@@ -27,7 +28,7 @@ from combusta import (
     manufactured_cycle,
     parse_thermo_csv,
 )
-from combusta.synthetic import _ScalarNasa, _ScalarSliderCrank, _wiebe
+from combusta.synthetic import WIEBE_EFFICIENCY_A, _ScalarNasa, _ScalarSliderCrank, _wiebe
 from combusta.thermo.heat_release import REFERENCE_TEMPERATURE_K, composition_change_factor
 
 
@@ -139,6 +140,7 @@ class TestCrankAngleReferenceWithPinOffset:
             assert dvs == pytest.approx(dv, rel=1e-10, abs=1e-18)
 
 
+@functools.lru_cache(maxsize=None)
 def _energy_conserving_cycle(fuel, lam: float, wall_loss_j: float = 0.0):  # noqa: ANN001, ANN202
     """Forward model in temperature, independent of the factor's closed form.
 
@@ -157,11 +159,15 @@ def _energy_conserving_cycle(fuel, lam: float, wall_loss_j: float = 0.0):  # noq
     r_u, r_b = unburned.specific_gas_constant, burned.specific_gas_constant
 
     def xb(th: float) -> float:
-        return float(_wiebe(np.array([th]), start, dur, 2.0)[0])
+        u = min(max((th - start) / dur, 0.0), 1.0)
+        return (1.0 - math.exp(-WIEBE_EFFICIENCY_A * u**3)) / (1.0 - math.exp(-WIEBE_EFFICIENCY_A))
 
     def dxb(th: float) -> float:
-        h = 1.0e-4
-        return (xb(th + h) - xb(th - h)) / (2.0 * h)
+        u = (th - start) / dur
+        if not 0.0 < u < 1.0:
+            return 0.0
+        a = WIEBE_EFFICIENCY_A
+        return 3.0 * a / dur * u**2 * math.exp(-a * u**3) / (1.0 - math.exp(-a))
 
     def dqw(th: float) -> float:
         return wall_loss_j / (25.0 * math.sqrt(2.0 * math.pi)) * math.exp(-0.5 * ((th - start - 10.0) / 25.0) ** 2)
@@ -176,7 +182,7 @@ def _energy_conserving_cycle(fuel, lam: float, wall_loss_j: float = 0.0):  # noq
         p = m * r * t / v
         return [(-p * dv - dqw(th) - m * du * dxb(th)) / (m * cv)]
 
-    sol = solve_ivp(rhs, (theta[0], theta[-1]), [330.0], t_eval=theta, rtol=1e-11, atol=1e-8, max_step=0.05)
+    sol = solve_ivp(rhs, (theta[0], theta[-1]), [330.0], t_eval=theta, rtol=1e-11, atol=1e-8, max_step=0.5)
     assert sol.success
     t = sol.y[0]
     kin = geom.evaluate(theta)

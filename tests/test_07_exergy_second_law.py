@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
-import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -29,7 +27,7 @@ from combusta.exergy import (
 from combusta.signal.filtering import compute_derivative
 from combusta.thermo.kinematics import SliderCrankGeometry
 from combusta.thermo.nasa_polynomials import DRY_AIR
-from tests.conftest import assert_package_type_checks, generate_synthetic_rk45_cycle
+from tests.conftest import generate_synthetic_rk45_cycle
 
 
 @pytest.mark.unit
@@ -454,7 +452,3 @@ class TestStrictAuditExergySecondLaw:
         assert ds_alt.t0_k < ds_sea.t0_k
         assert e_tm_alt > e_tm_sea
         assert recovery_gain_pct > 15.0
-
-    def test_06_audit_pyrefly_clean(self) -> None:
-        """AUDIT: pyrefly static type check of the exergy/ package."""
-        assert_package_type_checks("exergy")

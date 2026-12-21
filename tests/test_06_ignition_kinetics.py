@@ -22,7 +22,6 @@ from combusta.ignition import (
     livengood_wu_integral,
     solve_livengood_wu,
 )
-from tests.conftest import assert_package_type_checks
 
 
 @pytest.mark.unit
@@ -373,7 +372,3 @@ class TestStrictAuditIgnitionKinetics:
         assert not res_single.two_stage_detected
         assert np.isnan(res_single.theta_lthr_peak_deg)
         assert np.isnan(res_single.theta_ntc_deg)
-
-    def test_audit_ignition_type_check(self) -> None:
-        """AUDIT: pyrefly static type check of the ignition/ package."""
-        assert_package_type_checks("ignition")

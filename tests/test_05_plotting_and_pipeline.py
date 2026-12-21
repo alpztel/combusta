@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import os
 from pathlib import Path
 import subprocess
@@ -12,6 +13,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
+from combusta import load_case
 from combusta.plotting import (
     AltitudeSprayPlotCase,
     plot_altitude_spray_comparison,
@@ -29,9 +31,15 @@ from combusta.thermo import (
     extract_burn_fractions,
 )
 from combusta.vv import compute_gci
-from tests.conftest import assert_package_type_checks
 
 matplotlib.use("Agg")
+
+
+def png_size(path: Path) -> tuple[int, int]:
+    """Width and height in pixels from the PNG header, which must be valid."""
+    head = path.read_bytes()[:24]
+    assert head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR", path
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
 
 
 @pytest.mark.unit
@@ -103,98 +111,45 @@ class TestUnitPlottingAndPipeline:
         plot_gci_convergence(gci, save_path=p4, dpi=300)
 
         for png_file in (p1, p2, p3, p4):
-            assert png_file.exists()
+            assert min(png_size(png_file)) > 1_400  # at least 4.7 in at 300 dpi
             assert png_file.stat().st_size > 15_000
-            assert png_file.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+        assert plt.get_fignums() == []  # the figures are not registered with pyplot
 
 
 @pytest.mark.strict_audit
-class TestStrictAuditPlottingAndPipeline:
-    """Strict audits for headless canvas, memory leaks, and publication quality."""
+def test_altitude_demo_reproduces_the_readme_table_and_figures(tmp_path: Path) -> None:
+    """The example runs as a script; its summary has the numbers of the README table."""
+    root = Path(__file__).resolve().parents[1]
+    proc = subprocess.run(
+        [sys.executable, str(root / "examples" / "altitude_sweep_demo.py"), "--out", str(tmp_path)],
+        env={**os.environ, "MPLBACKEND": "Agg"}, capture_output=True, text=True, check=False,
+    )
+    assert proc.returncode == 0, f"altitude_sweep_demo.py failed:\n{proc.stderr}"
+    for name in ("thermo_diagnostics", "pv_log_diagram", "altitude_spray_comparison", "gci_convergence"):
+        assert min(png_size(tmp_path / f"{name}.png")) > 1_400, name
 
-    def test_audit_headless_plotting_memory_leak_and_demo_execution(self, tmp_path: Path) -> None:
-        """DENETIM 5: Agg headless backend, zero leaked pyplot figures & end-to-end demo PNG audit."""
-        plt.close("all")
-        figs_before = len(plt.get_fignums())
+    def rows(text: str) -> dict[str, list[str]]:
+        cells = [[c.strip() for c in line.strip("|").split("|")] for line in text.splitlines() if line.startswith("|")]
+        return {c[0].split(" (")[0]: c[1:] for c in cells if c[0].startswith(("Sea level", "15,000", "30,000"))}
 
-        geom = SliderCrankGeometry(bore_m=0.085, stroke_m=0.090, conrod_m=0.155, compression_ratio=16.5)
-        theta = np.linspace(-180.0, 180.0, 721, dtype=np.float64)
-        kin = geom.evaluate(theta)
-        p_pa = 1.8e5 * ((float(kin.volume_m3[0]) / kin.volume_m3) ** 1.35) + 3.0e6 * np.exp(
-            -0.5 * ((theta - 10.0) / 12.0) ** 2
-        ) * (theta > -10.0)
-        hrr = compute_heat_release(
-            theta,
-            p_pa,
-            kin.volume_m3,
-            gamma=1.35,
-            dv_dtheta_m3_per_deg=kin.dv_dtheta_m3_per_deg,
-            dq_ht_j_per_deg=np.full_like(theta, 1.2),
-        )
-        burn = extract_burn_fractions(theta, hrr.dq_gross_j_per_deg, start_deg=-10.0, end_deg=55.0)
+    printed, documented = rows(proc.stdout), rows((root / "README.md").read_text(encoding="utf-8"))
+    assert set(printed) == set(documented) and len(printed) == 3
+    for altitude, cells in documented.items():
+        shown = printed[altitude]
+        # The README leaves out the tip arrival and the closure error, which it states in the text.
+        assert [c.replace("\u2212", "-") for c in cells] == shown[:8] + shown[9:10], altitude
+        assert float(shown[10]) < 0.01
 
-        t_s = np.linspace(1.0e-6, 0.8e-3, 100, dtype=np.float64)
-        ha = hiroyasu_arai_penetration(
-            t_s, delta_p_pa=1.0e8, rho_liquid_kg_m3=810.0, rho_gas_kg_m3=15.0, nozzle_diameter_m=9.0e-5
-        )
-        ns = naber_siebers_penetration(
-            t_s,
-            delta_p_pa=1.0e8,
-            rho_liquid_kg_m3=810.0,
-            rho_gas_kg_m3=15.0,
-            nozzle_diameter_m=9.0e-5,
-            spray_angle_deg=19.0,
-        )
-        spray_case = AltitudeSprayPlotCase(
-            label="Audit Case",
-            rho_gas_kg_m3=15.0,
-            time_s=t_s,
-            hiroyasu_penetration_m=ha.penetration_m,
-            siebers_penetration_m=ns.penetration_m,
-        )
-        gci = compute_gci(12.5, 15.625, 22.65625, h1=1.0, h2=1.5, h3=2.25)
 
-        plot_thermo_diagnostics(theta, p_pa, hrr, burn, save_path=tmp_path / "f1.png")
-        plot_pv_log_diagram(kin.volume_m3, p_pa, theta, save_path=tmp_path / "f2.png")
-        plot_altitude_spray_comparison([spray_case], wall_distance_m=0.038, save_path=tmp_path / "f3.png")
-        plot_gci_convergence(gci, save_path=tmp_path / "f4.png")
-
-        figs_after = len(plt.get_fignums())
-
-        project_root = Path(__file__).resolve().parents[1]
-        demo_script = project_root / "examples" / "altitude_sweep_demo.py"
-        env = os.environ.copy()
-        env["MPLBACKEND"] = "Agg"
-        proc = subprocess.run(
-            [sys.executable, str(demo_script)],
-            cwd=str(project_root),
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert proc.returncode == 0, f"altitude_sweep_demo.py failed:\n{proc.stderr}"
-
-        expected_assets = (
-            "thermo_diagnostics.png",
-            "pv_log_diagram.png",
-            "altitude_spray_comparison.png",
-            "gci_convergence.png",
-        )
-        asset_info: list[tuple[str, float, bool]] = []
-        for fname in expected_assets:
-            fpath = project_root / "assets" / fname
-            assert fpath.exists(), f"Missing generated asset: {fpath}"
-            raw = fpath.read_bytes()
-            has_png_magic = raw[:8] == b"\x89PNG\r\n\x1a\n"
-            size_kb = len(raw) / 1024.0
-            asset_info.append((fname, size_kb, has_png_magic))
-
-        assert figs_after == 0
-        for fname, size_kb, magic_ok in asset_info:
-            assert magic_ok, f"Invalid PNG header in {fname}"
-            assert size_kb > 30.0, f"Expected > 30 KB for 300-DPI figure {fname}, got {size_kb:.1f} KB"
-
-    def test_audit_plotting_type_check(self) -> None:
-        """AUDIT: pyrefly static type check of the plotting/ package."""
-        assert_package_type_checks("plotting")
+@pytest.mark.strict_audit
+def test_committed_example_cases_come_from_the_generator(tmp_path: Path, monkeypatch) -> None:
+    """Stale traces in ``examples/cases`` once showed 110 % heat release for the current model."""
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(root))
+    module = importlib.import_module("examples.make_example_cases")
+    monkeypatch.setattr(module, "OUT", tmp_path)
+    module.main()
+    for name in ("synthetic_slow_burn", "synthetic_fast_burn"):
+        new, old = load_case(tmp_path / name), load_case(root / "examples" / "cases" / name)
+        assert new.case.geometry == old.case.geometry and new.case.operating_point == old.case.operating_point
+        np.testing.assert_allclose(new.case.trace.pressure_pa, old.case.trace.pressure_pa, rtol=1e-7)

@@ -206,7 +206,7 @@ def manufactured_cycle(
 
     sol = solve_ivp(
         rhs, (float(theta[0]), float(theta[-1])), [p_ivc_pa], t_eval=theta,
-        rtol=1e-10, atol=1e-6, max_step=0.1, first_step=ODE_FIRST_STEP_DEG,
+        rtol=1e-10, atol=1e-6, max_step=ODE_MAX_STEP_DEG, first_step=ODE_FIRST_STEP_DEG,
     )
     if not sol.success:  # pragma: no cover - integration of a smooth problem
         raise RuntimeError(f"Forward integration failed: {sol.message}")
@@ -405,6 +405,15 @@ offsets the trial point of that estimate lay far ahead in the cycle and outside 
 temperature range of the gas properties. The error control adapts the later steps.
 """
 
+ODE_MAX_STEP_DEG: Final[float] = 1.0
+"""Largest step of the forward integrations [deg].
+
+It only keeps the integrator from stepping over the start of a heat release; the error
+control sets the accuracy. Against rtol = 1e-12 references the pressures agree within 4e-9
+(single zone) and 5e-8 (two volumes), as with the former limits of 0.1 and 0.05 deg, which
+needed 2 to 8 times as many evaluations.
+"""
+
 
 PRE_CHAMBER_ODE_METHOD: Final = "RK45"
 """Integrator of the manufactured pre-chamber cycles.
@@ -414,7 +423,7 @@ right-hand side is not Lipschitz at $\\Delta p = 0$, and the pressures of the tw
 volumes stay close for most of the cycle. The implicit LSODA integrator then
 occasionally collapses its step: a relative change of the initial pressure of 1e-12
 raised its cost from about 2.4e4 to 2.5e6 right-hand-side evaluations (0.2 s to 20 s,
-several minutes on CI). The explicit RK45 needs no Jacobian, costs at most about 6e4
+several minutes on CI). The explicit RK45 needs no Jacobian, costs at most about 3e4
 evaluations under the same perturbations, and agrees with an rtol = 1e-12 DOP853
 solution to 4e-8 in both pressures (LSODA: 1.7e-7).
 """
@@ -583,7 +592,7 @@ def manufactured_pre_chamber_cycle(
 
     sol = solve_ivp(rhs, (float(theta[0]), float(theta[-1])), [p_ivc_pa, p_ivc_pa, m_pc0],
                     t_eval=theta, method=PRE_CHAMBER_ODE_METHOD, rtol=1e-10, atol=[1e-4, 1e-4, 1e-15],
-                    max_step=0.05, first_step=ODE_FIRST_STEP_DEG)
+                    max_step=ODE_MAX_STEP_DEG, first_step=ODE_FIRST_STEP_DEG)
     if not sol.success:  # pragma: no cover
         raise RuntimeError(f"Forward integration failed: {sol.message}")
     p_pc, p_mc, m_pc = (np.asarray(sol.y[i], dtype=np.float64) for i in range(3))
@@ -684,7 +693,7 @@ def _blended_pre_chamber_cycle(
 
     sol = solve_ivp(rhs, (float(theta[0]), float(theta[-1])), [p_ivc_pa, p_ivc_pa, m_pc0, 0.0, 0.0],
                     t_eval=theta, method=PRE_CHAMBER_ODE_METHOD, rtol=1e-10,
-                    atol=[1e-4, 1e-4, 1e-15, 1e-15, 1e-15], max_step=0.05, first_step=ODE_FIRST_STEP_DEG)
+                    atol=[1e-4, 1e-4, 1e-15, 1e-15, 1e-15], max_step=ODE_MAX_STEP_DEG, first_step=ODE_FIRST_STEP_DEG)
     if not sol.success:  # pragma: no cover
         raise RuntimeError(f"Forward integration failed: {sol.message}")
     p_pc, p_mc, m_pc, mb_pc, mb_mc = (np.asarray(sol.y[i], dtype=np.float64) for i in range(5))

@@ -99,7 +99,10 @@ combusta = ["py.typed"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-addopts = "-ra -q --strict-markers"
+addopts = "-ra -q --strict-markers --strict-config"
+xfail_strict = true
+# A warning that no test expects is a failure: numerical problems and deprecations stay visible.
+filterwarnings = ["error"]
 markers = [
     "unit: Fast analytical and numerical unit tests for individual functions and classes",
     "strict_audit: Rigorous mathematical, physical, and ASME/SAE standard torture audits",

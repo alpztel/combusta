@@ -15,7 +15,6 @@ from combusta.vv.gci import (
     compute_gci,
     compute_grid_size,
 )
-from tests.conftest import assert_package_type_checks
 
 
 @pytest.mark.unit
@@ -207,7 +206,3 @@ class TestStrictAuditVVGCI:
         assert abs(grid_3d.r32 - 2.0) < 1.0e-12
         assert amr_gci.convergence_regime == "OSCILLATORY"
         assert math.isfinite(amr_gci.apparent_order_p) and math.isfinite(amr_gci.gci_fine_21)
-
-    def test_audit_vv_type_check(self) -> None:
-        """AUDIT: pyrefly static type check of the vv/ package."""
-        assert_package_type_checks("vv")

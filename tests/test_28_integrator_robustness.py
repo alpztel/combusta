@@ -21,9 +21,9 @@ PC = PreChamberGeometry(volume_m3=1.0e-6, orifice_count=6, orifice_diameter_m=1.
 # Pre-chamber energy share and combustion efficiency per composition (the burned/unburned
 # cycle can only burn the charge each volume holds, see test_25).
 COMPOSITIONS = {"frozen": (None, 1.0), "burned_unburned": (0.01, 0.9)}
-# RK45 needs about 6e4 evaluations and agrees with a DOP853 reference to 4e-8; LSODA needed
+# RK45 needs about 3e4 evaluations and agrees with a DOP853 reference to 4e-8; LSODA needed
 # 2.5e6 evaluations for the perturbed starts below.
-MAX_EVALUATIONS = 2.0e5
+MAX_EVALUATIONS = 1.0e5
 
 
 @pytest.mark.strict_audit
