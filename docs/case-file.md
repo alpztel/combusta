@@ -109,6 +109,8 @@ Scalar results compared as given, for example a value read from a solver summary
 nox_ppm_evo = 118.0
 ```
 
+A scalar must not have the name of a metric that Combusta computes from the trace. To compare a solver value with the computed one, give it its own name, for example `solver_p_max`. A standard metric that cannot be computed, such as `combustion_efficiency` without emissions, may be supplied here; the report says so.
+
 ### `[emissions_kg_per_cycle]`
 
 Exhaust species mass per cycle and cylinder [kg]. NO<sub>x</sub> is given as NO<sub>2</sub> equivalent. They become specific emissions (`is_<species>`, g/kWh), emission indices (`ei_<species>`, g/kg fuel), and the combustion efficiency.
@@ -132,7 +134,7 @@ H2 = 1500.0
 
 ### `[uncertainty]`
 
-Absolute numerical uncertainty $U$ in SI units per metric key (`p_max` in Pa, `ca50` in deg, `imep_gross` in Pa, ...). `compare_cases` flags a difference as significant when it exceeds $\sqrt{U_a^2 + U_b^2}$; the test is made only when both cases give an uncertainty for that metric. Typical sources are a three-grid GCI study (`uncertainty_from_gci`), a study on four or more grids (`least_squares_uncertainty(...).uncertainty_fine`, Eça & Hoekstra, 2014), or a time-step study, combined with `combine_numerical_uncertainties`. Keys that match no reported metric are listed as a warning in the report.
+Absolute numerical uncertainty $U$ in SI units per metric key (`p_max` in Pa, `ca50` in deg, `imep_gross` in Pa, ...). `compare_cases` flags a difference as significant when it exceeds $\sqrt{U_a^2 + U_b^2}$; the test is made only when both cases give an uncertainty for that metric. Typical sources are a three-grid GCI study (`uncertainty_from_gci`), a study on four or more grids (`least_squares_uncertainty(...).uncertainty_fine`, Eça & Hoekstra, 2014), or a time-step study, combined with `combine_numerical_uncertainties`. Valid keys are the standard metrics and the emissions and scalars of the case; any other key is rejected.
 
 ```toml
 [uncertainty]
@@ -182,7 +184,7 @@ Declares a pre-chamber engine for `combusta prechamber`. The case trace then des
 
 `[pre_chamber.columns]` maps the pre-chamber signals with the same syntax as `[trace.columns]` (fields `crank_angle`, `pressure`, `temperature`, `wall_heat_loss`). If the signals are in the trace file itself, `pressure` must be mapped explicitly, otherwise the main-chamber pressure would be found by its alias. Signals on a different crank-angle grid are interpolated linearly onto the trace grid; they must cover it.
 
-Zone masses come from the pre-chamber and main-chamber temperatures when both are exported; otherwise the orifice model is integrated with `operating_point.trapped_mass_kg`, which is then the total mass of both volumes. `lambda_air` is required (gas model of both volumes): both volumes share that charge, and each tracks its burned mass fraction (burned/unburned composition, as in the single-zone analysis).
+Zone masses come from the pre-chamber and main-chamber temperatures when both are exported; otherwise the orifice model is integrated with `operating_point.trapped_mass_kg`, which is then the total mass of both volumes. The orifice model reacts strongly to an offset between the two pressure traces (a few hundred pascals change the pre-chamber heat release by tens of percent), so export the temperatures whenever possible. `lambda_air` is required (gas model of both volumes): both volumes share that charge, and each tracks its burned mass fraction (burned/unburned composition, as in the single-zone analysis).
 
 ```toml
 [pre_chamber]

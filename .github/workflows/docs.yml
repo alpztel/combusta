@@ -13,6 +13,8 @@ on:
       - "tools/mkdocs_hooks.py"
       - "mkdocs.yml"
       - "README.md"
+      - "CHANGELOG.md"
+      - "assets/**"
       - "pyproject.toml"
       - ".github/workflows/docs.yml"
   workflow_dispatch:

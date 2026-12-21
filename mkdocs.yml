@@ -1,5 +1,5 @@
 site_name: Combusta
-site_description: Fuel-agnostic engine combustion analysis, case comparison, and V&V toolkit.
+site_description: Engine cycle analysis for CFD and test-bench data, with heat release, case comparison, pre-chamber analysis, and uncertainty.
 site_url: https://alpztel.github.io/combusta/
 repo_url: https://github.com/alpztel/combusta
 repo_name: alpztel/combusta
@@ -8,19 +8,29 @@ copyright: Combusta is released under the MIT License.
 
 theme:
   name: material
+  icon:
+    logo: material/engine-outline
+    repo: fontawesome/brands/github
   features:
+    - navigation.tabs
+    - navigation.tabs.sticky
     - navigation.sections
+    - navigation.footer
     - navigation.top
     - content.code.copy
     - search.highlight
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
+      primary: indigo
+      accent: indigo
       toggle:
         icon: material/brightness-7
         name: Switch to dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
+      primary: indigo
+      accent: indigo
       toggle:
         icon: material/brightness-4
         name: Switch to light mode
@@ -30,10 +40,11 @@ hooks:
 
 nav:
   - Home: index.md
-  - Tutorial: tutorial.md
-  - Case files: case-file.md
-  - CFD output checklist: forte-output-checklist.md
-  - Mathematical formulation: theory.md
+  - Guide:
+      - Tutorial: tutorial.md
+      - Case files: case-file.md
+      - CFD output checklist: forte-output-checklist.md
+  - Theory: theory.md
   - API reference:
       - Case data and case files: reference/cases.md
       - Comparison and sweeps: reference/comparison.md
@@ -48,6 +59,9 @@ nav:
       - Sprays: reference/spray.md
       - Reports and command line: reference/reports.md
       - Constants and exceptions: reference/constants.md
+  - Project:
+      - Roadmap: roadmap.md
+      - Changelog: changelog.md
 plugins:
   - search
   - mkdocstrings:
@@ -78,6 +92,9 @@ markdown_extensions:
   - pymdownx.arithmatex:
       generic: true
   - pymdownx.details
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
   - pymdownx.superfences
   - pymdownx.highlight
   - pymdownx.inlinehilite

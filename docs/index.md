@@ -1,23 +1,95 @@
+---
+title: Home
+hide:
+  - navigation
+  - toc
+---
+
 # Combusta
 
-Combusta analyzes internal-combustion engine cycles from simulations (for example ANSYS Forte) and test-bench data. From crank-angle-resolved pressure traces it derives the standard cycle metrics (IMEP, efficiency, CA10/50/90, emissions), compares engine configurations side by side, and reports whether the differences exceed the numerical uncertainty. It includes a two-volume analysis of pre-chamber engines and the verification and validation procedures (GCI, least-squares grid uncertainty, ASME V&V 20) needed to judge a CFD result.
+**Engine cycle analysis for CFD and test-bench data, with the uncertainty stated.**
 
-The library is verified against closed-form results and manufactured solutions; it has **not yet been validated against engine or CFD measurements**.
-
-## Where to start
-
-- [Tutorial](tutorial.md): the whole workflow on manufactured data, from generating cases to reading the reports.
-- [Case files](case-file.md): how a `case.toml` describes an export.
-- [CFD output checklist](forte-output-checklist.md): the outputs to request before running simulations.
-- [Mathematical formulation](theory.md): the equations behind every analysis, with their sources.
-- API reference: every public module, generated from the docstrings.
-
-## Installation
-
-Combusta requires Python 3.11 or later and is published on [PyPI](https://pypi.org/project/combusta/):
+Combusta reduces crank-angle-resolved pressure traces to standard cycle metrics (IMEP, efficiency, CA10/50/90, emissions), compares engine configurations side by side, and reports whether the differences exceed their numerical uncertainty. It works with any CxHyOz fuel, including hydrogen.
 
 ```bash
 python -m pip install combusta
+combusta compare open_chamber pre_chamber --out report
 ```
 
-The source, issue tracker, releases, and changelog are on [GitHub](https://github.com/alpztel/combusta).
+[Start the tutorial](tutorial.md){ .md-button .md-button--primary }
+[View on GitHub](https://github.com/alpztel/combusta){ .md-button .md-button--primary }
+
+!!! warning "Alpha: not yet validated against engine measurements"
+
+    Every model is verified against closed-form solutions, manufactured solutions, and published data. The readers and the single-zone analysis were also checked against four ANSYS Forte runs of a hydrogen engine. A comparison with measured engine data is still open ([#11](https://github.com/alpztel/combusta/issues/11)).
+
+## What you can do
+
+<div class="grid cards" markdown>
+
+-   :material-compare-horizontal: **Compare configurations**
+
+    ---
+
+    One table with every metric, the difference to a baseline, and a significance test against the numerical uncertainty.
+
+    [See it in the tutorial](tutorial.md)
+
+-   :material-target: **Compare at matched phasing**
+
+    ---
+
+    Spark-timing sweeps at the same CA50, or each at its own MBT timing.
+
+    [Comparison and sweeps](reference/comparison.md)
+
+-   :material-set-split: **Analyze a pre-chamber**
+
+    ---
+
+    Two volumes connected by orifices: jet timing, jet mass, and the heat release of each volume.
+
+    [Pre-chamber analysis](reference/prechamber.md)
+
+-   :material-gauge: **Judge the measurement**
+
+    ---
+
+    Effect of TDC phasing, pegging, gain, noise, and thermal shock on every metric; cycle-to-cycle statistics.
+
+    [Measurement and multi-cycle](reference/measurement.md)
+
+-   :material-grid: **Judge the simulation**
+
+    ---
+
+    Grid Convergence Index, least-squares grid uncertainty, time-step error, and ASME V&V 20 validation.
+
+    [Verification and validation](reference/vv.md)
+
+-   :material-file-document-outline: **Report it**
+
+    ---
+
+    Markdown reports with the SHA-256 of every trace, CSV and LaTeX tables, and PNG, PDF, or SVG figures.
+
+    [Reports and command line](reference/reports.md)
+
+</div>
+
+## Example output
+
+![Cylinder pressure and gross heat-release rate of two synthetic cases over crank angle](figures/case_comparison.png){ width="640" }
+
+Figure of the `compare` report for the two manufactured cases in the repository. Synthetic data, not engineering results.
+
+## Where to go next
+
+| You want to | Read |
+| :--- | :--- |
+| See the whole workflow on synthetic data | [Tutorial](tutorial.md) |
+| Describe your own export | [Case files](case-file.md) |
+| Plan the outputs of a simulation before running it | [CFD output checklist](forte-output-checklist.md) |
+| Check the equations and their sources | [Mathematical formulation](theory.md) |
+| Look up a function | [API reference](reference/cases.md) |
+| See what is planned | [Roadmap](roadmap.md) |

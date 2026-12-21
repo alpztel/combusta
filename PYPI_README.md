@@ -40,6 +40,7 @@ print(comparison.to_markdown())
 ## Documentation
 
 - Documentation site, with the tutorial, the mathematical formulation, and the API reference: https://alpztel.github.io/combusta/
+- Roadmap: https://alpztel.github.io/combusta/roadmap/
 - Source code and issue tracker: https://github.com/alpztel/combusta
 - Changelog: https://github.com/alpztel/combusta/blob/main/CHANGELOG.md
 - How to cite: https://github.com/alpztel/combusta/blob/main/CITATION.cff

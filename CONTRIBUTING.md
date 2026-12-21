@@ -89,7 +89,7 @@ Then:
 
 ## Review and merging
 
-`main` is protected. Pull requests are merged after the test jobs pass and the maintainer has reviewed the change; CodeQL runs on every pull request as well. Review concentrates on physical correctness, traceability to the literature, and test coverage, in that order. Planned work is tracked in the [milestones](https://github.com/alpztel/combusta/milestones); issues labelled `roadmap` describe their scope and the verification expected.
+`main` is protected. Pull requests are merged after the test jobs pass and the maintainer has reviewed the change; CodeQL runs on every pull request as well. Review concentrates on physical correctness, traceability to the literature, and test coverage, in that order. Planned work is described in the [roadmap](https://alpztel.github.io/combusta/roadmap/) and tracked in the [milestones](https://github.com/alpztel/combusta/milestones); issues labelled `roadmap` describe their scope and the verification expected.
 
 ## Releases
 

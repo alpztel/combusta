@@ -66,3 +66,21 @@ def test_readme_formulation_converts_completely() -> None:
     assert "$`" not in page and "```math" not in page
     assert "](docs/" not in page
     assert page.count("$$") % 2 == 0
+
+
+def test_changelog_page_and_figures() -> None:
+    hooks = _load_hooks()
+    page = hooks.changelog_page((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+    assert page.startswith("# Changelog") and "](docs/" not in page
+    assert all((ROOT / "assets" / name).is_file() for name in hooks.SITE_FIGURES)
+
+
+def test_roadmap_and_readme_list_the_same_issues() -> None:
+    def issues(text: str) -> set[str]:
+        return set(re.findall(r"combusta/issues/(\d+)\)", text))
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    section = readme[readme.index("## Roadmap\n"):readme.index("## Development\n")]
+    roadmap = (ROOT / "docs" / "roadmap.md").read_text(encoding="utf-8")
+    planned = roadmap[:roadmap.index("## Not in v")]
+    assert issues(section) == issues(planned) and len(issues(planned)) > 5
