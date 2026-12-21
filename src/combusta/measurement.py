@@ -52,7 +52,7 @@ from numpy.typing import NDArray
 from scipy.interpolate import CubicSpline
 
 from combusta.case import EngineCase
-from combusta.compare import METRIC_SPECS, compute_cycle_metrics
+from combusta.compare import METRIC_SPECS, SPECIFIC_EMISSION_PREFIX, compute_cycle_metrics
 from combusta.exceptions import PhysicalBoundsError
 from combusta.thermal_shock import ThermalShockImepCorrelation
 
@@ -78,6 +78,11 @@ GROSS_WORK_EXPONENTS: Final[Mapping[str, int]] = {
     "imep_gross": 1, "indicated_power_gross": 1, "eta_indicated_gross": 1, "isfc_gross": -1,
 }
 """Metrics proportional to a power of the gross indicated work (thermal-shock correction)."""
+
+
+def _gross_work_exponent(key: str) -> int | None:
+    """Power of the gross indicated work in metric ``key``; ``None`` if it does not depend on it."""
+    return -1 if key.startswith(SPECIFIC_EMISSION_PREFIX) else GROSS_WORK_EXPONENTS.get(key)
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +177,9 @@ class MetricUncertainty:
         deviation (``nan`` without Monte Carlo trials).
     mc_valid : int
         Number of trials in which the metric was defined.
+    signed_contributions : Mapping[str, float]
+        $c_i u_i$ per systematic source with the sign of the sensitivity, needed when an
+        error is shared by several cases.
     """
 
     key: str
@@ -182,6 +190,7 @@ class MetricUncertainty:
     mc_std: float
     mc_std_se: float
     mc_valid: int
+    signed_contributions: Mapping[str, float] = field(default_factory=dict)
 
     @property
     def standard_uncertainty(self) -> float:
@@ -355,9 +364,9 @@ def pressure_measurement_uncertainty(
         return _evaluate(_perturbed_case(case, p, drop_temperature), eval_keys, metric_kwargs)
 
     nominal = run()
-    contributions: dict[str, dict[str, float]] = {k: {} for k in metrics}
+    signed: dict[str, dict[str, float]] = {k: {} for k in metrics}
     corrections: dict[str, float] = {}
-    shock_keys = {k: e for k, e in GROSS_WORK_EXPONENTS.items() if k in metrics}
+    shock_keys = {k: e for k in metrics if (e := _gross_work_exponent(k)) is not None}
     half_width = 0.0
     if shock is not None:
         imep, p_max, rpm = nominal["imep_gross"], nominal["p_max"], case.operating_point.rpm
@@ -369,7 +378,7 @@ def pressure_measurement_uncertainty(
         for k, e in shock_keys.items():
             if math.isfinite(nominal[k]):
                 corrections[k] = nominal[k] * ((1.0 + relative) ** e - 1.0)
-                contributions[k]["thermal_shock"] = abs(e * nominal[k]) * u_r
+                signed[k]["thermal_shock"] = e * nominal[k] * u_r
         notes.append(f"Thermal shock: {shock.name}; gross IMEP correction {relative * 100:+.2g} % "
                      f"(not applied to the nominal values), residual u = {u_r * 100:.2g} % of the gross-work "
                      "metrics. Net IMEP, heat release, burn angles, and peak pressure are not corrected.")
@@ -388,7 +397,7 @@ def pressure_measurement_uncertainty(
         plus = run_source(source, u)
         minus = run_source(source, -u)
         for k in metrics:
-            contributions[k][source] = abs(plus[k] - minus[k]) / 2.0
+            signed[k][source] = (plus[k] - minus[k]) / 2.0
 
     samples: dict[str, list[float]] = {k: [] for k in metrics}
     if n_samples:
@@ -413,7 +422,7 @@ def pressure_measurement_uncertainty(
 
     result: dict[str, MetricUncertainty] = {}
     for k in metrics:
-        contrib = contributions[k]
+        contrib = {s: abs(v) for s, v in signed[k].items()}
         u_lin = math.sqrt(sum(v**2 for v in contrib.values())) if contrib else math.nan
         arr = np.array(samples[k], dtype=np.float64)
         valid = arr[np.isfinite(arr)]
@@ -425,9 +434,76 @@ def pressure_measurement_uncertainty(
             std = mean = se = math.nan
         result[k] = MetricUncertainty(
             key=k, nominal=nominal[k], contributions=contrib, u_linear=u_lin,
-            mc_mean=mean, mc_std=std, mc_std_se=se, mc_valid=valid.size,
+            mc_mean=mean, mc_std=std, mc_std_se=se, mc_valid=valid.size, signed_contributions=signed[k],
         )
     return MeasurementUncertaintyResult(
         case_name=case.name, inputs=inputs, metrics=result, n_samples=n_samples, seed=seed, notes=tuple(notes),
         corrections=corrections,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class MeasurementContributions:
+    """Measurement errors of one case, resolved by source, for :func:`combusta.compare.compare_cases`.
+
+    Attributes
+    ----------
+    case_name : str
+        Analyzed case.
+    inputs : PressureMeasurementUncertainty
+        Standard uncertainties of the error sources.
+    values : Mapping[str, Mapping[str, float]]
+        Per metric and source the standard uncertainty with the sign of the sensitivity
+        [SI]. The source ``"noise"`` is a Monte Carlo standard deviation and has no sign.
+        Metrics that do not depend on the pressure are left out.
+    notes : tuple[str, ...]
+        Assumptions applied.
+    """
+
+    case_name: str
+    inputs: PressureMeasurementUncertainty
+    values: Mapping[str, Mapping[str, float]]
+    notes: tuple[str, ...] = ()
+
+
+def measurement_contributions(
+    case: EngineCase,
+    inputs: PressureMeasurementUncertainty,
+    *,
+    noise_samples: int = 200,
+    seed: int | None = 0,
+    **metric_kwargs: object,
+) -> MeasurementContributions:
+    """Standard uncertainty of every metric of ``case``, resolved by error source.
+
+    The systematic sources are propagated linearly (two analyses each), noise alone by
+    ``noise_samples`` Monte Carlo trials. Keeping the sources apart allows a comparison to
+    treat an error that two cases share, such as the gain of one transducer, as the same
+    error in both. ``metric_kwargs`` are the settings of
+    :func:`combusta.compare.compute_cycle_metrics` and must be those of the comparison.
+    """
+    values = compute_cycle_metrics(case, **metric_kwargs).values  # type: ignore[arg-type]
+    keys = [k for k, v in values.items() if k not in case.scalars and math.isfinite(v)]
+    sources: dict[str, dict[str, float]] = {k: {} for k in keys}
+    notes: list[str] = []
+    if inputs.budget_sources():
+        linear = pressure_measurement_uncertainty(case, replace(inputs, noise_pa=0.0), n_samples=0, metrics=keys,
+                                                  **metric_kwargs)  # type: ignore[arg-type]
+        notes += linear.notes
+        for k in keys:
+            sources[k].update(linear.metrics[k].signed_contributions)
+    if inputs.noise_pa > 0.0:
+        noise = pressure_measurement_uncertainty(case, PressureMeasurementUncertainty(noise_pa=inputs.noise_pa),
+                                                 n_samples=noise_samples, seed=seed, metrics=keys,
+                                                 **metric_kwargs)  # type: ignore[arg-type]
+        notes += [n for n in noise.notes if n not in notes]
+        notes.append(f"Noise propagated by {noise_samples} Monte Carlo trials without a filter.")
+        for k in keys:
+            sources[k]["noise"] = noise.metrics[k].mc_std
+    undefined = [k for k, s in sources.items() if not all(math.isfinite(v) for v in s.values())]
+    if undefined:
+        notes.append(f"Not defined for every perturbed trace, no measurement uncertainty given: {', '.join(undefined)}.")
+    return MeasurementContributions(
+        case_name=case.name, inputs=inputs, notes=tuple(notes),
+        values={k: s for k, s in sources.items() if k not in undefined and any(v != 0.0 for v in s.values())},
     )

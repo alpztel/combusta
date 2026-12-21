@@ -110,9 +110,11 @@ from combusta.plotting import (
     plot_thermo_diagnostics,
 )
 from combusta.measurement import (
+    MeasurementContributions,
     MeasurementUncertaintyResult,
     MetricUncertainty,
     PressureMeasurementUncertainty,
+    measurement_contributions,
     perturb_pressure,
     pressure_measurement_uncertainty,
 )
@@ -287,9 +289,11 @@ __version__ = "0.5.0"
 
 __all__ = [
     "MeasurementReport",
+    "MeasurementContributions",
     "MeasurementUncertaintyResult",
     "MetricUncertainty",
     "PressureMeasurementUncertainty",
+    "measurement_contributions",
     "perturb_pressure",
     "pressure_measurement_uncertainty",
     "CovConvergence",

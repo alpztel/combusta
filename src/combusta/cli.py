@@ -62,6 +62,10 @@ def _compare(args: argparse.Namespace) -> int:
         gross_window_deg=(float(args.gross_window[0]), float(args.gross_window[1])),
         revolutions_per_cycle=int(args.revolutions),
         figure_format=args.figure_format,
+        measurement=args.measurement,
+        shared_errors=tuple(args.shared_errors),
+        coverage_factor=args.coverage_factor,
+        noise_samples=args.noise_samples,
     )
     print(report.comparison.to_markdown())
     if report.warnings:
@@ -177,6 +181,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_compare.add_argument("cases", nargs="+", type=Path, help="case.toml files or directories containing one.")
     p_compare.add_argument("--out", type=Path, default=Path("combusta_report"), help="Output directory.")
     _add_analysis_options(p_compare)
+    p_compare.add_argument("--measurement", action="store_true",
+                           help="Include the [measurement] tables of the cases in the significance test.")
+    p_compare.add_argument("--shared-errors", nargs="+", default=[], metavar="SOURCE",
+                           choices=("tdc", "offset", "gain", "thermal_shock"),
+                           help="Measurement errors common to all cases: tdc, offset, gain, thermal_shock.")
+    p_compare.add_argument("--coverage-factor", type=float, default=2.0, metavar="K",
+                           help="Factor from standard to expanded measurement uncertainty (default 2).")
+    p_compare.add_argument("--noise-samples", type=int, default=200, metavar="M",
+                           help="Monte Carlo trials for the noise of each case (default 200).")
     p_compare.set_defaults(func=_compare)
 
     p_matched = sub.add_parser(

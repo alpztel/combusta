@@ -72,7 +72,7 @@ Tüm modeller analitik çözümlere ve literatür verisine karşı doğrulanmı�
 | Question | What Combusta provides | Use |
 | :--- | :--- | :--- |
 | What does this cycle do? | Gross and apparent heat release with temperature- and composition-dependent gas properties, CA10/50/90, IMEP, efficiency, specific fuel consumption, emissions | `combusta compare`, Python |
-| Which configuration is better, and is the difference real? | Side-by-side comparison against a baseline with a significance test against the combined numerical uncertainty | `combusta compare` |
+| Which configuration is better, and is the difference real? | Side-by-side comparison against a baseline with a significance test against the combined numerical and measurement uncertainty | `combusta compare` |
 | Is the comparison fair? | Spark-timing sweeps compared at the same CA50 or each at its own MBT timing | `combusta matched` |
 | What does the pre-chamber do? | Two volumes connected by orifices: pressure difference, jet timing and mass, heat release of each volume | `combusta prechamber` |
 | How much does the pressure measurement matter? | Effect of TDC phasing, pegging, gain, noise, and thermal shock on every metric, linear and Monte Carlo | `combusta measurement` |
@@ -166,6 +166,12 @@ combusta measurement bench_case --tdc 0.2 --offset 5000 --gain 0.01 --noise 2000
 ```
 
 The report lists the contribution of each error source to every metric (linear propagation) and the Monte Carlo standard deviation of all sources combined ([Section 8](#8-validation-asme-vv-20)). `--thermal-shock rai1999_kistler_6125a` (or `_6123`) adds the published thermal-shock correction of gross IMEP and its residual uncertainty.
+
+To use these uncertainties in a comparison, put them in the case files and add `--measurement`; name the errors that all cases have in common, for example because one transducer recorded them:
+
+```bash
+combusta compare bench_a bench_b --measurement --shared-errors gain --out report
+```
 
 ### Compare two engine configurations in Python
 
@@ -537,6 +543,14 @@ U_\Delta = \sqrt{U_a^2 + U_b^2},
 
 Combining in quadrature assumes independent numerical errors. Designs meshed with the same strategy usually have positively correlated errors, which makes the test conservative.
 
+**Measured cases.** `combusta compare --measurement` adds the errors of the pressure measurement (Section 8). With $`s_{a,i}`$ the standard uncertainty of a metric of case $`a`$ from error source $`i`$, carrying the sign of the sensitivity, and the coverage factor $`k`$ (default 2):
+
+```math
+U_\Delta^2 = U_a^2 + U_b^2 + k^2\left[\sum_{i\,\text{shared}} (s_{b,i} - s_{a,i})^2 + \sum_{i\,\text{independent}} \left(s_{a,i}^2 + s_{b,i}^2\right)\right]
+```
+
+A source is shared when the same error acts on both cases, for example the gain of one transducer that recorded both (fully correlated inputs, JCGM 100:2008, Sec. 5.2). It then largely cancels in the difference. By default all sources are independent, and noise always is. The choice can decide the result: for two manufactured cycles with 0.1° TDC, 5 kPa offset, 1 % gain, and 1 kPa noise uncertainty, $`U_\Delta`$ of the gross IMEP is 0.26 bar with independent and 0.004 bar with shared errors. Share a source only if the instrument and its setting did not change between the recordings.
+
 **Matched conditions.** Configurations with different burn rates reach different combustion phasing at the same spark timing. `compare_matched` therefore compares spark-timing sweeps either at a common CA50, interpolating every metric with a monotone cubic Hermite interpolant (PCHIP; Fritsch & Carlson, 1980) without extrapolation, or at each configuration's MBT timing. MBT is the vertex of a least-squares parabola $`y = a + b\,\theta + c\,\theta^2`$ fitted to gross IMEP around the sweep maximum, with first-order uncertainty from the coefficient covariance $`\boldsymbol{\Sigma} = s^2(\mathbf{X}^\mathsf{T}\mathbf{X})^{-1}`$ (JCGM 100:2008):
 
 ```math
@@ -836,8 +850,9 @@ Verification checks that the equations are implemented correctly; it says nothin
 | `test_35_tables_and_units` | Every unit token against its exact definition; molar masses and heating values against NIST molar masses and enthalpies of formation; display values of every metric against its unit; IMEP of a rectangular diagram; the standard error of a Monte Carlo standard deviation | BIPM SI brochure; NIST Chemistry WebBook; closed form |
 | `test_36_closed_form_details` | Jet start and end at the zero crossings of a cosine pressure difference; apparent heat release equal to gross minus wall loss; pegging window centred on its reference angle; default swept volume of the Woschni model; expanded uncertainty in the validation summary; speed of sound at sea level and 11 km; standard entropies of the gases and their continuity at 1000 K | Closed form; ISO 2533; NIST-JANAF |
 | `test_37_reacting_exergy` | Reaction exergy of a hydrogen charge from the Gibbs energy of formation of water vapour; mixture entropies equal the species sums; the balance closes within 0.02 % on manufactured hydrogen and methane cycles at five mixtures and two altitudes; the exergy destruction equals $`T_0`$ times the entropy generated between the end states; adiabatic combustion at constant volume; reduction to the equations for constant composition; liquid fuels and inconsistent heat release are rejected or reported | NIST-JANAF; closed form; manufactured cycles |
+| `test_38_measurement_in_comparison` | Gain and pegging errors in the difference of two cases, independent and shared, against their closed forms; quadrature with the numerical part; no significance between identical cases; a shared TDC error against a Monte Carlo experiment on the difference; noise is never shared; thermal-shock residual in every metric of the gross work; report, CSV file, and command line | JCGM 100:2008; closed form |
 
-At the time of writing, 589 tests pass on Python 3.11 to 3.14 (one further module runs only on local ANSYS Forte output, see below), the package type-checks cleanly with pyrefly, and the tests execute about 93 % of the lines of `combusta` (measured with `pytest-cov`; the Python 3.12 job publishes the figure in its summary). Line coverage does not show whether a wrong number would be noticed. In December 2026, 190 random small errors (a constant changed by 2 %, or an operator swapped) were put into the numerical modules one at a time. After the gaps they revealed were closed, the tests detect 181 of them; the other nine change only tolerances, limits, or nothing.
+At the time of writing, 608 tests pass on Python 3.11 to 3.14 (one further module runs only on local ANSYS Forte output, see below), the package type-checks cleanly with pyrefly, and the tests execute about 93 % of the lines of `combusta` (measured with `pytest-cov`; the Python 3.12 job publishes the figure in its summary). Line coverage does not show whether a wrong number would be noticed. In December 2026, 190 random small errors (a constant changed by 2 %, or an operator swapped) were put into the numerical modules one at a time. After the gaps they revealed were closed, the tests detect 181 of them; the other nine change only tolerances, limits, or nothing.
 
 ## Example: synthetic altitude sweep
 
@@ -882,7 +897,7 @@ Within 0.85 ms after injection the Hiroyasu-Arai tip does not reach the 38 mm bo
 - **Multi-cycle analysis.** The Type A uncertainty of a cycle mean assumes independent cycles (check $`r_1`$); polytropic pegging is only as good as the exponent given; misfire and partial-burn thresholds must be chosen by the user. Wall heat loss comes from a correlation or is taken as zero. There is no reader for multi-cycle test-bench files yet.
 - **Pre-chamber.** Each volume is one zone of uniform state; burned/unburned composition assumes one charge for both volumes (no separately fuelled pre-chamber) and counts residual gas as unburned charge; the orifice flow is quasi-steady with a constant discharge coefficient; the main-chamber trace must exclude the pre-chamber volume. Without exported zone temperatures or masses, the mass exchange follows the small pressure difference across the orifices and is very sensitive to an offset between the two pressure traces ([Section 10](#10-pre-chamber-two-volume-analysis)); large offsets make the integration fail. Give a compression window to estimate and remove the offset. The main-chamber heat release is hardly affected.
 - **Matched comparison.** MBT is defined on gross IMEP, assuming friction and pumping work independent of spark timing; the MBT-timing uncertainty is propagated to first order, which assumes a smooth metric near MBT; targets outside a sweep are rejected.
-- **Measurement uncertainty.** Encoder resolution and geometry errors are not modeled. Thermal shock is covered for gross-work metrics only, by correlations calibrated on one spark-ignition engine; the Monte Carlo trial count is too small for coverage intervals.
+- **Measurement uncertainty.** Encoder resolution and geometry errors are not modeled. Thermal shock is covered for gross-work metrics only, by correlations calibrated on one spark-ignition engine; the Monte Carlo trial count is too small for coverage intervals. Matched comparisons do not include measurement errors, and `compare` propagates noise without a filter.
 - **Readers.** The ANSYS Forte readers were checked on four closed-cycle runs of one engine and one solver version. Other headers are mapped in the case file (`[trace.columns]`), and the sign of the wall heat-loss column should be checked for every new source (`wall_heat_loss_sign`); see the [CFD output checklist](docs/forte-output-checklist.md).
 
 ## Roadmap
@@ -892,7 +907,7 @@ The next version is **v0.6.0**. It connects models that exist in the library to 
 | Area | Planned work |
 | :--- | :--- |
 | Models that can bias a result | Wall heat loss from Woschni or Hohenberg in case files and multi-cycle analysis ([#48](https://github.com/alpztel/combusta/issues/48), done); pre-chamber pressure referencing ([#49](https://github.com/alpztel/combusta/issues/49), done); exergy budget with burned gas ([#50](https://github.com/alpztel/combusta/issues/50), done) |
-| Uncertainty and multi-cycle workflow | Measurement uncertainty in comparisons ([#51](https://github.com/alpztel/combusta/issues/51)); ASME V&V 20 from the command line ([#52](https://github.com/alpztel/combusta/issues/52)); multi-cycle files and command ([#53](https://github.com/alpztel/combusta/issues/53)) |
+| Uncertainty and multi-cycle workflow | Measurement uncertainty in comparisons ([#51](https://github.com/alpztel/combusta/issues/51), done); ASME V&V 20 from the command line ([#52](https://github.com/alpztel/combusta/issues/52)); multi-cycle files and command ([#53](https://github.com/alpztel/combusta/issues/53)) |
 | Real data | Validation against engine measurements ([#11](https://github.com/alpztel/combusta/issues/11)); energy residual of the ANSYS Forte runs ([#54](https://github.com/alpztel/combusta/issues/54)) |
 | Maintenance | Deprecated names ([#55](https://github.com/alpztel/combusta/issues/55)); shared parser code ([#56](https://github.com/alpztel/combusta/issues/56)); CI requirements ([#57](https://github.com/alpztel/combusta/issues/57)) |
 

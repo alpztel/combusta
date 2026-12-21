@@ -15,15 +15,25 @@ $$U_\\Delta = \\sqrt{U_a^2 + U_b^2},$$
 and flagged significant when $|\\Delta| > U_\\Delta$. Combining in quadrature assumes
 independent numerical errors; when both designs share the same meshing strategy their
 errors are usually positively correlated, which makes this test conservative.
+
+Cases with a measured pressure trace can bring the contributions $s_{i}$ of its error
+sources (:func:`combusta.measurement.measurement_contributions`, standard uncertainties with
+the sign of the sensitivity). With the coverage factor $k$,
+
+$$U_\\Delta^2 = U_a^2 + U_b^2 + k^2 \\Big[\\sum_{i\\,\\mathrm{shared}} (s_{a,i} - s_{b,i})^2
+  + \\sum_{i\\,\\mathrm{independent}} (s_{a,i}^2 + s_{b,i}^2)\\Big] .$$
+
+A shared source is one error that acts on both cases, such as the gain of the same
+transducer (fully correlated inputs, JCGM 100:2008, Sec. 5.2); noise is always independent.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 import math
-from typing import Final, TypeAlias
+from typing import TYPE_CHECKING, Final, TypeAlias
 
 import numpy as np
 from numpy.typing import NDArray
@@ -48,6 +58,9 @@ from combusta.thermo.heat_release import (
 )
 from combusta.thermo.nasa_polynomials import DRY_AIR, NASAGasMixture
 from combusta.vv.gci import GCIResult
+
+if TYPE_CHECKING:  # measurement imports this module
+    from combusta.measurement import MeasurementContributions
 
 FloatArray: TypeAlias = NDArray[np.float64]
 
@@ -406,10 +419,15 @@ class ComparisonRow:
     deltas : tuple[float, ...]
         Difference to the baseline value per case.
     uncertainties : tuple[float | None, ...]
-        Absolute numerical uncertainty $U$ per case, if supplied.
+        Absolute uncertainty $U$ per case, if supplied: numerical and measurement parts combined.
     significant : tuple[bool | None, ...]
         ``True``/``False`` when $|\\Delta|$ exceeds / stays within $U_\\Delta$; ``None``
         when an uncertainty is missing (and for the baseline itself).
+    numerical_uncertainties, measurement_uncertainties : tuple[float | None, ...]
+        The two parts of ``uncertainties``; the measurement part is expanded with the
+        coverage factor of the comparison.
+    delta_uncertainties : tuple[float | None, ...]
+        $U_\\Delta$ of the difference to the baseline (``None`` where no test is made).
     """
 
     key: str
@@ -421,6 +439,9 @@ class ComparisonRow:
     deltas: tuple[float, ...]
     uncertainties: tuple[float | None, ...]
     significant: tuple[bool | None, ...]
+    numerical_uncertainties: tuple[float | None, ...] = ()
+    measurement_uncertainties: tuple[float | None, ...] = ()
+    delta_uncertainties: tuple[float | None, ...] = ()
 
     def relative_deltas(self) -> tuple[float, ...]:
         """Differences relative to the baseline value [-] (``nan`` for a zero baseline)."""
@@ -446,6 +467,10 @@ class CaseComparison:
         Metric rows (only metrics finite for at least one case).
     contains_synthetic : bool
         ``True`` if any case is a synthetic verification fixture.
+    coverage_factor : float | None
+        Coverage factor $k$ of the measurement uncertainty; ``None`` when it is not included.
+    shared_errors : tuple[str, ...]
+        Measurement error sources treated as one error common to all cases.
     """
 
     case_names: tuple[str, ...]
@@ -453,6 +478,15 @@ class CaseComparison:
     metrics: tuple[CycleMetrics, ...]
     rows: tuple[ComparisonRow, ...]
     contains_synthetic: bool
+    coverage_factor: float | None = None
+    shared_errors: tuple[str, ...] = ()
+
+    @property
+    def uncertainty_basis(self) -> str:
+        """Which uncertainties the significance test uses, for tables and captions."""
+        if self.coverage_factor is None:
+            return "numerical uncertainty"
+        return f"numerical and measurement uncertainty (k = {self.coverage_factor:g})"
 
     def row(self, key: str) -> ComparisonRow:
         """Return the row of metric ``key``."""
@@ -468,7 +502,8 @@ class CaseComparison:
         marker: ``*`` significant (|Δ| > U_Δ), ``~`` within numerical uncertainty.
         """
         return rows_to_markdown(
-            self.case_names, self.baseline_index, self.rows, self.contains_synthetic, digits=digits
+            self.case_names, self.baseline_index, self.rows, self.contains_synthetic, digits=digits,
+            basis=self.uncertainty_basis,
         )
 
     def to_latex(self, *, digits: int = 4, caption: str | None = None, label: str | None = "tab:comparison") -> str:
@@ -479,11 +514,11 @@ class CaseComparison:
         names, labels, and units are escaped. Needs ``\\usepackage{booktabs}``.
         """
         return rows_to_latex(self.case_names, self.baseline_index, self.rows, self.contains_synthetic,
-                             digits=digits, caption=caption, label=label)
+                             digits=digits, caption=caption, label=label, basis=self.uncertainty_basis)
 
     def to_dataframe(self):  # noqa: ANN201 - pandas is an optional-at-call-time import
         """Return a tidy ``pandas.DataFrame`` (one row per metric and case, SI and display units)."""
-        return rows_to_dataframe(self.case_names, self.rows)
+        return rows_to_dataframe(self.case_names, self.rows, split_uncertainty=self.coverage_factor is not None)
 
 
 def rows_to_markdown(
@@ -493,8 +528,12 @@ def rows_to_markdown(
     contains_synthetic: bool,
     *,
     digits: int = 4,
+    basis: str = "numerical uncertainty",
 ) -> str:
-    """Render comparison rows as a Markdown table (shared by all comparison types)."""
+    """Render comparison rows as a Markdown table (shared by all comparison types).
+
+    ``basis`` names the uncertainty behind the markers.
+    """
     base = case_names[baseline_index]
     header = ["Metric", "Unit"] + [
         f"{n} (baseline)" if i == baseline_index else n for i, n in enumerate(case_names)
@@ -517,7 +556,7 @@ def rows_to_markdown(
             cells.append(text)
         lines.append("| " + " | ".join(cells) + " |")
     lines.append("")
-    lines.append(f"Δ relative to **{base}**. `*` exceeds the combined numerical uncertainty, "
+    lines.append(f"Δ relative to **{base}**. `*` exceeds the combined {basis}, "
                  "`~` lies within it; no marker means no uncertainty was supplied.")
     return "\n".join(lines)
 
@@ -554,12 +593,13 @@ def rows_to_latex(
     digits: int = 4,
     caption: str | None = None,
     label: str | None = None,
+    basis: str = "numerical uncertainty",
 ) -> str:
     """Render comparison rows as a LaTeX ``table`` with booktabs rules (shared by all comparisons).
 
     Non-baseline cells show the value and, in parentheses, the difference to the
     baseline with the significance marker of :func:`rows_to_markdown`: $^{*}$ the
-    difference exceeds the combined numerical uncertainty, $^{\\sim}$ it lies within it.
+    difference exceeds the combined uncertainty named by ``basis``, $^{\\sim}$ it lies within it.
     """
     base = case_names[baseline_index]
     head = ["Metric", "Unit"] + [
@@ -582,7 +622,7 @@ def rows_to_latex(
     if contains_synthetic:
         notes.insert(0, r"\textbf{Synthetic verification data, not engineering results.}")
     notes.append(f"{latex_escape('Δ')}: difference to {latex_escape(base)}. "
-                 r"$^{*}$: the difference exceeds the combined numerical uncertainty; "
+                 rf"$^{{*}}$: the difference exceeds the combined {latex_escape(basis)}; "
                  r"$^{\sim}$: it lies within it; no marker: no uncertainty was supplied.")
     lines = [
         "% Generated by Combusta; requires \\usepackage{booktabs}.",
@@ -605,13 +645,24 @@ def rows_to_latex(
     return "\n".join(lines)
 
 
-def rows_to_dataframe(case_names: Sequence[str], rows: Sequence[ComparisonRow]):  # noqa: ANN201
-    """Tidy ``pandas.DataFrame`` of comparison rows (one row per metric and case)."""
+def rows_to_dataframe(  # noqa: ANN201 - pandas imported at call time
+    case_names: Sequence[str], rows: Sequence[ComparisonRow], *, split_uncertainty: bool = False
+):
+    """Tidy ``pandas.DataFrame`` of comparison rows (one row per metric and case).
+
+    ``split_uncertainty`` adds the numerical and measurement parts and $U_\\Delta$.
+    """
     import pandas as pd
 
     records = []
     for r in rows:
-        for name, v, d, u, s in zip(case_names, r.values, r.deltas, r.uncertainties, r.significant):
+        for i, (name, v, d, u, s) in enumerate(
+                zip(case_names, r.values, r.deltas, r.uncertainties, r.significant)):
+            parts = {} if not split_uncertainty else {
+                "numerical_uncertainty_si": r.numerical_uncertainties[i],
+                "measurement_uncertainty_si": r.measurement_uncertainties[i],
+                "delta_uncertainty_si": r.delta_uncertainties[i],
+            }
             records.append({
                 "metric": r.key,
                 "label": r.label,
@@ -622,6 +673,7 @@ def rows_to_dataframe(case_names: Sequence[str], rows: Sequence[ComparisonRow]):
                 "significant": s,
                 "value_display": v * r.si_to_display,
                 "display_unit": r.display_unit,
+                **parts,
             })
     return pd.DataFrame.from_records(records)
 
@@ -633,6 +685,9 @@ def build_comparison_rows(
     uncertainties: Sequence[Mapping[str, float]],
     *,
     scalar_units: Mapping[str, tuple[str, float]] | None = None,
+    measurement: Sequence[Mapping[str, Mapping[str, float]]] | None = None,
+    shared_errors: Collection[str] = (),
+    coverage_factor: float = 2.0,
 ) -> tuple[ComparisonRow, ...]:
     """Metric rows with baseline differences and the significance test $|\\Delta| > U_\\Delta$.
 
@@ -648,6 +703,10 @@ def build_comparison_rows(
         Absolute uncertainty $U$ [SI] per column and metric (missing keys: no test).
     scalar_units : Mapping[str, tuple[str, float]] | None
         Display unit and factor for metrics without a :data:`METRIC_SPECS` entry.
+    measurement : Sequence[Mapping[str, Mapping[str, float]]] | None
+        Signed standard uncertainty [SI] per column, metric, and error source.
+    shared_errors, coverage_factor
+        Sources common to all columns, and the factor $k$ of the measurement part.
     """
     keys = list(METRIC_SPECS)
     keys += sorted({k for v in values for k in v} - set(METRIC_SPECS))
@@ -663,14 +722,18 @@ def build_comparison_rows(
             spec = MetricSpec(key, unit, factor)
         base_val = vals[baseline_index]
         deltas = tuple(v - base_val for v in vals)
-        u_vals = tuple(u.get(key) for u in uncertainties)
-        u_base = u_vals[baseline_index]
-        significant: list[bool | None] = []
-        for i, (d, u) in enumerate(zip(deltas, u_vals)):
-            if i == baseline_index or u is None or u_base is None or not math.isfinite(d):
-                significant.append(None)
-            else:
-                significant.append(abs(d) > math.hypot(u, u_base))
+        numerical = tuple(u.get(key) for u in uncertainties)
+        sources = tuple(m.get(key) for m in measurement) if measurement is not None else (None,) * len(vals)
+        measured = tuple(None if s is None else coverage_factor * math.hypot(*s.values()) for s in sources)
+        u_vals = tuple(_combine(n, m) for n, m in zip(numerical, measured))
+        u_deltas: list[float | None] = []
+        for i, d in enumerate(deltas):
+            if i == baseline_index or u_vals[i] is None or u_vals[baseline_index] is None or not math.isfinite(d):
+                u_deltas.append(None)
+                continue
+            in_delta = _measurement_of_difference(sources[i] or {}, sources[baseline_index] or {}, shared_errors)
+            u_deltas.append(math.hypot(numerical[i] or 0.0, numerical[baseline_index] or 0.0, coverage_factor * in_delta))
+        significant = [None if u is None else abs(d) > u for d, u in zip(deltas, u_deltas)]
         rows.append(
             ComparisonRow(
                 key=key,
@@ -682,9 +745,48 @@ def build_comparison_rows(
                 deltas=deltas,
                 uncertainties=u_vals,
                 significant=tuple(significant),
+                numerical_uncertainties=numerical,
+                measurement_uncertainties=measured,
+                delta_uncertainties=tuple(u_deltas),
             )
         )
     return tuple(rows)
+
+
+def _combine(numerical: float | None, measured: float | None) -> float | None:
+    """Root-sum-square of the parts that are given."""
+    if numerical is None or measured is None:
+        return measured if numerical is None else numerical
+    return math.hypot(numerical, measured)
+
+
+def _measurement_of_difference(
+    a: Mapping[str, float], b: Mapping[str, float], shared: Collection[str]
+) -> float:
+    """Standard uncertainty of $a - b$ from the signed contributions per source."""
+    terms = []
+    for source in set(a) | set(b):
+        s_a, s_b = a.get(source, 0.0), b.get(source, 0.0)
+        terms += [s_a - s_b] if source in shared else [s_a, s_b]
+    return math.hypot(*terms)
+
+
+SHAREABLE_ERRORS: Final[Mapping[str, str]] = {
+    "tdc": "tdc_offset_deg", "offset": "pegging_offset_pa", "gain": "gain_relative", "thermal_shock": "thermal_shock",
+}
+"""Measurement error sources that several cases can share, and their input."""
+
+
+def _check_shared_errors(shared: Collection[str], measurement: Mapping[str, MeasurementContributions]) -> None:
+    unknown = sorted(set(shared) - set(SHAREABLE_ERRORS))
+    if unknown:
+        raise ValueError(f"Error sources {unknown} cannot be shared; choose from {sorted(SHAREABLE_ERRORS)}. "
+                         "Noise differs between recordings.")
+    for source in shared:
+        inputs = {name: getattr(m.inputs, SHAREABLE_ERRORS[source]) for name, m in measurement.items()}
+        if len(set(inputs.values())) > 1:
+            raise ValueError(f"A shared '{source}' error needs the same standard uncertainty in every case, got "
+                             + ", ".join(f"{n}: {v}" for n, v in inputs.items()) + ".")
 
 
 def compare_cases(
@@ -693,6 +795,9 @@ def compare_cases(
     baseline: int | str = 0,
     uncertainties: Mapping[str, Mapping[str, float]] | None = None,
     scalar_units: Mapping[str, tuple[str, float]] | None = None,
+    measurement: Mapping[str, MeasurementContributions] | None = None,
+    shared_errors: Collection[str] = (),
+    coverage_factor: float = 2.0,
     **metric_kwargs: object,
 ) -> CaseComparison:
     """Compare engine cases metric by metric against a baseline case.
@@ -709,6 +814,18 @@ def compare_cases(
     scalar_units : Mapping[str, tuple[str, float]] | None
         Display unit and SI-to-display factor for case scalars, e.g.
         ``{"NOx_g_per_kWh": ("g/kWh", 1.0)}``. Unlisted scalars are shown as stored.
+    measurement : Mapping[str, MeasurementContributions] | None
+        Measurement errors per case name, from
+        :func:`combusta.measurement.measurement_contributions` with the same analysis
+        settings. A case may have a numerical uncertainty, a measurement uncertainty, or
+        both; a metric is tested when both cases of a difference have at least one.
+    shared_errors : Collection[str]
+        Sources among ``"tdc"``, ``"offset"``, ``"gain"``, and ``"thermal_shock"`` that are one
+        and the same error in all cases with a measurement uncertainty. Share a source only
+        if the instrument and its setting did not change between the recordings.
+    coverage_factor : float, default=2.0
+        Factor $k$ from standard to expanded measurement uncertainty (2 corresponds to about
+        95 % for a normal distribution, as the numerical uncertainties intend).
     **metric_kwargs
         Forwarded to :func:`compute_cycle_metrics`.
     """
@@ -725,6 +842,14 @@ def compare_cases(
     if unknown:
         raise KeyError(f"Uncertainties given for unknown cases: {sorted(unknown)}.")
 
+    contributions = measurement or {}
+    unknown = set(contributions) - set(names)
+    if unknown:
+        raise KeyError(f"Measurement uncertainties given for unknown cases: {sorted(unknown)}.")
+    if not (math.isfinite(coverage_factor) and coverage_factor > 0.0):
+        raise ValueError("coverage_factor must be finite and > 0.")
+    _check_shared_errors(shared_errors, contributions)
+
     metrics = tuple(compute_cycle_metrics(c, **metric_kwargs) for c in cases)  # type: ignore[arg-type]
     rows = build_comparison_rows(
         names,
@@ -732,6 +857,9 @@ def compare_cases(
         base_idx,
         [unc.get(n, {}) for n in names],
         scalar_units=scalar_units,
+        measurement=[contributions[n].values if n in contributions else {} for n in names],
+        shared_errors=shared_errors,
+        coverage_factor=coverage_factor,
     )
 
     return CaseComparison(
@@ -740,4 +868,6 @@ def compare_cases(
         metrics=metrics,
         rows=rows,
         contains_synthetic=any(c.is_synthetic for c in cases),
+        coverage_factor=coverage_factor if contributions else None,
+        shared_errors=tuple(shared_errors) if contributions else (),
     )

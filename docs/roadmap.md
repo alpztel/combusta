@@ -18,7 +18,7 @@ Version 0.6.0 connects models that exist in the library to the case-file and com
 
 | Issue | Work | Why |
 | :--- | :--- | :--- |
-| [#51](https://github.com/alpztel/combusta/issues/51) | Combine measurement and numerical uncertainty in case comparisons | The significance test uses the numerical part only. |
+| [#51](https://github.com/alpztel/combusta/issues/51) | Combine measurement and numerical uncertainty in case comparisons (**done**, in the next release) | The significance test uses the numerical part only. |
 | [#52](https://github.com/alpztel/combusta/issues/52) | ASME V&V 20 validation from the command line, with a report | Validation is available from Python only. |
 | [#53](https://github.com/alpztel/combusta/issues/53) | Multi-cycle files and the `combusta multicycle` command | The statistics exist, but there is no reader and no report. |
 
