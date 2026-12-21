@@ -118,6 +118,13 @@ from combusta.measurement import (
     perturb_pressure,
     pressure_measurement_uncertainty,
 )
+from combusta.case_validation import (
+    CaseValidation,
+    ExperimentUncertainty,
+    IncompleteMetric,
+    MetricValidation,
+    validate_cases,
+)
 from combusta.multicycle import (
     CovConvergence,
     CycleStatistics,
@@ -155,11 +162,13 @@ from combusta.report import (
     MatchedReport,
     MeasurementReport,
     PreChamberReport,
+    ValidationReport,
     analyze_case_pre_chamber,
     write_comparison_report,
     write_matched_report,
     write_measurement_report,
     write_pre_chamber_report,
+    write_validation_report,
 )
 from combusta.signal.filtering import (
     butterworth_zero_phase,
@@ -288,6 +297,13 @@ from combusta.vv import (
 __version__ = "0.5.0"
 
 __all__ = [
+    "CaseValidation",
+    "ExperimentUncertainty",
+    "IncompleteMetric",
+    "MetricValidation",
+    "ValidationReport",
+    "validate_cases",
+    "write_validation_report",
     "MeasurementReport",
     "MeasurementContributions",
     "MeasurementUncertaintyResult",

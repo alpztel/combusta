@@ -74,6 +74,9 @@ SOURCE_LABELS: Final[Mapping[str, str]] = {
     "thermal_shock": "Thermal shock (residual)",
 }
 
+CORRECTION_NOT_APPLIED: Final[str] = "(not applied to the nominal values)"
+"""Wording of the notes on the thermal-shock correction, replaced where the correction is applied."""
+
 GROSS_WORK_EXPONENTS: Final[Mapping[str, int]] = {
     "imep_gross": 1, "indicated_power_gross": 1, "eta_indicated_gross": 1, "isfc_gross": -1,
 }
@@ -380,7 +383,7 @@ def pressure_measurement_uncertainty(
                 corrections[k] = nominal[k] * ((1.0 + relative) ** e - 1.0)
                 signed[k]["thermal_shock"] = e * nominal[k] * u_r
         notes.append(f"Thermal shock: {shock.name}; gross IMEP correction {relative * 100:+.2g} % "
-                     f"(not applied to the nominal values), residual u = {u_r * 100:.2g} % of the gross-work "
+                     f"{CORRECTION_NOT_APPLIED}, residual u = {u_r * 100:.2g} % of the gross-work "
                      "metrics. Net IMEP, heat release, burn angles, and peak pressure are not corrected.")
         notes.append(f"Thermal-shock correlation valid for: {shock.validity}.")
         reasons = shock.out_of_range(p_max, rpm)

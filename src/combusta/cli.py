@@ -1,4 +1,4 @@
-"""Command-line interface: ``combusta inspect``, ``compare``, ``matched``, ``prechamber``, ``measurement``.
+"""Command-line interface: ``combusta inspect``, ``compare``, ``matched``, ``prechamber``, ``measurement``, ``validate``.
 
 ``combusta inspect FILE`` lists the columns of a CSV export, their units, and the
 canonical fields they are matched to; use it on the first file of a new format and
@@ -18,6 +18,10 @@ with a ``[pre_chamber]`` table (see :mod:`combusta.prechamber`).
 
 ``combusta measurement CASE`` propagates pressure-measurement errors (TDC phasing,
 pegging offset, gain, noise, optionally thermal shock) into the cycle metrics (see :mod:`combusta.measurement`).
+
+``combusta validate SIMULATION EXPERIMENT`` compares a simulation with an experiment following
+ASME V&V 20: comparison error, validation uncertainty with the origin of every part, and the
+metrics for which information is missing (see :mod:`combusta.case_validation`).
 """
 
 from __future__ import annotations
@@ -146,6 +150,29 @@ def _measurement(args: argparse.Namespace) -> int:
     return 0
 
 
+def _validate(args: argparse.Namespace) -> int:
+    from combusta.report import write_validation_report
+
+    report = write_validation_report(
+        args.simulation, args.experiment, args.out,
+        coverage_factor=args.coverage_factor,
+        numerical_coverage_factor=args.numerical_coverage_factor,
+        combustion_window_deg=(float(args.combustion_window[0]), float(args.combustion_window[1])),
+        gross_window_deg=(float(args.gross_window[0]), float(args.gross_window[1])),
+        revolutions_per_cycle=int(args.revolutions),
+    )
+    print(report.validation.to_markdown())
+    if report.validation.incomplete:
+        print("\nNot enough information:\n")
+        print(report.validation.incomplete_markdown())
+    if report.warnings:
+        print("\nData checks:")
+        for w in report.warnings:
+            print(f"  - {w}")
+    print(f"\nWrote {report.report_path}, {report.metrics_path}")
+    return 0
+
+
 def _add_analysis_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--baseline", help="Baseline name (default: the first).")
     p.add_argument("--combustion-window", nargs=2, type=float, default=(-40.0, 90.0),
@@ -238,6 +265,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_m.add_argument("--gross-window", nargs=2, type=float, default=(-180.0, 180.0), metavar=("START", "END"))
     p_m.add_argument("--revolutions", type=int, choices=(1, 2), default=2)
     p_m.set_defaults(func=_measurement)
+
+    p_v = sub.add_parser("validate", help="Validate a simulation against an experiment (ASME V&V 20).")
+    p_v.add_argument("simulation", type=Path, help="case.toml of the simulation or its directory.")
+    p_v.add_argument("experiment", type=Path, help="case.toml of the experiment or its directory.")
+    p_v.add_argument("--out", type=Path, default=Path("combusta_validation"), help="Output directory.")
+    p_v.add_argument("--coverage-factor", type=float, default=2.0, metavar="K",
+                     help="Factor k of the model-error interval E +/- k u_val (default 2).")
+    p_v.add_argument("--numerical-coverage-factor", type=float, default=1.15, metavar="K",
+                     help="Factor from the expanded numerical uncertainty to the standard one (default 1.15).")
+    p_v.add_argument("--combustion-window", nargs=2, type=float, default=(-40.0, 90.0), metavar=("START", "END"))
+    p_v.add_argument("--gross-window", nargs=2, type=float, default=(-180.0, 180.0), metavar=("START", "END"))
+    p_v.add_argument("--revolutions", type=int, choices=(1, 2), default=2)
+    p_v.set_defaults(func=_validate)
     return parser
 
 

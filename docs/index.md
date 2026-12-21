@@ -63,7 +63,7 @@ combusta compare open_chamber pre_chamber --out report
 
     ---
 
-    Grid Convergence Index, least-squares grid uncertainty, time-step error, and ASME V&V 20 validation.
+    Grid Convergence Index, least-squares grid uncertainty, time-step error, and ASME V&V 20 validation against an experiment.
 
     [Verification and validation](reference/vv.md)
 

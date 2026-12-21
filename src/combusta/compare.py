@@ -362,6 +362,12 @@ def _dynamic_spec(key: str) -> MetricSpec | None:
     return None
 
 
+def metric_spec(key: str, scalar_units: Mapping[str, tuple[str, float]] | None = None) -> MetricSpec:
+    """Display metadata of any metric key; case scalars are shown as stored unless ``scalar_units`` lists them."""
+    spec = METRIC_SPECS.get(key) or _dynamic_spec(key)
+    return spec or MetricSpec(key, *(scalar_units or {}).get(key, ("", 1.0)))
+
+
 def _combustion_detected(
     theta: FloatArray, dq: FloatArray, start: float, end: float, min_ratio: float
 ) -> bool:
@@ -710,16 +716,12 @@ def build_comparison_rows(
     """
     keys = list(METRIC_SPECS)
     keys += sorted({k for v in values for k in v} - set(METRIC_SPECS))
-    units = dict(scalar_units or {})
     rows = []
     for key in keys:
         vals = tuple(float(v.get(key, float("nan"))) for v in values)
         if not any(math.isfinite(v) for v in vals):
             continue
-        spec = METRIC_SPECS.get(key) or _dynamic_spec(key)
-        if spec is None:
-            unit, factor = units.get(key, ("", 1.0))
-            spec = MetricSpec(key, unit, factor)
+        spec = metric_spec(key, scalar_units)
         base_val = vals[baseline_index]
         deltas = tuple(v - base_val for v in vals)
         numerical = tuple(u.get(key) for u in uncertainties)
