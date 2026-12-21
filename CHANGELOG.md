@@ -11,6 +11,8 @@ An audit of 0.5.0 looked for inputs that gave a wrong or incomplete result witho
 
 ### Added
 - Wall heat loss from the Woschni or Hohenberg correlation for cases without a traced loss: `WallHeatTransfer`, `EngineCase.wall_heat_transfer`, and the `[wall_heat_transfer]` table of a case file. The loss is evaluated at the gas temperature of the analysis, in the iteration on the burned fraction, and for every cycle in `analyze_cycles`. Notes and reports name the correlation, its settings, and whether it is calibrated. The pre-chamber analysis does not use it. Closes #48.
+- `estimate_pressure_offset`: constant offset between the pre-chamber and main-chamber pressure traces, estimated from the compression stroke together with an effective discharge coefficient. `combusta prechamber --reference-window` (case key `reference_window_deg`) removes it before the analysis; `--offset-uncertainty` (`pressure_offset_uncertainty_pa`) reports the change of every result for a given offset. Closes #49.
+- `tests/test_34_pressure_offset.py`.
 - `compute_heat_release(dq_ht_j_per_deg=...)` also accepts a function of the gas temperature.
 - `manufactured_cycle(wall_heat_transfer=..., wall_temperature_k=...)`: manufactured cycles that lose heat by a correlation.
 - `tests/test_33_wall_heat_transfer.py`.
@@ -23,6 +25,7 @@ An audit of 0.5.0 looked for inputs that gave a wrong or incomplete result witho
 - `compute_fuel_chemical_exergy` gave an unknown `fuel_type` the exergy factor of kerosene; it now raises `ValueError`. `"jp-8"` is accepted.
 
 ### Changed
+- The orifice integration of the pre-chamber analysis uses plain floats. It is about 50 times faster with noisy pressure traces (13.9 s to 0.3 s with 200 Pa of noise) and gives the same result within the solver tolerance.
 - A case scalar with the name of a metric computed from the trace (for example `p_max`) raises `ValueError` instead of replacing the computed value. A scalar may still supply a standard metric that could not be computed; the analysis notes say so.
 - `load_case` rejects unknown keys in `[uncertainty]`, as it does in the other tables. Valid keys are the standard metrics and the emissions and scalars of the case (`combusta.compare.metric_keys`).
 - An analysis without wall heat-loss data says that the loss was taken as zero: in the metric notes, in the data checks of the comparison and matched reports, in the pre-chamber report, and in the multi-cycle table.

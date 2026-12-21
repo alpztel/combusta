@@ -11,7 +11,7 @@ Version 0.6.0 connects models that exist in the library to the case-file and com
 | Issue | Work | Why |
 | :--- | :--- | :--- |
 | [#48](https://github.com/alpztel/combusta/issues/48) | Wall heat loss from Woschni or Hohenberg in case files and multi-cycle analysis (**done**, in the next release) | Without a loss trace the loss is zero. In a manufactured hydrogen cycle the gross heat release was then 7 % too low. |
-| [#49](https://github.com/alpztel/combusta/issues/49) | Pre-chamber: reference the two pressure traces to each other and report the offset sensitivity | With the orifice model, an offset of 200 Pa changed the pre-chamber heat release of a manufactured cycle by 24 %. |
+| [#49](https://github.com/alpztel/combusta/issues/49) | Pre-chamber: reference the two pressure traces to each other and report the offset sensitivity (**done**, in the next release) | With the orifice model, an offset of 200 Pa changed the pre-chamber heat release of a manufactured cycle by 24 %. |
 | [#50](https://github.com/alpztel/combusta/issues/50) | Exergy budget with burned and unburned composition | One gas of constant composition leaves up to 5 % of the fuel exergy unaccounted for. |
 
 ### 2. Uncertainty and multi-cycle workflow

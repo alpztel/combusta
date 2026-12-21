@@ -199,12 +199,14 @@ Declares a pre-chamber engine for `combusta prechamber`. The case trace then des
 | `volume_m3` | m³ | yes | Pre-chamber volume including the orifices |
 | `orifice_count` | – | yes | Number of orifices |
 | `orifice_diameter_m` | m | yes | Orifice diameter |
+| `reference_window_deg` | deg ATDC | no | `[start, end]` of the window for the pressure offset; without it the traces are used as given |
+| `pressure_offset_uncertainty_pa` | Pa | no | Offset uncertainty for the sensitivity column |
 | `discharge_coefficient` | – | yes | $C_D$ in (0, 1]; no default, take it from measurement, CFD, or the fitted value in the report |
 | `file` | – | no | File with the pre-chamber signals; defaults to the trace file |
 
 `[pre_chamber.columns]` maps the pre-chamber signals with the same syntax as `[trace.columns]` (fields `crank_angle`, `pressure`, `temperature`, `wall_heat_loss`). If the signals are in the trace file itself, `pressure` must be mapped explicitly, otherwise the main-chamber pressure would be found by its alias. Signals on a different crank-angle grid are interpolated linearly onto the trace grid; they must cover it.
 
-Zone masses come from the pre-chamber and main-chamber temperatures when both are exported; otherwise the orifice model is integrated with `operating_point.trapped_mass_kg`, which is then the total mass of both volumes. The orifice model reacts strongly to an offset between the two pressure traces (a few hundred pascals change the pre-chamber heat release by tens of percent), so export the temperatures whenever possible. `lambda_air` is required (gas model of both volumes): both volumes share that charge, and each tracks its burned mass fraction (burned/unburned composition, as in the single-zone analysis).
+Zone masses come from the pre-chamber and main-chamber temperatures when both are exported; otherwise the orifice model is integrated with `operating_point.trapped_mass_kg`, which is then the total mass of both volumes. The orifice model reacts strongly to an offset between the two pressure traces (a few hundred pascals change the pre-chamber heat release by tens of percent), so export the temperatures whenever possible or give `reference_window_deg`: the offset is then estimated over this part of the compression stroke and removed from the pre-chamber pressure. Choose a long window between intake valve closing and ignition. `pressure_offset_uncertainty_pa` adds a column with the change of every result for this offset. The command-line options `--reference-window START END` and `--offset-uncertainty PA` override both keys. `lambda_air` is required (gas model of both volumes): both volumes share that charge, and each tracks its burned mass fraction (burned/unburned composition, as in the single-zone analysis).
 
 ```toml
 [pre_chamber]

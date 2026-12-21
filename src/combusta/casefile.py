@@ -100,6 +100,7 @@ _TOP_LEVEL_KEYS: Final[frozenset[str]] = frozenset({
 _TRACE_KEYS: Final[frozenset[str]] = frozenset({"file", "format", "wall_heat_loss_sign", "columns"})
 _PRE_CHAMBER_KEYS: Final[frozenset[str]] = frozenset({
     "volume_m3", "orifice_count", "orifice_diameter_m", "discharge_coefficient", "file", "columns",
+    "reference_window_deg", "pressure_offset_uncertainty_pa",
 })
 
 
@@ -121,6 +122,11 @@ class PreChamberInput:
         File the signals were read from.
     sha256 : str
         SHA-256 digest of that file.
+    reference_window_deg : tuple[float, float] | None
+        Compression window [deg ATDC] from which the offset between the two pressure
+        traces is estimated and removed; ``None`` leaves the traces unchanged.
+    pressure_offset_uncertainty_pa : float | None
+        Offset uncertainty [Pa] for which the report gives the change of the results.
     """
 
     geometry: PreChamberGeometry
@@ -129,6 +135,8 @@ class PreChamberInput:
     wall_heat_loss_j_per_deg: FloatArray | None
     file: Path
     sha256: str
+    reference_window_deg: tuple[float, float] | None = None
+    pressure_offset_uncertainty_pa: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -479,6 +487,16 @@ def _pre_chamber(
     if isinstance(geo_values.get("orifice_count"), float) and float(geo_values["orifice_count"]).is_integer():
         geo_values["orifice_count"] = int(geo_values["orifice_count"])
     geometry = _build(PreChamberGeometry, geo_values, pc_where)
+    window = table.get("reference_window_deg")
+    if window is not None:
+        if not isinstance(window, list) or len(window) != 2 or not all(
+                isinstance(w, (int, float)) and not isinstance(w, bool) for w in window):
+            raise CaseFileError(f"{pc_where}: 'reference_window_deg' must be two angles [start, end].")
+        window = (float(window[0]), float(window[1]))
+    offset_u = _numbers({k: v for k, v in table.items() if k == "pressure_offset_uncertainty_pa"},
+                        pc_where).get("pressure_offset_uncertainty_pa")
+    if offset_u is not None and offset_u < 0.0:
+        raise CaseFileError(f"{pc_where}: 'pressure_offset_uncertainty_pa' must be >= 0.")
     rel = table.get("file")
     pc_file = trace_file if rel is None else (case_file.parent / str(rel)).resolve()
     if not pc_file.is_file():
@@ -514,4 +532,6 @@ def _pre_chamber(
         wall_heat_loss_j_per_deg=None if wall is None else sign * wall,
         file=pc_file,
         sha256=_sha256(pc_file),
+        reference_window_deg=window,
+        pressure_offset_uncertainty_pa=offset_u,
     )
