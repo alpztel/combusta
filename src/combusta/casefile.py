@@ -50,6 +50,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from combusta.case import CycleTrace, EngineCase, OperatingPoint
+from combusta.case_validation import ExperimentUncertainty
 from combusta.compare import metric_keys
 from combusta.emissions import SPECIES_MOLAR_MASS, species_mass_from_mole_fraction
 from combusta.exceptions import CaseFileError, CombustaError
@@ -95,7 +96,7 @@ FUEL_ALIASES: Final[Mapping[str, Fuel]] = {
 _TOP_LEVEL_KEYS: Final[frozenset[str]] = frozenset({
     "name", "source", "description", "configuration", "geometry", "operating_point", "trace",
     "scalars", "emissions_kg_per_cycle", "emissions_ppm", "uncertainty", "metadata", "pre_chamber",
-    "measurement", "wall_heat_transfer",
+    "measurement", "wall_heat_transfer", "experiment",
 })
 _TRACE_KEYS: Final[frozenset[str]] = frozenset({"file", "format", "wall_heat_loss_sign", "columns"})
 _PRE_CHAMBER_KEYS: Final[frozenset[str]] = frozenset({
@@ -163,6 +164,8 @@ class LoadedCase:
         chamber only.
     measurement : PressureMeasurementUncertainty | None
         Standard uncertainties of the pressure measurement from ``[measurement]``.
+    experiment : ExperimentUncertainty | None
+        Cycle-to-cycle scatter and further systematic uncertainties from ``[experiment]``.
     """
 
     case: EngineCase
@@ -173,6 +176,7 @@ class LoadedCase:
     configuration: str | None = None
     pre_chamber: PreChamberInput | None = None
     measurement: PressureMeasurementUncertainty | None = None
+    experiment: ExperimentUncertainty | None = None
 
 
 def _table(data: Mapping[str, Any], key: str, where: str, *, required: bool) -> dict[str, Any]:
@@ -402,6 +406,7 @@ def load_case(path: str | Path) -> LoadedCase:
         configuration=None if configuration is None else configuration.strip(),
         pre_chamber=pre_chamber,
         measurement=_measurement(data, where),
+        experiment=_experiment(data, where, metric_keys(case)),
     )
 
 
@@ -466,6 +471,23 @@ def _measurement(data: Mapping[str, Any], where: str) -> PressureMeasurementUnce
                                 f"{sorted(THERMAL_SHOCK_CORRELATIONS)}, got {shock_key!r}.")
         shock = THERMAL_SHOCK_CORRELATIONS[shock_key]
     return _build(PressureMeasurementUncertainty, _numbers(values, m_where), m_where, thermal_shock=shock)
+
+
+def _experiment(data: Mapping[str, Any], where: str, keys: frozenset[str]) -> ExperimentUncertainty | None:
+    """Read the optional ``[experiment]`` table; ``keys`` are the valid metric keys."""
+    table = dict(_table(data, "experiment", where, required=False))
+    if not table:
+        return None
+    e_where = f"{where} [experiment]"
+    cycles = table.get("averaged_cycles")
+    if cycles is not None and (isinstance(cycles, bool) or not isinstance(cycles, int)):
+        raise CaseFileError(f"{e_where}: 'averaged_cycles' must be an integer, got {cycles!r}.")
+    for name in ("standard_deviation", "systematic_uncertainty"):
+        if name in table:
+            s_where = f"{where} [experiment.{name}]"
+            table[name] = _numbers(_table(table, name, e_where, required=True), s_where)
+            _check_keys(table[name], keys, s_where)
+    return _build(ExperimentUncertainty, table, e_where)
 
 
 def _pre_chamber(

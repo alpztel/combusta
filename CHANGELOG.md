@@ -16,6 +16,9 @@ An audit of 0.5.0 looked for inputs that gave a wrong or incomplete result witho
 - `ReactingCharge` and `compute_reacting_exergy_rates`: exergy budget of a premixed gaseous charge that changes from unburned to burned gas, with the reaction exergy of the charge and the destruction from its Gibbs energy. The balance closes within 0.02 % on manufactured cycles, where the constant-composition model with dry air left up to 5 % open. Closes #50.
 - `tests/test_37_reacting_exergy.py`.
 - Measurement uncertainty in comparisons: `combusta compare --measurement` combines the `[measurement]` tables with the numerical uncertainties, `--shared-errors` treats an error as common to all measured cases, and the report and `metrics.csv` show both parts and the uncertainty of every difference. In Python: `measurement_contributions` and the `measurement`, `shared_errors`, and `coverage_factor` arguments of `compare_cases`. Reports say when a `[measurement]` table is not used. Closes #51.
+- `combusta validate SIMULATION EXPERIMENT`: ASME V&V 20 validation of every cycle metric, with a report and a CSV file. The report gives the comparison error, the validation uncertainty and the origin of its parts, the interval of the model error, the differences between the two cases, and the metrics for which a part of the uncertainty was not stated; those get no verdict. In Python: `validate_cases` and `write_validation_report`. Closes #52.
+- `[experiment]` table of a case file (`ExperimentUncertainty`): number of averaged cycles, cycle-to-cycle standard deviation, and further systematic uncertainties per metric. `combusta compare` and `matched` say that they do not use it.
+- `tests/test_39_validate_cases.py`.
 - `MetricUncertainty.signed_contributions`; the thermal-shock residual now also reaches specific emissions.
 - `tests/test_38_measurement_in_comparison.py`.
 - `compute_heat_release(dq_ht_j_per_deg=...)` also accepts a function of the gas temperature.

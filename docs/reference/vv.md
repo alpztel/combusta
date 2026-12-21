@@ -9,3 +9,5 @@
 ::: combusta.vv.iterative
 
 ::: combusta.vv.validation
+
+::: combusta.case_validation

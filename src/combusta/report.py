@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Final, Literal, TypeAlias
 
 from combusta.casefile import LoadedCase, load_case
+from combusta.case_validation import CaseValidation, validate_cases
 from combusta.compare import MISSING_WALL_LOSS_NOTE, CaseComparison, compare_cases
 from combusta.plotting.publication_plots import (
     CaseOverlayTrace,
@@ -53,6 +54,7 @@ from combusta.prechamber import (
 from combusta.signal.filtering import savgol_zero_phase
 from combusta.sweep import MatchedComparison, Sweep, build_sweep, compare_matched
 from combusta.thermo.fuels import make_product_mixture, make_reactant_mixture
+from combusta.vv.validation import DEFAULT_GCI_COVERAGE_FACTOR, DEFAULT_VALIDATION_COVERAGE_FACTOR
 
 VOLUME_CONSISTENCY_WARNING: Final[float] = 0.01
 """Relative traced-vs-geometric volume deviation above which the report warns [-]."""
@@ -121,10 +123,12 @@ def _display_path(path: Path) -> str:
 
 
 def _data_checks(
-    loaded: Sequence[LoadedCase], reported_keys: set[str], *, measurement: bool | None = None
+    loaded: Sequence[LoadedCase], reported_keys: set[str], *, measurement: bool | None = None,
+    significance_test: bool = True,
 ) -> list[str]:
     """Input gaps of the cases; ``measurement`` tells whether measurement errors are included
-    (``None``: this kind of report cannot include them)."""
+    (``None``: this kind of report cannot include them). Reports without a significance test
+    make their own statement about unused uncertainties."""
     warnings: list[str] = []
     for item in loaded:
         case = item.case
@@ -149,6 +153,12 @@ def _data_checks(
             warnings.append(
                 f"{item.case.name}: [uncertainty] keys {unknown} match no reported metric and were ignored."
             )
+    if not significance_test:
+        return warnings
+    scatter = [item.case.name for item in loaded if item.experiment is not None]
+    if scatter:
+        warnings.append(f"The [experiment] uncertainty of {', '.join(scatter)} is not part of the significance "
+                        "test; only 'combusta validate' uses it.")
     unused = [item.case.name for item in loaded if item.measurement is not None]
     if unused and not measurement:
         hint = "matched reports do not support it" if measurement is None else "add --measurement to include it"
@@ -967,3 +977,177 @@ def write_measurement_report(
     result.to_dataframe().to_csv(metrics_path, index=False)
     return MeasurementReport(case=loaded, result=result, markdown=markdown, report_path=report_path,
                              metrics_path=metrics_path)
+
+
+VALIDATION_REPORT_FILE: Final[str] = "validation_report.md"
+VALIDATION_METRICS_FILE: Final[str] = "validation.csv"
+
+IGNITION_TIMING_TOLERANCE_DEG: Final[float] = 0.1
+"""Difference in spark timing above which a validation report warns [deg] (a Combusta heuristic)."""
+
+
+@dataclass(frozen=True, slots=True)
+class ValidationReport:
+    """Result of :func:`write_validation_report`.
+
+    Attributes
+    ----------
+    validation : CaseValidation
+        Comparison error and validation uncertainty per metric.
+    simulation, experiment : LoadedCase
+        The loaded cases.
+    markdown : str
+        Report text.
+    report_path, metrics_path : Path
+        Written files.
+    warnings : tuple[str, ...]
+        Data checks that failed.
+    """
+
+    validation: CaseValidation
+    simulation: LoadedCase
+    experiment: LoadedCase
+    markdown: str
+    report_path: Path
+    metrics_path: Path
+    warnings: tuple[str, ...]
+
+
+def _wall_loss_origin(loaded: LoadedCase) -> str:
+    case = loaded.case
+    if case.trace.wall_heat_loss_j_per_deg is not None:
+        return "the trace"
+    model = case.wall_heat_transfer
+    if model is None or case.operating_point.wall_temperature_k is None:
+        return "no data (taken as zero)"
+    return f"the {model.model.capitalize()} correlation"
+
+
+def _validation_checks(simulation: LoadedCase, experiment: LoadedCase) -> list[str]:
+    """Differences between the two cases that enter E, and uncertainty tables of the wrong case."""
+    checks = []
+    s, d = simulation.case, experiment.case
+    pairs = [
+        ("speed", s.operating_point.rpm, d.operating_point.rpm, "rpm", 1.0),
+        ("lambda", s.operating_point.lambda_air, d.operating_point.lambda_air, "", 1.0),
+        ("fuel mass per cycle", s.operating_point.fuel_mass_per_cycle_kg,
+         d.operating_point.fuel_mass_per_cycle_kg, "mg", 1.0e6),
+        ("trapped mass", s.operating_point.trapped_mass_kg, d.operating_point.trapped_mass_kg, "mg", 1.0e6),
+        ("intake pressure", s.operating_point.intake_pressure_pa, d.operating_point.intake_pressure_pa, "bar", 1.0e-5),
+        ("intake temperature", s.operating_point.intake_temperature_k, d.operating_point.intake_temperature_k, "K", 1.0),
+        ("bore", s.geometry.bore_m, d.geometry.bore_m, "mm", 1.0e3),
+        ("stroke", s.geometry.stroke_m, d.geometry.stroke_m, "mm", 1.0e3),
+        ("connecting rod", s.geometry.conrod_m, d.geometry.conrod_m, "mm", 1.0e3),
+        ("compression ratio", s.geometry.compression_ratio, d.geometry.compression_ratio, "", 1.0),
+    ]
+    differences = [
+        f"{label} ({a * f:.4g} and {b * f:.4g}{' ' + unit if unit else ''})" for label, a, b, unit, f in pairs
+        if a is not None and b is not None and abs(a - b) > OPERATING_POINT_SPREAD_WARNING * max(abs(a), abs(b))
+    ]
+    timing = s.operating_point.ignition_timing_deg, d.operating_point.ignition_timing_deg
+    if timing[0] is not None and timing[1] is not None and abs(timing[0] - timing[1]) > IGNITION_TIMING_TOLERANCE_DEG:
+        differences.append(f"spark timing ({timing[0]:g} and {timing[1]:g} deg ATDC)")
+    if s.operating_point.fuel != d.operating_point.fuel:
+        differences.append(f"fuel ({s.operating_point.fuel.name} and {d.operating_point.fuel.name})")
+    if differences:
+        checks.append(f"The cases differ in {', '.join(differences)}. S and D must describe the same conditions; "
+                      "part of E is due to these differences.")
+    origins = _wall_loss_origin(simulation), _wall_loss_origin(experiment)
+    if origins[0] != origins[1]:
+        checks.append(f"The wall heat loss comes from {origins[0]} for {s.name} and from {origins[1]} for {d.name}. "
+                      "This difference enters E of the gross heat release and the burn angles.")
+    if experiment.uncertainties:
+        checks.append(f"{d.name}: the [uncertainty] table holds numerical uncertainties and is not used for the "
+                      "experiment; use [measurement] and [experiment].")
+    for name, table in (("measurement", simulation.measurement), ("experiment", simulation.experiment)):
+        if table is not None:
+            checks.append(f"{s.name}: the [{name}] table is not used for the simulation.")
+    return checks
+
+
+def write_validation_report(
+    simulation_path: str | Path,
+    experiment_path: str | Path,
+    out_dir: str | Path,
+    *,
+    coverage_factor: float = DEFAULT_VALIDATION_COVERAGE_FACTOR,
+    numerical_coverage_factor: float = DEFAULT_GCI_COVERAGE_FACTOR,
+    combustion_window_deg: tuple[float, float] = (-40.0, 90.0),
+    gross_window_deg: tuple[float, float] = (-180.0, 180.0),
+    revolutions_per_cycle: int = 2,
+    variable_composition: bool = True,
+) -> ValidationReport:
+    """Validate a simulation case file against an experiment case file and write the report.
+
+    The numerical uncertainty comes from ``[uncertainty]`` of the simulation, the
+    experimental uncertainty from ``[measurement]`` and ``[experiment]`` of the experiment;
+    see :func:`combusta.case_validation.validate_cases`. Writes ``validation_report.md``
+    and ``validation.csv`` to ``out_dir``.
+    """
+    from combusta import __version__
+
+    simulation, experiment = load_case(simulation_path), load_case(experiment_path)
+    result = validate_cases(
+        simulation.case, experiment.case,
+        numerical_uncertainties=simulation.uncertainties,
+        measurement=experiment.measurement,
+        experiment_uncertainty=experiment.experiment,
+        coverage_factor=coverage_factor,
+        numerical_coverage_factor=numerical_coverage_factor,
+        combustion_window_deg=combustion_window_deg,
+        gross_window_deg=gross_window_deg,
+        revolutions_per_cycle=revolutions_per_cycle,
+        variable_composition=variable_composition,
+    )
+    loaded = (simulation, experiment)
+    reported = {m.key for m in (*result.metrics, *result.incomplete)}
+    warnings = _data_checks((simulation, replace(experiment, uncertainties={})), reported, significance_test=False)
+    warnings += _validation_checks(simulation, experiment)
+
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    lines = ["# Validation of a simulation against an experiment", "",
+             f"Generated by Combusta {__version__} on {stamp}. Method: ASME V&V 20-2009.", ""]
+    if result.contains_synthetic:
+        lines += ["> [!WARNING]",
+                  "> This validation contains **synthetic verification data**. The numbers are not engineering results.",
+                  ""]
+    lines += ["## Cases", "", f"- Simulation: **{simulation.case.name}** (`{_display_path(simulation.case_file)}`)",
+              f"- Experiment: **{experiment.case.name}** (`{_display_path(experiment.case_file)}`)", "",
+              *_provenance_table(loaded), *_emission_inputs_table(loaded), ""]
+    lines += ["## Data checks", "", *([f"- {w}" for w in warnings] or ["- All checks passed."]), ""]
+    lines += ["## Results", "", result.to_markdown(), ""]
+    if result.metrics:
+        lines += ["## Origin of the validation uncertainty", "",
+                  "Standard uncertainties; u_val is their root-sum-square.", "", result.contributions_markdown(), ""]
+    if result.incomplete:
+        lines += ["## Not enough information", "",
+                  "No verdict is given for these metrics: without the missing part u_val would be too small, and an "
+                  "error could be taken for a model error that does not exist. State a negligible part as 0.", "",
+                  result.incomplete_markdown(), ""]
+    lines += ["## Assumptions", "",
+              "- u_input = 0: the uncertainty of the simulation inputs (boundary conditions, fuel properties, wall "
+              "temperatures) is not evaluated. The interval of the model error therefore also contains the effect of "
+              "input errors.",
+              f"- The numerical uncertainties of the case file are expanded values and were divided by "
+              f"{numerical_coverage_factor:g} to obtain standard uncertainties.",
+              "- All parts of u_val are independent. The cycle-to-cycle part assumes independent cycles.",
+              "- D is evaluated from the trace of the case file. If that is an average over cycles, its peak pressure, "
+              "pressure-rise rate, and burn angles differ from the mean of the single-cycle values.",
+              *(f"- {n}" for n in result.notes), ""]
+    settings = {"coverage_factor": coverage_factor, "numerical_coverage_factor": numerical_coverage_factor,
+                "combustion_window_deg": combustion_window_deg, "gross_window_deg": gross_window_deg,
+                "revolutions_per_cycle": revolutions_per_cycle, "variable_composition": variable_composition}
+    lines += ["## Analysis settings", "", *(f"- `{k}` = `{v}`" for k, v in settings.items()), ""]
+    lines += ["## Analysis notes", ""]
+    for metrics in (result.simulation, result.experiment):
+        lines += [f"**{metrics.case_name}**", "", *(f"- {note}" for note in metrics.notes), ""]
+    markdown = "\n".join(lines)
+
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    report_path = out / VALIDATION_REPORT_FILE
+    report_path.write_text(markdown + "\n", encoding="utf-8")
+    metrics_path = out / VALIDATION_METRICS_FILE
+    result.to_dataframe().to_csv(metrics_path, index=False)
+    return ValidationReport(validation=result, simulation=simulation, experiment=experiment, markdown=markdown,
+                            report_path=report_path, metrics_path=metrics_path, warnings=tuple(warnings))

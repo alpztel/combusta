@@ -186,11 +186,36 @@ noise_pa = 2000.0
 combusta measurement bench_case --samples 500 --savgol 21 --out meas
 ```
 
-The report gives the contribution of each systematic source (linear propagation) and the Monte Carlo standard deviation of all sources including noise. Use `--savgol WINDOW` when the real data are filtered, so that the noise is filtered the same way. The result is the measurement part of the experimental uncertainty; combine it with the cycle-to-cycle (Type A) uncertainty of the mean (`experimental_uncertainty`) before using it as $u_D$ in a validation.
+The report gives the contribution of each systematic source (linear propagation) and the Monte Carlo standard deviation of all sources including noise. Use `--savgol WINDOW` when the real data are filtered, so that the noise is filtered the same way. The result is the measurement part of the experimental uncertainty; `combusta validate` combines it with the cycle-to-cycle scatter of the [`[experiment]`](#experiment) table.
 
 `combusta compare --measurement` includes this table in the significance test. By default the errors of the cases are independent; `--shared-errors tdc offset gain thermal_shock` names the ones that are the same error in all measured cases, which needs equal values in their tables. `--coverage-factor` (default 2) expands the standard uncertainties, and `--noise-samples` sets the Monte Carlo trials for the noise. The report lists the numerical part, the measurement part, and the uncertainty of every difference. Without `--measurement` the report says that the table was not used.
 
 With `thermal_shock`, the report adds the estimated thermal-shock correction of the gross-work metrics (gross IMEP, gross indicated power and efficiency, ISFC) and the residual of the corrected IMEP as a further source, rectangular between the bounds Rai et al. report after correction (Kistler 6123: −1.5 % to +1.4 %; Kistler 6125A: −0.4 % to +0.8 %). The correction is not applied to the nominal values. The correlations were calibrated on one spark-ignition engine at 1000–5000 rpm with flush-mounted transducers and 300-cycle averages; the report notes when a case lies outside that range. For another engine or transducer, calibrate a `ThermalShockImepCorrelation` against a water-cooled reference transducer, as Rai et al. did, and pass it from Python.
+
+### `[experiment]`
+
+Uncertainties of the measured values that do not come from the pressure transducer, used by `combusta validate`.
+
+| Key | Unit | Meaning |
+| :--- | :--- | :--- |
+| `averaged_cycles` | – | Number $n$ of cycles whose mean the trace and the other measured values represent; 1 for a single cycle |
+| `standard_deviation` | SI, per metric | Table with the cycle-to-cycle standard deviation $s$; the mean has the standard uncertainty $s/\sqrt{n}$ |
+| `systematic_uncertainty` | SI, per metric | Table with further systematic standard uncertainties, for example from the fuel flow or the exhaust-gas analyser |
+
+```toml
+[experiment]
+averaged_cycles = 300
+
+[experiment.standard_deviation]
+p_max = 2.4e5
+imep_gross = 1.5e4
+isfc_gross = 3.0e-10
+
+[experiment.systematic_uncertainty]
+isfc_gross = 1.7e-10              # fuel flow, 1 % of 60 g/kWh
+```
+
+The keys are those of `[uncertainty]`. `analyze_cycles` gives the standard deviations of a multi-cycle recording. Metrics that need more than the cylinder pressure (efficiency, ISFC, heat release relative to the fuel energy, wall heat loss, emissions, scalars) need an entry in `systematic_uncertainty`; for the other metrics `[measurement]` is enough. Without a `[measurement]` table, the systematic values must contain the pressure errors too. State a negligible part as 0: a part that is missing is not taken as zero, and the metric gets no verdict. Within `[measurement]`, keys that are left out count as 0, as in the other commands; the report names them.
 
 ### `[pre_chamber]`
 
@@ -236,6 +261,25 @@ combusta compare open prechamber --out report --baseline open_chamber
 ```
 
 `compare` accepts case files or directories containing `case.toml` and writes `report.md` (provenance with SHA-256 of every trace, data checks, comparison table, analysis settings and notes), `metrics.csv`, and `pressure_heat_release.png`. Options: `--combustion-window START END`, `--gross-window START END`, `--revolutions 1|2`, `--no-figure`.
+
+### Validation against an experiment
+
+```bash
+combusta validate cfd_case bench_case --out validation
+```
+
+The simulation comes first (`source` = `cfd`, `model_1d`, or `synthetic`), the experiment second (`test_bench` or `synthetic`). For every metric the command forms $E = S - D$ and the validation uncertainty $u_{val}$ of ASME V&V 20 from these tables:
+
+| Part | Source |
+| :--- | :--- |
+| Numerical, $u_{num} = U/k_{num}$ | `[uncertainty]` of the simulation; $k_{num}$ from `--numerical-coverage-factor` (default 1.15) |
+| Pressure measurement | `[measurement]` of the experiment, without `noise_pa`, which the scatter already contains |
+| Other systematic errors | `[experiment.systematic_uncertainty]` of the experiment |
+| Cycle-to-cycle scatter, $s/\sqrt{n}$ | `[experiment]` of the experiment |
+
+The model error lies in $E \pm k\,u_{val}$ with $k$ from `--coverage-factor` (default 2). The default $k_{num} = 1.15$ is the cautious choice for a GCI; use 2 if the numerical uncertainty is a 95 % value of a normal distribution. The uncertainty of the simulation inputs is not evaluated, so the interval also contains the effect of input errors. With `thermal_shock`, the estimated correction is added to $D$.
+
+Output: `validation_report.md` (results, parts of $u_{val}$, metrics without enough information and what is missing, differences between the cases that enter $E$) and `validation.csv`. The options `--combustion-window`, `--gross-window`, and `--revolutions` work as for `compare`.
 
 ### Matched comparison of spark-timing sweeps
 
