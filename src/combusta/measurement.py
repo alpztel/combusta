@@ -52,7 +52,7 @@ from numpy.typing import NDArray
 from scipy.interpolate import CubicSpline
 
 from combusta.case import EngineCase
-from combusta.compare import METRIC_SPECS, SPECIFIC_EMISSION_PREFIX, compute_cycle_metrics
+from combusta.compare import EMISSION_INDEX_PREFIX, METRIC_SPECS, SPECIFIC_EMISSION_PREFIX, compute_cycle_metrics
 from combusta.exceptions import PhysicalBoundsError
 from combusta.thermal_shock import ThermalShockImepCorrelation
 
@@ -81,6 +81,13 @@ GROSS_WORK_EXPONENTS: Final[Mapping[str, int]] = {
     "imep_gross": 1, "indicated_power_gross": 1, "eta_indicated_gross": 1, "isfc_gross": -1,
 }
 """Metrics proportional to a power of the gross indicated work (thermal-shock correction)."""
+
+
+def _depends_on_pressure(key: str, case: EngineCase) -> bool:
+    """Whether metric ``key`` is computed from the cylinder pressure of ``case``."""
+    if key == "wall_heat_loss":  # traced, or from a correlation that uses the pressure
+        return case.trace.wall_heat_loss_j_per_deg is None
+    return key not in ("ignition_timing", "combustion_efficiency") and not key.startswith(EMISSION_INDEX_PREFIX)
 
 
 def _gross_work_exponent(key: str) -> int | None:
@@ -458,7 +465,7 @@ class MeasurementContributions:
     values : Mapping[str, Mapping[str, float]]
         Per metric and source the standard uncertainty with the sign of the sensitivity
         [SI]. The source ``"noise"`` is a Monte Carlo standard deviation and has no sign.
-        Metrics that do not depend on the pressure are left out.
+        Metrics that do not depend on the pressure are left out; an effect of 0 is kept.
     notes : tuple[str, ...]
         Assumptions applied.
     """
@@ -486,7 +493,8 @@ def measurement_contributions(
     :func:`combusta.compare.compute_cycle_metrics` and must be those of the comparison.
     """
     values = compute_cycle_metrics(case, **metric_kwargs).values  # type: ignore[arg-type]
-    keys = [k for k, v in values.items() if k not in case.scalars and math.isfinite(v)]
+    keys = [k for k, v in values.items()
+            if k not in case.scalars and math.isfinite(v) and _depends_on_pressure(k, case)]
     sources: dict[str, dict[str, float]] = {k: {} for k in keys}
     notes: list[str] = []
     if inputs.budget_sources():
@@ -508,5 +516,5 @@ def measurement_contributions(
         notes.append(f"Not defined for every perturbed trace, no measurement uncertainty given: {', '.join(undefined)}.")
     return MeasurementContributions(
         case_name=case.name, inputs=inputs, notes=tuple(notes),
-        values={k: s for k, s in sources.items() if k not in undefined and any(v != 0.0 for v in s.values())},
+        values={k: s for k, s in sources.items() if k not in undefined and s},
     )

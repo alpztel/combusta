@@ -19,6 +19,7 @@ from combusta import (
     HYDROGEN,
     PressureMeasurementUncertainty,
     SliderCrankGeometry,
+    WallHeatTransfer,
     compare_cases,
     compute_cycle_metrics,
     manufactured_cycle,
@@ -84,6 +85,22 @@ class TestClosedForm:
         assert shared.row("p_max").delta_uncertainties[1] == pytest.approx(0.0, abs=1e-3)
         # The IMEP from BDC to BDC does not depend on the offset.
         assert independent.row("imep_gross").measurement_uncertainties[0] == pytest.approx(0.0, abs=1.0)
+
+    def test_an_effect_of_exactly_zero_is_known(self, cases, monkeypatch) -> None:
+        """The offset has no effect on the IMEP. Whether rounding leaves 0.0 or 1e-12 depends on the
+        processor, so the exact zero is set here: it is a known effect, not a missing one."""
+        import combusta.measurement as module
+
+        original = module.pressure_measurement_uncertainty
+
+        def exact(*args, **kw):
+            result = original(*args, **kw)
+            imep = replace(result.metrics["imep_gross"], signed_contributions={"offset": 0.0})
+            return replace(result, metrics={**result.metrics, "imep_gross": imep})
+
+        monkeypatch.setattr(module, "pressure_measurement_uncertainty", exact)
+        row = _compare(cases, PressureMeasurementUncertainty(pegging_offset_pa=4.0e3)).row("imep_gross")
+        assert row.measurement_uncertainties == (0.0, 0.0) and row.significant[1] is True
 
     def test_numerical_and_measurement_parts_add_in_quadrature(self, cases, nominal) -> None:
         g = 0.01
@@ -165,7 +182,15 @@ class TestInterface:
 
     def test_quantities_that_pressure_does_not_affect_have_no_measurement_part(self, cases) -> None:
         values = measurement_contributions(cases[0], PressureMeasurementUncertainty(gain_relative=0.01)).values
-        assert "ignition_timing" not in values and "ei_NOx" not in values and "is_NOx" in values
+        assert "is_NOx" in values
+        assert not {"ignition_timing", "ei_NOx", "combustion_efficiency", "wall_heat_loss"} & set(values)
+
+    def test_wall_loss_from_a_correlation_depends_on_the_pressure(self, cases) -> None:
+        case = replace(cases[0], trace=replace(cases[0].trace, wall_heat_loss_j_per_deg=None),
+                       operating_point=replace(cases[0].operating_point, wall_temperature_k=450.0),
+                       wall_heat_transfer=WallHeatTransfer("hohenberg"))
+        values = measurement_contributions(case, PressureMeasurementUncertainty(gain_relative=0.01)).values
+        assert values["wall_heat_loss"]["gain"] > 0.0
 
     @pytest.mark.parametrize("shared, second, message", [
         (["noise"], 0.01, "noise"),
