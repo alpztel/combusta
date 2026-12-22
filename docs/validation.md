@@ -120,7 +120,7 @@ The loss angle was measured by Pipitone and Beccari (2007, [doi:10.4271/2007-24-
 
 ## Errors that the data uncovered
 
-The manufactured cycles used so far cover the closed part of the cycle and have smooth traces. Measured recordings showed five errors, which are fixed in the next release:
+The manufactured cycles used so far cover the closed part of the cycle and have smooth traces. Measured recordings showed five errors. Version 0.6.0 fixes them; the last one was never part of a release:
 
 1. A trace over the full 720° cycle stopped with a temperature error, because the heat release was also evaluated during the gas exchange. It is now limited to the closed part of the cycle, and valve timings can be given.
 2. Burn angles were withheld for 618 of the 2100 burning CNR cycles, because pressure oscillations looked like missing combustion. All 2100 are now recognized, and the 681 motored AVL cycles still are not mistaken for combustion.

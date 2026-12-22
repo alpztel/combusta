@@ -34,7 +34,7 @@ combusta compare open_chamber pre_chamber --out report
 <p align="center"><sub>Figures of the <code>compare</code>, <code>matched</code>, and <code>prechamber</code> reports for manufactured cycles (<a href="examples/make_readme_figures.py">script</a>). Synthetic data, not engineering results.</sub></p>
 
 > [!IMPORTANT]
-> **Project status — 0.5.0 (alpha).** Every model is verified against closed-form solutions and published reference data (see [Verification](#verification)). The readers and the single-zone analysis have been checked against four ANSYS Forte runs of a hydrogen engine (IMEP, peak pressure, and wall heat loss agree with the solver's own summary within 0.5 %, 0.01 %, and 1 %) and against [seven measured engines](https://alpztel.github.io/combusta/validation/) (net IMEP within 0.2 % at 48 operating points of a hydrogen engine and within 0.01 bar for 1809 single cycles of an optical engine; CA50 of the hydrogen engine within 1.5°, depending on the wall heat loss). With an uncalibrated wall heat-loss correlation, the **energy balance** of two measured engines closes within its uncertainty at 36 of 37 operating points above 12 bar IMEP, but leaves 8 to 18 % of the fuel energy open in a diesel engine below 9 bar. Treat results that depend on the wall heat loss as research-grade unless the correlation is calibrated.
+> **Project status — 0.6.0 (alpha).** Every model is verified against closed-form solutions and published reference data (see [Verification](#verification)). The readers and the single-zone analysis have been checked against four ANSYS Forte runs of a hydrogen engine (IMEP, peak pressure, and wall heat loss agree with the solver's own summary within 0.5 %, 0.01 %, and 1 %) and against [seven measured engines](https://alpztel.github.io/combusta/validation/) (net IMEP within 0.2 % at 48 operating points of a hydrogen engine and within 0.01 bar for 1809 single cycles of an optical engine; CA50 of the hydrogen engine within 1.5°, depending on the wall heat loss). With an uncalibrated wall heat-loss correlation, the **energy balance** of two measured engines closes within its uncertainty at 36 of 37 operating points above 12 bar IMEP, but leaves 8 to 18 % of the fuel energy open in a diesel engine below 9 bar. Treat results that depend on the wall heat loss as research-grade unless the correlation is calibrated.
 
 <details>
 <summary><b>Türkçe özet</b></summary>
@@ -48,7 +48,7 @@ Combusta, içten yanmalı motor çevrimlerini simülasyon (ör. ANSYS Forte) ve 
 - **Ölçüm belirsizliği:** ÜÖN faz hatası, seviyeleme ofseti, kazanç hatası ve gürültünün metriklere etkisi hesaplanır (`combusta measurement`).
 - **Emisyon ve doğrulama:** ppm → g/kWh dönüşümü, emisyon indeksi, yanma verimi; simülasyonun deneyle ASME V&V 20 karşılaştırması (E = S − D, u<sub>val</sub>; `combusta validate`).
 
-Tüm modeller analitik çözümlere ve literatür verisine karşı doğrulanmıştır. Okuyucular ve tek bölgeli analiz, bir hidrojen motorunun dört ANSYS Forte koşusuyla ve [dört gerçek motorun](https://alpztel.github.io/combusta/validation/) yayımlanmış ölçüm değerlendirmeleriyle karşılaştırılmıştır: IMEP ve COV uyuşmaktadır, yanma açıları duvar ısı kaybı varsayımına bağlıdır. Enerji dengesi ve duvar ısı kaybı bağıntıları ölçümle henüz doğrulanmamıştır. Planlanan işler [yol haritasında](#roadmap) listelenir.
+Tüm modeller analitik çözümlere ve literatür verisine karşı doğrulanmıştır. Okuyucular ve tek bölgeli analiz, bir hidrojen motorunun dört ANSYS Forte koşusuyla ve [yedi gerçek motorun](https://alpztel.github.io/combusta/validation/) açık ölçüm verileriyle karşılaştırılmıştır: IMEP ve COV uyuşmaktadır, yanma açıları duvar ısı kaybı varsayımına bağlıdır. Kalibre edilmemiş duvar ısı kaybı bağıntısıyla iki motorun enerji dengesi 12 bar IMEP'in üstünde belirsizlik içinde kapanmaktadır, düşük yükte kapanmamaktadır. Planlanan işler [yol haritasında](#roadmap) listelenir.
 
 </details>
 
@@ -98,7 +98,7 @@ Combusta requires Python 3.11 or later and is published on [PyPI](https://pypi.o
 python -m pip install combusta
 ```
 
-A tagged release can also be installed directly from GitHub, for example `python -m pip install "combusta @ git+https://github.com/alpztel/combusta.git@v0.5.0"`.
+A tagged release can also be installed directly from GitHub, for example `python -m pip install "combusta @ git+https://github.com/alpztel/combusta.git@v0.6.0"`.
 
 The wheel and source distribution of each version are also attached to its [GitHub release](https://github.com/alpztel/combusta/releases), with build provenance attestations that can be checked with `gh attestation verify <file> --repo alpztel/combusta`.
 
@@ -958,14 +958,11 @@ Within 0.85 ms after injection the Hiroyasu-Arai tip does not reach the 38 mm bo
 
 ## Roadmap
 
-The next version is **v0.6.0**. It connects models that exist in the library to the case-file and command-line workflow and closes the gaps that can bias a result. The [roadmap page](https://alpztel.github.io/combusta/roadmap/) gives the reasons and the scope; the [milestone](https://github.com/alpztel/combusta/milestone/2) and the [tracking issue](https://github.com/alpztel/combusta/issues/58) show the state.
+Version 0.6.0 completed the planned work on wall heat loss, uncertainty, multi-cycle recordings, and the comparison with measured engines; the [changelog](CHANGELOG.md) lists it. The [roadmap page](https://alpztel.github.io/combusta/roadmap/) describes the open work and the candidates for later versions.
 
-| Area | Planned work |
+| Open work | Needed |
 | :--- | :--- |
-| Models that can bias a result | Wall heat loss from Woschni or Hohenberg in case files and multi-cycle analysis ([#48](https://github.com/alpztel/combusta/issues/48), done); pre-chamber pressure referencing ([#49](https://github.com/alpztel/combusta/issues/49), done); exergy budget with burned gas ([#50](https://github.com/alpztel/combusta/issues/50), done) |
-| Uncertainty and multi-cycle workflow | Measurement uncertainty in comparisons ([#51](https://github.com/alpztel/combusta/issues/51), done); ASME V&V 20 from the command line ([#52](https://github.com/alpztel/combusta/issues/52), done); multi-cycle files and command ([#53](https://github.com/alpztel/combusta/issues/53), done) |
-| Real data | Validation against engine measurements ([#11](https://github.com/alpztel/combusta/issues/11), done); energy residual of the ANSYS Forte runs ([#54](https://github.com/alpztel/combusta/issues/54), range documented, cause open) |
-| Maintenance | Deprecated names ([#55](https://github.com/alpztel/combusta/issues/55), done); shared parser code ([#56](https://github.com/alpztel/combusta/issues/56), done); CI requirements ([#57](https://github.com/alpztel/combusta/issues/57), done) |
+| Cause of the energy residual in the ANSYS Forte runs ([#54](https://github.com/alpztel/combusta/issues/54)): the range and the excluded causes are [documented](docs/forte-output-checklist.md#6-energy-balance-of-the-cfd-run) | A motored run, a run with adiabatic walls, and a grid study |
 
 ## Development
 
@@ -989,7 +986,7 @@ Please cite Combusta through the metadata in [CITATION.cff](CITATION.cff) (GitHu
   author  = {{\"O}ztel, Alperen},
   title   = {Combusta: Fuel-Agnostic Engine Combustion Analysis, Case Comparison, and Verification \& Validation Toolkit},
   year    = {2026},
-  version = {0.5.0},
+  version = {0.6.0},
   url     = {https://github.com/alpztel/combusta},
   license = {MIT}
 }
