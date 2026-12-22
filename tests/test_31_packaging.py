@@ -39,7 +39,7 @@ def test_pypi_description_uses_absolute_links_and_no_github_math() -> None:
     targets = re.findall(r"\]\(([^)]+)\)", text)
     assert all(t.startswith("https://") for t in targets), targets
     assert "$`" not in text and "```math" not in text
-    assert "not yet been validated" in text
+    assert "not at low load" in text  # the limits of the comparison with measurements are stated
 
 
 def test_pypi_quick_start_runs() -> None:

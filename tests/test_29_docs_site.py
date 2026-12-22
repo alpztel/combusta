@@ -82,5 +82,5 @@ def test_roadmap_and_readme_list_the_same_issues() -> None:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     section = readme[readme.index("## Roadmap\n"):readme.index("## Development\n")]
     roadmap = (ROOT / "docs" / "roadmap.md").read_text(encoding="utf-8")
-    planned = roadmap[:roadmap.index("## Not in v")]
-    assert issues(section) == issues(planned) and len(issues(planned)) > 5
+    planned = roadmap[:roadmap.index("## Candidates")]
+    assert issues(section) == issues(planned) and issues(planned)

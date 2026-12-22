@@ -13,8 +13,10 @@ abstract: >-
   post-processing, Grid Convergence Index estimation (Celik et al., 2008), and
   validation comparisons following ASME V&V 20-2009. It compares engine
   configurations at matched combustion phasing or at MBT timing, analyzes
-  pre-chamber engines as two volumes connected by orifices, and propagates
-  pressure-measurement errors into the cycle metrics. Cases are defined in
+  pre-chamber engines as two volumes connected by orifices, evaluates
+  recordings of many cycles, and propagates pressure-measurement errors into
+  the cycle metrics. Its results were compared with open data of seven measured
+  engines. Cases are defined in
   TOML files and compared from the command line. Application modules cover
   diesel auto-ignition, spray tip penetration, standard-atmosphere altitude
   scaling, and Second-Law exergy analysis.
@@ -24,8 +26,8 @@ authors:
 repository-code: "https://github.com/alpztel/combusta"
 url: "https://alpztel.github.io/combusta/"
 license: MIT
-version: "0.5.0"
-date-released: "2026-12-19"
+version: "0.6.0"
+date-released: "2026-12-22"
 keywords:
   - internal-combustion-engines
   - heat-release-analysis

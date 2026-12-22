@@ -7,80 +7,83 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-An audit of 0.5.0 looked for inputs that gave a wrong or incomplete result without saying so. The planned work for the next minor version is described in the [roadmap](docs/roadmap.md).
+## [0.6.0] - 2026-12-22
 
-### Added
+Results that say what they depend on. This version adds the wall heat loss, the measurement uncertainty, and ASME V&V 20 validation to the case files and the command line, reads recordings of many cycles and CONVERGE output, and is the first one that was **compared with measured engines**. Measured data uncovered errors that manufactured cycles had hidden; see *Fixed*.
+
+### Upgrading from 0.5.0
+- For the same input files, every cycle metric of two example cases, three manufactured cycles, and four ANSYS Forte runs is unchanged.
+- Results change for full 720 deg traces without a temperature, and for burning cycles with noise or pressure oscillations, which now have burn angles (see *Fixed*). `verify_tdc_phasing` gives a slightly different peak position.
+- Calls that must be changed: `hardenberg_hase_delay(pressure_coupling=...)` and `ValidationAssistantError` (see *Removed*).
+- Inputs that are now rejected: case scalars with the name of a computed metric, unknown keys in `[uncertainty]`, and unknown fuel types in `compute_fuel_chemical_exergy`.
+
+### Added: comparison with measurements
+- [Comparison with five measured engines](docs/validation.md) from open data sets: net IMEP within 0.2 % at 48 operating points of a hydrogen engine and within 0.01 bar for 1809 single cycles of an optical engine, gross IMEP of 15 200 single cycles of a CFR engine, COV of IMEP, burn angles, and pressure-rise rates. `examples/open_engine_data.py` downloads the data and repeats it. Part of #11.
+- [Energy balance of two measured engines](docs/validation.md#energy-balance): at 54 operating points with measured fuel flow and emissions, the gross heat release with the uncalibrated Hohenberg correlation agrees with the combustion efficiency within the uncertainty at 36 of 37 points above 12 bar IMEP; in a diesel engine at 3 to 8 bar, 8 to 18 % of the fuel energy stay unexplained. The page also compares the orifice model with measured pre-chamber pressures, and simulated motored cycles with measured heat fluxes and loss angles. `examples/open_energy_balance.py` repeats the balance and the pre-chamber comparison. Closes #11.
+- `manufactured_cycle(combustion_efficiency=0)`: motored cycles, for example for the expected loss angle of `verify_tdc_phasing`.
+- `intake_valve_closing_deg` and `exhaust_valve_opening_deg` of `OperatingPoint` and of `[operating_point]`: the heat release is evaluated between them.
+
+### Added: wall heat loss and energy balances
 - Wall heat loss from the Woschni or Hohenberg correlation for cases without a traced loss: `WallHeatTransfer`, `EngineCase.wall_heat_transfer`, and the `[wall_heat_transfer]` table of a case file. The loss is evaluated at the gas temperature of the analysis, in the iteration on the burned fraction, and for every cycle in `analyze_cycles`. Notes and reports name the correlation, its settings, and whether it is calibrated. The pre-chamber analysis does not use it. Closes #48.
-- `estimate_pressure_offset`: constant offset between the pre-chamber and main-chamber pressure traces, estimated from the compression stroke together with an effective discharge coefficient. `combusta prechamber --reference-window` (case key `reference_window_deg`) removes it before the analysis; `--offset-uncertainty` (`pressure_offset_uncertainty_pa`) reports the change of every result for a given offset. Closes #49.
-- `tests/test_34_pressure_offset.py`.
+- `compute_heat_release(dq_ht_j_per_deg=...)` also accepts a function of the gas temperature.
+- `manufactured_cycle(wall_heat_transfer=..., wall_temperature_k=...)`: manufactured cycles that lose heat by a correlation.
+- `closed_cycle_energy_residual` (`EnergyResidual`): energy balance of the cylinder averages of a CFD solver over the crank angle. The [CFD output checklist](docs/forte-output-checklist.md) shows the residual of four ANSYS Forte runs and what it excludes. Part of #54.
 - `ReactingCharge` and `compute_reacting_exergy_rates`: exergy budget of a premixed gaseous charge that changes from unburned to burned gas, with the reaction exergy of the charge and the destruction from its Gibbs energy. The balance closes within 0.02 % on manufactured cycles, where the constant-composition model with dry air left up to 5 % open. Closes #50.
-- `tests/test_37_reacting_exergy.py`.
+- `estimate_pressure_offset`: constant offset between the pre-chamber and main-chamber pressure traces, estimated from the compression stroke together with an effective discharge coefficient (known coefficients are found within 1 %). `combusta prechamber --reference-window` (case key `reference_window_deg`) removes it before the analysis; `--offset-uncertainty` (`pressure_offset_uncertainty_pa`) reports the change of every result for a given offset. Closes #49.
+
+### Added: uncertainty and validation
 - Measurement uncertainty in comparisons: `combusta compare --measurement` combines the `[measurement]` tables with the numerical uncertainties, `--shared-errors` treats an error as common to all measured cases, and the report and `metrics.csv` show both parts and the uncertainty of every difference. In Python: `measurement_contributions` and the `measurement`, `shared_errors`, and `coverage_factor` arguments of `compare_cases`. Reports say when a `[measurement]` table is not used. Closes #51.
 - `combusta validate SIMULATION EXPERIMENT`: ASME V&V 20 validation of every cycle metric, with a report and a CSV file. The report gives the comparison error, the validation uncertainty and the origin of its parts, the interval of the model error, the differences between the two cases, and the metrics for which a part of the uncertainty was not stated; those get no verdict. In Python: `validate_cases` and `write_validation_report`. Closes #52.
 - `[experiment]` table of a case file (`ExperimentUncertainty`): number of averaged cycles, cycle-to-cycle standard deviation, and further systematic uncertainties per metric. `combusta compare` and `matched` say that they do not use it.
-- `tests/test_39_validate_cases.py`.
+- `MetricUncertainty.signed_contributions`; the thermal-shock residual now also reaches specific emissions.
+
+### Added: readers and multi-cycle analysis
+- Trace format `converge_thermo` (`parse_converge_thermo`): cylinder averages of CONVERGE CFD (`thermo.out`, `thermo_region<n>.out`), with the choice of the engine cycle. `combusta inspect` lists their columns. Checked on published files of three versions. Closes #16.
 - Recordings of many cycles in case files: trace format `csv_cycles` (`parse_cycles_csv`) for tables with one pressure column per cycle or with a cycle-number column, and a required `[pegging]` table (`PeggingSettings`). The case holds the mean cycle, so every command can use it. Closes #53.
 - `combusta multicycle CASE` (`write_multicycle_report`, `plot_cycles`): pegging offsets, statistics of every metric, misfire and partial-burn cycles for thresholds given by the user, convergence of the COV of IMEP, a figure, and CSV files per metric and per cycle.
 - `combusta validate` takes the measured value, the scatter, and the number of cycles from such a recording. ISFC and specific emissions follow from the mean work, not from the mean of the single-cycle ratios.
 - Reports warn when the lag-1 autocorrelation exceeds 2/√n (`CycleStatistics.correlated`).
 - `write_case_directory(cycles=..., cycle_layout=..., pegging=...)`.
-- `tests/test_40_multicycle_files.py`.
-- `MetricUncertainty.signed_contributions`; the thermal-shock residual now also reaches specific emissions.
-- `tests/test_38_measurement_in_comparison.py`.
-- `compute_heat_release(dq_ht_j_per_deg=...)` also accepts a function of the gas temperature.
-- `manufactured_cycle(wall_heat_transfer=..., wall_temperature_k=...)`: manufactured cycles that lose heat by a correlation.
-- `tests/test_33_wall_heat_transfer.py`.
+
+### Changed
+- An analysis without wall heat-loss data says that the loss was taken as zero: in the metric notes, in the data checks of the comparison and matched reports, in the pre-chamber report, and in the multi-cycle table.
+- A case scalar with the name of a metric computed from the trace (for example `p_max`) raises `ValueError` instead of replacing the computed value. A scalar may still supply a standard metric that could not be computed; the analysis notes say so.
+- `load_case` rejects unknown keys in `[uncertainty]`, as it does in the other tables. Valid keys are the standard metrics and the emissions and scalars of the case (`combusta.compare.metric_keys`).
+- The pre-chamber report has a data-check section. It states how sensitive the orifice model is to an offset between the two pressure traces, and a failed orifice integration names that offset as a possible cause.
+- `compute_exergy_cycle_budget` warns when the closure error exceeds 1 % of the fuel exergy (`EXERGY_CLOSURE_WARNING`, a heuristic). The dry-air default of `compute_exergy_rates` leaves 3-5 % open on burning charges.
+- `compute_gci` warns when the three solutions are identical.
+- `KnockMetrics.method` states whether MAPO was measured with the band-pass filter or estimated from the pressure-rise rate.
+- The orifice integration of the pre-chamber analysis uses plain floats. It is about 50 times faster with noisy pressure traces (13.9 s to 0.3 s with 200 Pa of noise) and gives the same result within the solver tolerance.
+- The readers share one module for headers, units, and column matching (`combusta.io.table`). Import paths and error messages are unchanged. Closes #56.
 
 ### Fixed
 - A pressure trace over the full 720 deg cycle without a temperature stopped with a temperature error, or gave a heat release during the gas exchange. The heat release is now evaluated in the closed part of the cycle only; the net IMEP still uses the whole trace.
-- Burn angles were withheld for burning cycles with pressure oscillations or noise: 618 of 2100 measured dual-fuel cycles. The check now sums the heat release over intervals of 5 deg, with a limit of 0.4 instead of 0.5 (`MIN_NET_TO_ABSOLUTE`). Both values are heuristics, checked on 3909 measured cycles.
-- Burning cycles were reported as "no combustion" when a wrong compression ratio or pressure level made much of the released heat seem to vanish again: 14 480 of 15 000 cycles of a CFR engine. The ratio of expansion to compression work now also shows combustion (`MIN_EXPANSION_TO_COMPRESSION_WORK`, a heuristic). The notes then say that the energy balance does not close and what to check.
+- Burn angles were withheld for burning cycles with pressure oscillations or noise: 618 of 2100 measured dual-fuel cycles. The check now sums the heat release over intervals of 5 deg, with a limit of 0.4 instead of 0.5 (`MIN_NET_TO_ABSOLUTE`).
+- Burning cycles were reported as "no combustion" when a wrong compression ratio or pressure level made much of the released heat seem to vanish again: 14 480 of 15 000 cycles of a CFR engine. The ratio of expansion to compression work now also shows combustion (`MIN_EXPANSION_TO_COMPRESSION_WORK`, a heuristic). The notes then say that the energy balance does not close and what to check. Both limits are heuristics, checked on 19 109 measured cycles.
 - `verify_tdc_phasing` took the motored peak from the samples next to the highest one and followed the noise. It now fits a parabola within ±5 deg (`PEAK_FIT_HALF_WIDTH_DEG`); the scatter between measured single cycles falls from 0.37 to 0.16 deg.
-- `estimate_pressure_offset` used the pressure rise of the main chamber for the pre-chamber. For pressure differences of several bar its discharge coefficient was 12 to 28 % too high. It now uses the pressure rise of the pre-chamber and finds known coefficients within 1 %.
 - A gas temperature outside the range of the gas properties is now reported with its crank angle, value, and likely causes.
 - `load_ecn_spray_data` took a first data row with an empty cell for a unit row and dropped it without a message; it now reports the missing value. If a header appeared twice, the last column replaced the first; the first is now used, as in the other readers.
-- The committed example cases (`examples/cases`) had been written before the forward model conserved energy, so `combusta compare` reported about 110 % of the fuel energy as heat release. They are regenerated and release their fuel energy within 0.1 %; a test now checks them.
-- `manufactured_cycle` failed with a temperature-range error for some pin offsets (for example 1.5 mm and 1.57 mm) when the cycle started at BDC, because SciPy's estimate of the first step ignores `max_step`. All forward integrations now start with `ODE_FIRST_STEP_DEG`.
 - `write_case_directory` lost the pin offset, the crown-area multiplier, the scalars, and the emissions of a case; loading the written case now returns them.
+- `manufactured_cycle` failed with a temperature-range error for some pin offsets (for example 1.5 mm and 1.57 mm) when the cycle started at BDC, because SciPy's estimate of the first step ignores `max_step`. All forward integrations now start with `ODE_FIRST_STEP_DEG`.
+- The committed example cases (`examples/cases`) had been written before the forward model conserved energy, so `combusta compare` reported about 110 % of the fuel energy as heat release. They are regenerated and release their fuel energy within 0.1 %; a test now checks them.
 - `plot_gci_convergence` drew the Richardson curve with the apparent order even when the formal order had limited the extrapolation and the GCI. The curve now uses the order of the GCI and passes through the fine and medium solutions.
 - `compute_fuel_chemical_exergy` gave an unknown `fuel_type` the exergy factor of kerosene; it now raises `ValueError`. `"jp-8"` is accepted.
-
-### Added (measured engine data)
-- [Energy balance of two measured engines](docs/validation.md#energy-balance): at 54 operating points with measured fuel flow and emissions, the gross heat release with the uncalibrated Hohenberg correlation agrees with the combustion efficiency within the uncertainty at 36 of 37 points above 12 bar IMEP; in a diesel engine at 3 to 8 bar, 8 to 18 % of the fuel energy stay unexplained. The page also compares the orifice model with measured pre-chamber pressures, and simulated motored cycles with measured heat fluxes and loss angles. `examples/open_energy_balance.py` repeats the balance and the pre-chamber comparison. Closes #11.
-- `closed_cycle_energy_residual` (`EnergyResidual`): energy balance of the cylinder averages of a CFD solver over the crank angle. The [CFD output checklist](docs/forte-output-checklist.md) shows the residual of four ANSYS Forte runs and what it excludes. Part of #54.
-- `manufactured_cycle(combustion_efficiency=0)`: motored cycles, for example for the expected loss angle of `verify_tdc_phasing`.
-- `tests/test_45_energy_balance.py` with excerpts of three data sets (CC BY 4.0).
-- Trace format `converge_thermo` (`parse_converge_thermo`): cylinder averages of CONVERGE CFD (`thermo.out`, `thermo_region<n>.out`), with the choice of the engine cycle. `combusta inspect` lists their columns. Checked on published files of three versions. Closes #16.
-- `tests/test_46_converge_reader.py` with an excerpt of an MIT-licensed simulation.
-- [Comparison with five measured engines](docs/validation.md) from open data sets: net IMEP within 0.2 % at 48 operating points of a hydrogen engine and within 0.01 bar for 1809 single cycles of an optical engine, gross IMEP of 15 200 single cycles of a CFR engine, COV of IMEP, burn angles, and pressure-rise rates. `examples/open_engine_data.py` downloads the data and repeats it. Part of #11.
-- `intake_valve_closing_deg` and `exhaust_valve_opening_deg` of `OperatingPoint` and of `[operating_point]`: the heat release is evaluated between them.
-- `tests/test_42_full_cycle_traces.py`; `tests/test_43_measured_engine_data.py` and `tests/test_44_cfr_engine_data.py` with excerpts of four data sets (CC BY 4.0).
 
 ### Removed
 - The argument `pressure_coupling` of `hardenberg_hase_delay`. Its value `"additive"`, deprecated since 0.3.0, was not the published correlation; the published product form is now the only one. Remove the argument from calls. Closes #55.
 - `ValidationAssistantError`, the name of the base exception before 0.3.0. Use `CombustaError`.
 
-### Changed
-- The readers share one module for headers, units, and column matching (`combusta.io.table`). Import paths and error messages are unchanged. Closes #56.
-- The orifice integration of the pre-chamber analysis uses plain floats. It is about 50 times faster with noisy pressure traces (13.9 s to 0.3 s with 200 Pa of noise) and gives the same result within the solver tolerance.
-- A case scalar with the name of a metric computed from the trace (for example `p_max`) raises `ValueError` instead of replacing the computed value. A scalar may still supply a standard metric that could not be computed; the analysis notes say so.
-- `load_case` rejects unknown keys in `[uncertainty]`, as it does in the other tables. Valid keys are the standard metrics and the emissions and scalars of the case (`combusta.compare.metric_keys`).
-- An analysis without wall heat-loss data says that the loss was taken as zero: in the metric notes, in the data checks of the comparison and matched reports, in the pre-chamber report, and in the multi-cycle table.
-- The pre-chamber report has a data-check section. It states how sensitive the orifice model is to an offset between the two pressure traces, and a failed orifice integration names that offset as a possible cause.
-- `compute_exergy_cycle_budget` warns when the closure error exceeds 1 % of the fuel exergy (`EXERGY_CLOSURE_WARNING`, a heuristic). The dry-air default of `compute_exergy_rates` leaves 3-5 % open on burning charges.
-- `compute_gci` warns when the three solutions are identical.
-- `KnockMetrics.method` states whether MAPO was measured with the band-pass filter or estimated from the pressure-rise rate.
-
-### Continuous integration
+### Tests and continuous integration
+- New test modules `test_32` to `test_46`. Three of them use excerpts of measured data (CC BY 4.0) and one an excerpt of a CONVERGE run (MIT); the excerpts are part of the repository, not of the distributions.
 - New jobs test the oldest supported dependency versions (on Python 3.11) and Windows. Line coverage below 90 % fails the build, and warnings that no test expects are errors. Part of #57.
 - Faster runs: installation with uv, one worker per test module, and forward integrations with steps of up to 1 deg (`ODE_MAX_STEP_DEG`) at the same accuracy with 2 to 8 times fewer evaluations.
 - The altitude example is tested in a temporary directory (`--out`) and against the README table; the former test passed on the committed figures even if the example wrote none. The type check runs once per job instead of in seven tests.
 - Tests for gaps found with 190 random small errors put into the numerical modules, among them unit and species tables, displayed units, jet timing, the exergy balance residual, and weighted fit deviations (`tests/test_35_tables_and_units.py`, `tests/test_36_closed_form_details.py`). The tests now detect 181 of the 190.
 
 ### Documentation
+- [Comparison with measured engine data](docs/validation.md), a new page with methods, results, and limits.
 - README: reorganized introduction, feature overview, and roadmap; corrected statements about the Forte readers; limitations of the orifice model, missing wall heat loss, direct injection, and the exergy gas model.
 - Documentation site: new home page, roadmap, and changelog pages.
-- `tests/test_32_silent_failures.py`.
 
 ## [0.5.0] - 2026-12-19
 
@@ -313,7 +316,8 @@ First release under the name **Combusta**. Versions 0.1.0 and 0.2.0 were publish
   - 39 automated unit, analytical roundtrip, AST vectorization, memory-leak, and `pyrefly` static-typing audit tests under `tests/`.
   - Multi-version Ubuntu GitHub Actions workflow (`.github/workflows/ci_validation.yml`) for Python 3.11, 3.12, and 3.13.
 
-[Unreleased]: https://github.com/alpztel/combusta/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/alpztel/combusta/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/alpztel/combusta/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/alpztel/combusta/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/alpztel/combusta/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/alpztel/combusta/compare/v0.2.0...v0.3.0
