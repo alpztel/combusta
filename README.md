@@ -1,8 +1,11 @@
 <div align="center">
 
-<img src="assets/logo.svg" alt="" width="88">
-
-# Combusta
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/lockup-on-dark.svg">
+    <img src="assets/brand/lockup.svg" alt="Combusta" height="96">
+  </picture>
+</h1>
 
 **Engine cycle analysis for CFD and test-bench data, with the uncertainty stated.**
 

@@ -27,6 +27,7 @@ if TYPE_CHECKING:  # MkDocs is needed only to build the site, not to test the co
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "https://github.com/alpztel/combusta"
 ASSETS = ROOT / "assets"
+FIGURE_TYPES = (".png", ".svg")
 # Files of the repository root that are also pages of the site.
 ROOT_PAGES = {
     "CHANGELOG.md": "changelog.md",
@@ -47,7 +48,7 @@ def _site_target(repository_path: str, anchor: str) -> str:
         return ROOT_PAGES[repository_path] + anchor
     if repository_path.startswith("docs/") and repository_path.endswith(".md"):
         return repository_path.removeprefix("docs/") + anchor
-    if repository_path.startswith("assets/"):
+    if repository_path.startswith("assets/") and repository_path.endswith(FIGURE_TYPES):
         return "figures/" + repository_path.removeprefix("assets/")
     return f"{REPOSITORY}/blob/main/{repository_path}{anchor}"
 
@@ -79,8 +80,10 @@ def on_files(files: Files, config: MkDocsConfig) -> Files:
     for source, page in ROOT_PAGES.items():
         text = (ROOT / source).read_text(encoding="utf-8")
         files.append(File.generated(config, page, content=root_page(text)))
-    for figure in sorted(ASSETS.iterdir()):
-        files.append(File.generated(config, f"figures/{figure.name}", abs_src_path=str(figure)))
+    for figure in sorted(ASSETS.rglob("*")):
+        if figure.suffix in FIGURE_TYPES:
+            name = figure.relative_to(ASSETS).as_posix()
+            files.append(File.generated(config, f"figures/{name}", abs_src_path=str(figure)))
     return files
 
 

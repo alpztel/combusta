@@ -20,6 +20,12 @@
   --md-code-hl-keyword-color: #8fb8f0;
 }
 
+/* The mark carries its own margin; the default size of the theme is too small for it. */
+.md-header__button.md-logo img {
+  height: 1.6rem;
+  width: 1.6rem;
+}
+
 /* The theme draws level-1 headings in a light grey; body colour is easier to read. */
 .md-typeset h1 {
   color: var(--md-default-fg-color);

@@ -11,8 +11,8 @@ copyright: >-
 theme:
   name: material
   custom_dir: overrides
-  logo: figures/logo.svg
-  favicon: figures/logo.svg
+  logo: figures/brand/mark-on-dark.svg
+  favicon: figures/brand/favicon.svg
   icon:
     edit: material/pencil
     repo: fontawesome/brands/github

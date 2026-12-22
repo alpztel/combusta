@@ -18,6 +18,10 @@ Combusta depends on the following packages. They are installed separately and ar
 | [pyrefly](https://pyrefly.org) | Static type checker (development) | MIT |
 | [scipy-stubs](https://github.com/scipy/scipy-stubs) | Type stubs for SciPy (development) | BSD-3-Clause |
 
+## Font of the logo
+
+The name in the [logo](../assets/brand/README.md) and the text of the preview image are set in [Instrument Sans](https://github.com/Instrument/instrument-sans), Copyright 2022 The Instrument Sans Project Authors, under the [SIL Open Font License 1.1](../tools/fonts/InstrumentSans-OFL.txt). The font files are in the repository, not in the wheel.
+
 ## Data and constants
 
 - **NASA polynomial coefficients.** The 7-coefficient form follows NASA RP-1311 and NASA/TP-2002-211556, works of the United States Government. Coefficients for N<sub>2</sub>, O<sub>2</sub>, Ar, CO<sub>2</sub>, H<sub>2</sub>O, H<sub>2</sub>, and CH<sub>4</sub> are taken from the GRI-Mech 3.0 thermodynamic database (Smith et al.), which is distributed freely for research use with citation.
