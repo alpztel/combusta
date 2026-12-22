@@ -8,7 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Documentation
-- Documentation site: new start page with the results of the comparison with measured engines, including the load range in which the energy balance does not close; own colours, logo, and preview image; new pages for installation, the command line, Python examples, verification, assumptions and limitations, the altitude example, and third-party notices. The contribution guide, code of conduct, security policy, and accessibility statement are now pages of the site, generated from the files in the repository.
+- Documentation site: new start page with the results of the comparison with measured engines, including the load range in which the energy balance does not close; own colours; new pages for installation, the command line, Python examples, verification, assumptions and limitations, the altitude example, and third-party notices. The contribution guide, code of conduct, security policy, and accessibility statement are now pages of the site, generated from the files in the repository.
+- Logo, icons, and preview image for shared links ([brand files](assets/brand/README.md)), written by `tools/make_brand.py`.
 - README shortened from 1100 to about 180 lines. The formulation, the references, the verification table, the limitations, and the altitude example moved to `docs/`; their content is unchanged. `docs/theory.md` is now the source of the formulation and reads correctly on GitHub and on the site.
 - Code of conduct: full text of the Contributor Covenant 2.1 instead of a summary with a link.
 - Security policy: 0.6.x is the supported version (the table still named 0.5.x); current list of the files Combusta reads and writes; how to check the provenance of a release. A test compares the table with the version.
