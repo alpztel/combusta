@@ -7,7 +7,8 @@ that contains Forte run directories; every directory below it that holds both
 * the gross IMEP and the peak pressure computed from the trace agree with the summary,
 * the integrated wall heat-transfer rate agrees with the reported wall heat loss and is
   positive (Combusta's sign convention, heat leaving the gas),
-* the burn-point angles of the summary lie in (-360, 360] deg ATDC.
+* the burn-point angles of the summary lie in (-360, 360] deg ATDC,
+* the energy balance of the averages closes until ignition and loses energy afterwards.
 
 Without the variable, the tests are skipped.
 """
@@ -21,7 +22,7 @@ import numpy as np
 import pytest
 from scipy.integrate import trapezoid
 
-from combusta import compute_imep, parse_engine_summary, parse_thermo_csv
+from combusta import closed_cycle_energy_residual, compute_imep, parse_engine_summary, parse_thermo_csv
 
 _ROOT = os.environ.get("COMBUSTA_FORTE_DATA")
 _RUNS = (
@@ -52,3 +53,21 @@ def test_trace_reproduces_solver_summary(run: Path) -> None:
     burn = [summary.burn_angle_deg(x) for x in (10, 50, 90)]
     assert all(-360.0 < a <= 360.0 for a in burn)
     assert burn[0] < burn[1] < burn[2]
+
+
+@pytest.mark.parametrize("run", _RUNS, ids=lambda p: p.parent.name if p.name == "Nominal" else p.name)
+def test_energy_is_lost_after_combustion_only(run: Path) -> None:
+    """The averages close during compression; the loss grows during the expansion (issue #54)."""
+    import pandas as pd
+
+    table = pd.read_csv(run / "thermo.csv", skipinitialspace=True)
+    table.columns = table.columns.str.strip()
+    data = parse_thermo_csv(run / "thermo.csv")
+    assert data.trapped_mass_kg is not None and data.wall_heat_loss_j_per_deg is not None
+    result = closed_cycle_energy_residual(
+        data.crank_angle_deg, data.pressure_pa, data.volume_m3, data.trapped_mass_kg,
+        table["Averaged specific enthalpy (J/Kg)"].to_numpy(), data.wall_heat_loss_j_per_deg)
+    released = table["Accumulated chemical heat release (J)"].to_numpy()
+    spark = float(data.crank_angle_deg[np.argmax(released > 1.0)])
+    assert np.abs(result.residual_j[data.crank_angle_deg <= spark]).max() < 0.05 * -result.work_j.min()
+    assert result.residual_j[-1] < -0.08 * released[-1]

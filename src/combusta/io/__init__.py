@@ -1,7 +1,8 @@
-"""I/O parsers for ANSYS Forte CFD outputs, generic crank-angle tables, and ECN benchmarks."""
+"""I/O parsers for ANSYS Forte and CONVERGE CFD outputs, generic crank-angle tables, and ECN benchmarks."""
 
 from __future__ import annotations
 
+from combusta.io.converge_out import ConvergeThermoData, parse_converge_thermo
 from combusta.io.cycles_csv import CYCLE_FIELDS, CycleTableData, parse_cycles_csv
 from combusta.io.ecn_loader import (
     ECNSprayDataset,
@@ -35,6 +36,7 @@ __all__ = [
     "ColumnInfo",
     "ColumnMap",
     "ColumnSpec",
+    "ConvergeThermoData",
     "ECNSprayDataset",
     "ForteDynamicData",
     "ForteEngineSummary",
@@ -43,6 +45,7 @@ __all__ = [
     "TraceTableData",
     "inspect_columns",
     "load_ecn_spray_data",
+    "parse_converge_thermo",
     "parse_dynamic_csv",
     "parse_engine_summary",
     "parse_spray_csv",

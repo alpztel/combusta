@@ -30,7 +30,7 @@ CHANGELOG = README.with_name("CHANGELOG.md")
 ASSETS = README.with_name("assets")
 THEORY_PAGE = "theory.md"
 CHANGELOG_PAGE = "changelog.md"
-SITE_FIGURES = ("case_comparison.png", "open_data_validation.png")
+SITE_FIGURES = ("case_comparison.png", "open_data_validation.png", "open_energy_balance.png")
 # README part that becomes the theory page: from this heading up to the next level-2 one.
 FIRST_HEADING = "## Mathematical formulation"
 APPENDED_HEADING = "## References"

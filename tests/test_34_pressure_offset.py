@@ -62,12 +62,23 @@ class TestEstimate:
     def test_known_offset_is_recovered(self, cycle, offset: float) -> None:
         e = _estimate(cycle, offset=offset)
         assert e.offset_pa == pytest.approx(offset, abs=20.0)
-        assert e.effective_discharge_coefficient == pytest.approx(0.7, rel=0.03)
+        assert e.effective_discharge_coefficient == pytest.approx(0.7, rel=0.005)
+
+    @pytest.mark.parametrize("diameter", [0.6e-3, 0.85e-3, 1.2e-3])
+    def test_narrow_orifices(self, diameter: float) -> None:
+        """The pressure difference reaches several bar; the pre-chamber pressure then rises more slowly."""
+        narrow = replace(PC, orifice_diameter_m=diameter)
+        c = manufactured_pre_chamber_cycle(GEOM, narrow, HYDROGEN, lambda_air=2.0, rpm=2000.0,
+                                           composition="burned_unburned", pc_energy_fraction=0.01, combustion_efficiency=0.9)
+        for start in (-140.0, -90.0):
+            e = _estimate(c, offset=2000.0, geometry=narrow, window=(start, -30.0))
+            assert e.effective_discharge_coefficient == pytest.approx(0.7, rel=0.01)
+            assert e.offset_pa == pytest.approx(2000.0, abs=0.01 * float(np.max(c.main_chamber_pressure_pa - c.pre_chamber_pressure_pa)))
 
     def test_estimate_does_not_depend_on_the_declared_discharge_coefficient(self, cycle) -> None:
         wrong = _estimate(cycle, offset=1000.0, geometry=replace(PC, discharge_coefficient=0.5))
         assert wrong.offset_pa == pytest.approx(1000.0, abs=25.0)
-        assert wrong.effective_discharge_coefficient == pytest.approx(0.7, rel=0.04)
+        assert wrong.effective_discharge_coefficient == pytest.approx(0.7, rel=0.005)
 
     def test_standard_uncertainty_describes_the_scatter_from_noise(self, cycle) -> None:
         runs = [_estimate(cycle, offset=3000.0, noise=2000.0, seed=i) for i in range(150)]

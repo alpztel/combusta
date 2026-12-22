@@ -26,7 +26,7 @@ Example::
 
     [trace]
     file = "thermo.csv"
-    format = "forte_thermo"           # or "csv", "csv_cycles"
+    format = "forte_thermo"           # or "converge_thermo", "csv", "csv_cycles"
     wall_heat_loss_sign = 1.0
 
     [trace.columns]
@@ -54,6 +54,7 @@ from combusta.case_validation import ExperimentUncertainty
 from combusta.compare import metric_keys
 from combusta.emissions import SPECIES_MOLAR_MASS, species_mass_from_mole_fraction
 from combusta.exceptions import CaseFileError, CombustaError
+from combusta.io.converge_out import parse_converge_thermo
 from combusta.io.forte_parser import THERMO_FIELDS, parse_thermo_csv
 from combusta.io.cycles_csv import CYCLE_FIELDS, CycleTableData, parse_cycles_csv
 from combusta.io.table import ColumnSpec
@@ -80,7 +81,7 @@ FloatArray: TypeAlias = NDArray[np.float64]
 CASE_FILE_NAME: Final[str] = "case.toml"
 """File name looked up when a directory is given instead of a case file."""
 
-TRACE_FORMATS: Final[tuple[str, ...]] = ("forte_thermo", "csv", "csv_cycles")
+TRACE_FORMATS: Final[tuple[str, ...]] = ("forte_thermo", "converge_thermo", "csv", "csv_cycles")
 """Supported trace formats: ANSYS Forte ``thermo.csv``, a generic crank-angle table, and a table
 of many consecutive cycles."""
 
@@ -102,7 +103,7 @@ _TOP_LEVEL_KEYS: Final[frozenset[str]] = frozenset({
     "scalars", "emissions_kg_per_cycle", "emissions_ppm", "uncertainty", "metadata", "pre_chamber",
     "measurement", "wall_heat_transfer", "experiment", "pegging",
 })
-_TRACE_KEYS: Final[frozenset[str]] = frozenset({"file", "format", "wall_heat_loss_sign", "columns"})
+_TRACE_KEYS: Final[frozenset[str]] = frozenset({"file", "format", "wall_heat_loss_sign", "columns", "cycle"})
 _PRE_CHAMBER_KEYS: Final[frozenset[str]] = frozenset({
     "volume_m3", "orifice_count", "orifice_diameter_m", "discharge_coefficient", "file", "columns",
     "reference_window_deg", "pressure_offset_uncertainty_pa",
@@ -277,7 +278,8 @@ def load_case(path: str | Path) -> LoadedCase:
     The trace file path is resolved relative to the case file. Trace format
     ``"forte_thermo"`` uses :func:`~combusta.io.forte_parser.parse_thermo_csv` (volume
     required), format ``"csv"`` uses :func:`~combusta.io.trace_csv.parse_trace_csv`
-    (volume optional; taken from the geometry when absent). Format ``"csv_cycles"`` uses
+    (volume optional; taken from the geometry when absent), and format ``"converge_thermo"``
+    uses :func:`~combusta.io.converge_out.parse_converge_thermo`. Format ``"csv_cycles"`` uses
     :func:`~combusta.io.cycles_csv.parse_cycles_csv`; the cycles are pegged as ``[pegging]``
     states, and the case holds their mean.
 
@@ -340,6 +342,13 @@ def load_case(path: str | Path) -> LoadedCase:
     sign = float(sign)
     columns_table = _table(trace_table, "columns", f"{where} [trace]", required=False)
 
+    cycle = trace_table.get("cycle")
+    if cycle is not None:
+        if fmt != "converge_thermo":
+            raise CaseFileError(f"{where} [trace]: 'cycle' needs format \"converge_thermo\".")
+        if isinstance(cycle, bool) or not isinstance(cycle, int):
+            raise CaseFileError(f"{where} [trace]: 'cycle' must be an integer.")
+
     pegging: PeggingResult | None = None
     cycle_metadata: dict[str, str] = {}
     if fmt != "csv_cycles" and "pegging" in data:
@@ -358,6 +367,15 @@ def load_case(path: str | Path) -> LoadedCase:
                           "cycle_layout": cycles.layout}
         if cycles.ignored_columns:
             cycle_metadata["ignored_columns"] = ", ".join(cycles.ignored_columns)
+    elif fmt == "converge_thermo":
+        for key in ("wall_heat_loss_sign", "columns"):
+            if key in trace_table:
+                raise CaseFileError(f"{where} [trace]: '{key}' is not used with format \"converge_thermo\".")
+        averages = parse_converge_thermo(trace_file, cycle=cycle)
+        volume, temperature, wall = averages.volume_m3, averages.temperature_k, None
+        theta, pressure, units = averages.crank_angle_deg, averages.pressure_pa, averages.source_units
+        if cycle is not None:
+            cycle_metadata = {"cycle": str(cycle)}
     elif fmt == "forte_thermo":
         cmap = _column_map(columns_table, THERMO_FIELDS, f"{where} [trace.columns]")
         parsed = parse_thermo_csv(trace_file, columns=cmap)

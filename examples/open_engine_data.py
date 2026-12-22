@@ -61,7 +61,7 @@ CFR_FILES = (f"{CFR_MOTORED}.tdms", *(f"processed{name}.tdms" for name in (CFR_M
 
 # ---------------------------------------------------------------------------- download
 def _get(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": "combusta-validation"})
+    request = urllib.request.Request(url, headers={"User-Agent": "python-urllib (research data download)"})
     with urllib.request.urlopen(request, timeout=600) as response:
         return response.read()
 

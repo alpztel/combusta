@@ -121,7 +121,9 @@ def manufactured_cycle(
     wiebe_form_factor : float, default=2.0
         Wiebe form factor $m$.
     combustion_efficiency : float, default=1.0
-        Fraction of the fuel energy released as heat.
+        Fraction of the fuel energy released as heat. With 0 the cycle is motored: the charge
+        stays unburned. The loss angle of such a cycle with a wall heat-loss correlation is the
+        ``expected_loss_angle_deg`` of :func:`combusta.verify_tdc_phasing`.
     wall_heat_loss_j : float, default=0.0
         Total wall heat loss [J], released as a Gaussian centred 10 deg after the
         combustion start with a 25 deg standard deviation (a prescribed shape, not a
@@ -141,8 +143,8 @@ def manufactured_cycle(
         burn law, which is set by ``combustion_start_deg`` and ``combustion_duration_deg``;
         a synthetic spark sweep chooses both consistently (e.g. a fixed delay).
     """
-    if not 0.0 < combustion_efficiency <= 1.0:
-        raise PhysicalBoundsError("combustion_efficiency must lie in (0, 1].")
+    if not 0.0 <= combustion_efficiency <= 1.0:
+        raise PhysicalBoundsError("combustion_efficiency must lie in [0, 1].")
     if combustion_duration_deg <= 0.0 or resolution_deg <= 0.0 or wall_heat_loss_j < 0.0:
         raise PhysicalBoundsError("Duration and resolution must be > 0 and wall heat loss >= 0.")
     if wall_heat_transfer is not None:
@@ -165,6 +167,8 @@ def manufactured_cycle(
     w_scale = wall_heat_loss_j / (w_sigma * math.sqrt(2.0 * math.pi))
 
     def x_b(th: float) -> float:
+        if q_total == 0.0:
+            return 0.0
         u = min(max((th - start) / dur, 0.0), 1.0)
         return (1.0 - math.exp(-a * u ** (m + 1.0))) / norm
 
@@ -212,7 +216,7 @@ def manufactured_cycle(
     if not sol.success:  # pragma: no cover - integration of a smooth problem
         raise RuntimeError(f"Forward integration failed: {sol.message}")
     pressure = np.asarray(sol.y[0], dtype=np.float64)
-    xb_arr = _wiebe(theta, start, dur, m)
+    xb_arr = _wiebe(theta, start, dur, m) if q_total > 0.0 else np.zeros_like(theta)
     r_arr = (1.0 - xb_arr) * r_u + xb_arr * r_b
     temperature = pressure * kin.volume_m3 / (mass * r_arr)
     dqg = np.array([dq_g(float(th)) for th in theta])

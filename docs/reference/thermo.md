@@ -9,3 +9,5 @@
 ::: combusta.thermo.heat_release
 
 ::: combusta.thermo.heat_transfer
+
+::: combusta.thermo.energy_residual

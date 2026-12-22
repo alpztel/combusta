@@ -24,7 +24,7 @@ fuel_mass_per_cycle_kg = 6.93e-6
 
 [trace]
 file = "thermo.csv"               # relative to this file
-format = "forte_thermo"           # forte_thermo | csv
+format = "forte_thermo"           # forte_thermo | converge_thermo | csv | csv_cycles
 ```
 
 ## Sections
@@ -82,10 +82,11 @@ lhv_j_per_kg = 26.8e6             # take the LHV from your fuel specification
 | Key | Default | Meaning |
 | :--- | :--- | :--- |
 | `file` | – | Trace file, relative to the case file. |
-| `format` | `forte_thermo` | `forte_thermo`: ANSYS Forte cylinder-average table; crank angle, pressure, and volume are required. `csv`: generic crank-angle table (test bench, 1D model); only crank angle and pressure are required, volume comes from the geometry when absent. `csv_cycles`: recording of many cycles, see [below](#recordings-of-many-cycles); needs a [`[pegging]`](#pegging) table. |
-| `wall_heat_loss_sign` | `1.0` | `+1` if the file reports heat leaving the gas as positive, `-1` if as negative. Combusta uses positive = heat leaving the gas. Not used with `csv_cycles`. |
+| `format` | `forte_thermo` | `forte_thermo`: ANSYS Forte cylinder-average table; crank angle, pressure, and volume are required. `converge_thermo`: CONVERGE `thermo.out` or `thermo_region<n>.out`, see [below](#converge-output). `csv`: generic crank-angle table (test bench, 1D model); only crank angle and pressure are required, volume comes from the geometry when absent. `csv_cycles`: recording of many cycles, see [below](#recordings-of-many-cycles); needs a [`[pegging]`](#pegging) table. |
+| `wall_heat_loss_sign` | `1.0` | `+1` if the file reports heat leaving the gas as positive, `-1` if as negative. Combusta uses positive = heat leaving the gas. Not used with `csv_cycles` and `converge_thermo`. |
+| `cycle` | – | `converge_thermo` only: engine cycle to read, with firing TDC at 720 × `cycle` deg. Required if the file contains more than one firing TDC. |
 
-All formats accept CSV files with units inline (`Pressure [MPa]`, `Volume (cm^3)`) or in a second header row. Headers are matched case-insensitively, with runs of non-alphanumeric characters treated as one underscore. A header that appears twice gets a numeric suffix in file order (`pressure`, `pressure_2`), so no column is dropped.
+The other formats accept CSV files with units inline (`Pressure [MPa]`, `Volume (cm^3)`) or in a second header row. Headers are matched case-insensitively, with runs of non-alphanumeric characters treated as one underscore. A header that appears twice gets a numeric suffix in file order (`pressure`, `pressure_2`), so no column is dropped.
 
 ### `[trace.columns]`
 
@@ -100,6 +101,22 @@ trapped_mass = "In-cylinder mass (g)"  # the header may also be given with its u
 ```
 
 Canonical fields: `crank_angle`, `pressure`, `volume`, `temperature`, `wall_heat_loss`; `time` and `trapped_mass` are also accepted for `forte_thermo`. Run `combusta inspect <file>` to see the headers, units, and current matches of a file. Accepted unit tokens are listed in `combusta.constants` (`PRESSURE_TO_PA`, `VOLUME_TO_M3`, `TEMP_TO_K`, `ANGLE_TO_DEG`, `HEAT_RATE_TO_J_PER_DEG`, ...).
+
+#### CONVERGE output
+
+```toml
+[trace]
+file = "thermo_region0.out"
+format = "converge_thermo"
+cycle = 1                         # firing TDC at 720 deg
+```
+
+- Use the file of the **cylinder region**. `thermo.out` averages the whole domain, including the ports; its pressure and mass are then not those of the cylinder.
+- Crank angle, pressure, volume, and mean temperature are read. In Python, `parse_converge_thermo` also returns the mass and the accumulated chemical heat release, which allows a comparison with the heat release from the pressure.
+- The files contain no wall heat loss. Choose a [correlation](#wall_heat_transfer), or the loss is taken as zero.
+- Runs over time instead of crank angle are refused.
+
+The format was checked on published files of the versions 2.3.29, 3.0.22, and 4.0.3.
 
 #### Recordings of many cycles
 

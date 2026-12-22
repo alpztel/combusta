@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from io import StringIO
 from pathlib import Path
 from typing import IO, Final
 
@@ -38,6 +39,7 @@ from combusta.exceptions import (
     PhysicalBoundsError,
     UnitDetectionError,
 )
+from combusta.io.converge_out import CONVERGE_FIELDS, CONVERGE_SIGNATURE, read_converge_table
 from combusta.io.table import (
     ColumnMap,
     ColumnSpec as ColumnSpec,  # kept importable from here, as in 0.5.0
@@ -45,6 +47,7 @@ from combusta.io.table import (
     locate,
     read_columns,
     read_table,
+    read_text,
     resolve_scaled,
     resolve_temperature,
 )
@@ -246,7 +249,7 @@ def inspect_columns(
     source: Path | str | IO[str],
     fields: Mapping[str, tuple[str, ...]] | None = None,
 ) -> tuple[ColumnInfo, ...]:
-    """List the columns of a CSV export and the canonical fields they match.
+    """List the columns of a CSV export or CONVERGE table and the canonical fields they match.
 
     Parameters
     ----------
@@ -262,7 +265,12 @@ def inspect_columns(
         One entry per column, in file order.
     """
     tables = (THERMO_FIELDS, SPRAY_FIELDS, DYNAMIC_FIELDS) if fields is None else (fields,)
-    columns, headers = read_table(source)
+    text = read_text(source)
+    if text.lstrip().startswith(CONVERGE_SIGNATURE):
+        columns, headers = read_converge_table(StringIO(text))
+        tables = (CONVERGE_FIELDS,)
+    else:
+        columns, headers = read_table(StringIO(text))
     infos = []
     for raw_hdr, (name, (_, unit)) in zip(headers, columns.items()):
         matched = sorted({f for table in tables for f, aliases in table.items() if name in aliases})
