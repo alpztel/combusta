@@ -1,10 +1,12 @@
 # Comparison with measured engine data
 
-Combusta was compared with the published evaluations of five measured engines. All data sets are open (CC BY 4.0).
+Combusta was compared with the published evaluations of seven measured engines. All data sets are open (CC BY 4.0).
 
 !!! note "What this comparison shows"
 
-    The published values come from the same pressure traces that Combusta analyzed. Agreement shows that the analysis of real signals is correct: reading, units, kinematics, integration, and statistics. It says nothing about the accuracy of the pressure measurement. The energy balance and the wall heat-loss correlations are **not** validated by it.
+    For IMEP, scatter, and burn angles, the published values come from the same pressure traces that Combusta analyzed. Agreement shows that the analysis of real signals is correct: reading, units, kinematics, integration, and statistics. It says nothing about the accuracy of the pressure measurement.
+
+    The [energy balance](#energy-balance), the [pre-chamber flow](#flow-into-the-pre-chamber), and the [wall heat loss and loss angle](#motored-cycles-wall-heat-flux-and-loss-angle) are compared with quantities that were measured independently of the cylinder pressure.
 
 ## Engines and data
 
@@ -15,6 +17,8 @@ Combusta was compared with the published evaluations of five measured engines. A
 | [CNR dual fuel](https://doi.org/10.17632/d8fhndxmtx.1) (De Simio, 2019) | Four cylinders, 82 × 90.4 mm, compression ratio 18, diesel and natural gas | 21 conditions with 100 single cycles each, 0.5° |
 | [RWTH pre-chamber](https://doi.org/10.5281/zenodo.14732518) (Burkardt et al.) | Single cylinder, 75 × 113.2 mm, compression ratio 13.2, gasoline, active pre-chamber | 2 operating points with 200 single cycles each, 0.1°; main chamber only |
 | [CFR](https://doi.org/10.17632/3bgvkdd4t3.1) (Lucas, 2024) | Single cylinder, 82.55 × 114.3 mm, compression ratio 6.8 according to the data files, two reference fuels and an oxygenated blend | 15 fired recordings with 1000 single cycles each and one motored recording with 200, 600 rev/min, 0.1° |
+| RWTH alcohol, [orifice orientation](https://doi.org/10.17632/r7wfyb4bzt.1) and [autoignition](https://doi.org/10.17632/vhkfgzmp4n.1) (Burkardt et al., 2024, 2025) | Single cylinder, 75 × 113.2 mm, compression ratio 16.4 and 17.6, ethanol and methanol, active pre-chamber | 8 operating points with fuel flow, exhaust-gas λ, and emissions; both chamber pressures at 2 of them, 0.1° |
+| [TNO heavy duty](https://doi.org/10.4121/9bcf4ce5-942d-4fd1-819d-3ede4baced6a.v1) (Kiouranakis et al., 2026) | Single cylinder, 170 × 180 mm, compression ratio 14, diesel, and methanol with a diesel pilot | 46 operating points with fuel and air flow and emissions, 1500 rev/min; mean of 50 cycles, 0.1° |
 
 The compression ratio of the RWTH hydrogen engine is taken from the paper that accompanies the data ([doi:10.1016/j.proci.2026.106867](https://doi.org/10.1016/j.proci.2026.106867), Table 3).
 
@@ -44,6 +48,56 @@ The COV of the pre-chamber engine is 3.55 % and 0.73 % in both evaluations. The 
 
 ![Differences of the net IMEP and of CA50 to the published values](figures/open_data_validation.png)
 
+## Energy balance
+
+Three data sets of two engines state fuel flow, air flow or λ, and emissions together with the pressure: the RWTH engine with alcohol fuels (8 points) and the TNO heavy-duty engine with diesel and with methanol and a diesel pilot (46 points). The gross heat release should equal the fuel energy times the combustion efficiency, which follows from the emissions. The balance was made without a wall loss and with the uncalibrated Hohenberg correlation:
+
+| Engine and fuel | Gross IMEP | Points | Combustion efficiency | Heat release without wall loss | With Hohenberg | Not explained |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| TNO, diesel | 2.8 bar | 1 | 99.2 % | 65.7 % | 81.1 % | 18.2 % |
+| TNO, diesel | 4.7 bar | 1 | 99.5 % | 72.5 % | 86.3 % | 13.2 % |
+| TNO, diesel | 8.1 bar | 1 | 99.7 % | 79.4 % | 91.6 % | 8.2 % |
+| TNO, diesel | 11.0 bar | 1 | 99.7 % | 82.5 % | 94.1 % | 5.6 % |
+| TNO, diesel | 14.9 bar | 1 | 99.8 % | 84.6 % | 95.4 % | 4.3 % |
+| RWTH, ethanol | 6 bar | 3 | 94.3–95.3 % | 74.7–75.6 % | 88.7–89.5 % | 4.9 to 6.4 % |
+| RWTH, ethanol | 15 bar | 3 | 95.5–95.9 % | 80.8–82.4 % | 93.7–95.2 % | 0.7 to 2.2 % |
+| RWTH, methanol | 12 bar | 2 | 99.0–99.2 % | 80.2–80.6 % | 95.2–95.5 % | 3.6 to 3.8 % |
+| TNO, methanol and diesel | 10–11 bar | 10 | 86.9–91.5 % | 78.6–81.5 % | 87.8–89.9 % | −2.0 to 1.6 % |
+| TNO, methanol and diesel | 14–15 bar | 31 | 86.7–92.8 % | 79.3–86.1 % | 88.1–95.3 % | −5.2 to −0.6 % |
+
+![Fuel energy that the analysis does not explain over the load, and pressure difference between main chamber and pre-chamber](figures/open_energy_balance.png)
+
+The standard uncertainty of the balance is 2.1 to 3.5 % of the fuel energy. It combines assumed uncertainties, since the data sets state none: fuel flow 1 %, trapped mass 5 %, pressure gain 1 %, pressure level 50 mbar, TDC 0.1°, wall temperature 50 K, and 15 % of the combustion loss.
+
+- **Above 12 bar the balance closes.** 36 of 37 points lie within the expanded uncertainty (k = 2).
+- **At low load it does not close with diesel**, where the combustion is almost complete and the balance therefore most reliable. About the same energy is missing at every load, 490 to 590 J per cycle. The uncalibrated correlation is too low: the wall loss would have to be 1.4 times larger at 15 bar and 2.2 times larger at 2.8 bar.
+- **Without a wall loss, up to 34 % of the fuel energy is missing.** Results of such an analysis must not be read as poor combustion.
+- **The analysis follows incomplete combustion.** In a λ sweep at constant load (14 points), the measured combustion efficiency falls from 92.8 to 86.7 % and the heat release from 93.5 to 88.1 % (correlation coefficient 0.99).
+
+At the RWTH points, the net efficiency computed from pressure and fuel flow agrees with the published one within 0.4 percentage points, and λ from the flows agrees with λ from the exhaust gas within 2 %. At the TNO points λ from the flows is 2 to 10 % higher than λ from the exhaust gas.
+
+Limits: the wall temperature (450 K) and the residual gas (3 %) are assumed. The combustion efficiency of the alcohol points depends on corrections. A flame ionization detector underrates unburned alcohol; for the TNO engine the response factor of its authors (0.63) is used. For ethanol only HC is published; the loss is taken as 1.92 times its energy, the ratio found in a [third data set](https://doi.org/10.5281/zenodo.10911963) of the same engine, which states both (1.88 to 1.97 at λ 1.6 to 1.8). Blow-by is not included. The RWTH pressure files do not name their operating point. It was identified from the intake pressure (ethanol) and from the published maximum pressure difference, which matches one point to four digits (methanol).
+
+## Flow into the pre-chamber
+
+During compression, the pre-chamber pressure lags behind the main chamber by up to 7 bar in the methanol recordings. With one discharge coefficient, the orifice model reproduces this difference over the whole compression (right part of the figure). The coefficient is 0.54 to 0.55 for both recordings and for five different fit windows, with residuals of 10 to 28 mbar. The orifices (6 × 0.85 mm) and the volume (1080 mm³) are published with the data.
+
+The analysis of the heat release inside the pre-chamber was not validated: its charge is richer than that of the main chamber, which the model does not cover.
+
+## Motored cycles: wall heat flux and loss angle
+
+Two quantities of motored cycles were measured with separate sensors. They are compared with cycles that Combusta simulates (`manufactured_cycle` with `combustion_efficiency=0`), because the pressure traces are not published.
+
+| Quantity | Measured | Combusta, Hohenberg | Combusta, Woschni |
+| :--- | ---: | ---: | ---: |
+| Peak heat flux, CFR engine, 900 rev/min | 34 ± 2 W/cm² | 26 | 16 |
+| Peak heat flux, Scania D13, 1200 rev/min | 63 ± 4 W/cm² | 88 | 55 |
+| Peak pressure before TDC, 1500 to 3000 rev/min | 0.73° to 0.79° | 0.54° to 0.68° | 0.36° to 0.42° |
+
+The heat flux was measured by Broekaert (2018, [Ghent University](https://biblio.ugent.be/publication/8547486), Tables 4.4 and E.1) at one position of each engine. Broekaert evaluated the same correlations independently and found peaks of 28 and 16 W/cm² for the CFR engine and 81 and 49 W/cm² for the Scania engine. Combusta agrees with them within 15 %, although wall temperature and charge heating are not published and were assumed. **The correlations themselves miss the measurement by up to a factor of two**, and in different directions for the two engines.
+
+The loss angle was measured by Pipitone and Beccari (2007, [doi:10.4271/2007-24-0052](https://doi.org/10.4271/2007-24-0052), Table 4) with a capacitive TDC sensor (±0.1°). The simulated angle is 0.1° to 0.2° smaller. Blow-by, which is not simulated, moves the peak further from TDC. For a TDC check, expect the motored peak 0.5° to 1° before TDC, not at TDC (`expected_loss_angle_deg`).
+
 ## Findings
 
 **IMEP and its scatter agree.** They follow from pressure and volume alone.
@@ -66,25 +120,29 @@ The COV of the pre-chamber engine is 3.55 % and 0.73 % in both evaluations. The 
 
 ## Errors that the data uncovered
 
-The manufactured cycles used so far cover the closed part of the cycle and have smooth traces. Measured recordings showed four errors, which are fixed in the next release:
+The manufactured cycles used so far cover the closed part of the cycle and have smooth traces. Measured recordings showed five errors, which are fixed in the next release:
 
 1. A trace over the full 720° cycle stopped with a temperature error, because the heat release was also evaluated during the gas exchange. It is now limited to the closed part of the cycle, and valve timings can be given.
 2. Burn angles were withheld for 618 of the 2100 burning CNR cycles, because pressure oscillations looked like missing combustion. All 2100 are now recognized, and the 681 motored AVL cycles still are not mistaken for combustion.
 3. "No combustion" was reported for 14 480 of the 15 000 burning CFR cycles. With the compression ratio of the data files, a large part of the released heat seems to vanish again, and the check took this for a motored cycle. Combusta now also compares the expansion work with the compression work, which hardly depends on the geometry: 0.79 to 0.87 in 881 motored cycles, at least 2.9 in the 15 000 fired CFR cycles. All of these now have burn angles, with a note that the energy balance does not close and what to check.
 4. The TDC check took the peak of a motored trace from the samples next to the highest one. With measured noise, the result scattered by 0.37° between single cycles. It now fits a parabola within ±5°, which reduces the scatter to 0.16°.
+5. The discharge coefficient estimated from the compression stroke was too high, by 12 % to 28 % for pressure differences of several bar. The method used the pressure rise of the main chamber for the pre-chamber, which rises more slowly. It now finds known coefficients within 1 %.
 
 ## Limits
 
 - No data set has a documented uncertainty of its pressure referencing and TDC position.
 - The excess-air ratio of the AVL recordings is unclear (the record states λ ≈ 5.5), so their burn angles were not compared.
-- The two-volume analysis was not tested on the pre-chamber engine. Its pre-chamber has a separate fuel supply, which the model does not cover.
-- No motored measurement with an independently determined TDC was found. The TDC check was tested for its scatter on measured data, not for its accuracy.
+- The heat release inside the pre-chamber was not tested. All open recordings are from pre-chambers with a separate fuel supply, which the model does not cover.
+- The energy balance was tested at one speed per engine (1500 and 2000 rev/min), and not with hydrogen.
+- A diesel and natural-gas data set ([doi:10.17632/2yvx7f9yfm](https://doi.org/10.17632/2yvx7f9yfm.1)) was examined and not used: with a wall heat-loss correlation, the heat release exceeded the fuel energy at all 36 points, and its fuel flows appear to be calculated from the air flow.
+- No open motored pressure trace with an independently determined TDC was found. The TDC check was tested for its scatter on measured data; the loss angle was compared with published values only.
 - The air and fuel flow channels of the CFR data contain no usable signal, so the energy balance could not be checked.
 
 ## Reproduce it
 
 ```bash
-python examples/open_engine_data.py --data open_engine_data --download   # about 250 MB
+python examples/open_engine_data.py --data open_engine_data --download       # about 250 MB
+python examples/open_energy_balance.py --data open_engine_data --download    # about 315 MB
 ```
 
-The script checks the checksums, repeats every comparison, and writes `results.csv` and the figure. On Linux and macOS, unpacking the CNR archives needs `bsdtar`. Small excerpts of four data sets are part of the test suite (`tests/test_43_measured_engine_data.py`, `tests/test_44_cfr_engine_data.py`).
+The scripts check the checksums. The first repeats the comparison of IMEP, scatter, and burn angles and writes `results.csv` and its figure. The second repeats the energy balance and the pre-chamber flow. On Linux and macOS, unpacking the CNR and TNO archives needs `bsdtar`. Small excerpts of seven data sets are part of the test suite (`tests/test_43_measured_engine_data.py` to `tests/test_45_energy_balance.py`).

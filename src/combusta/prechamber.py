@@ -83,6 +83,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.integrate import cumulative_trapezoid, solve_ivp, trapezoid
 from scipy.interpolate import CubicSpline
+from scipy.optimize import minimize_scalar
 
 from combusta.exceptions import PhysicalBoundsError
 from combusta.signal.filtering import compute_derivative
@@ -719,6 +720,9 @@ def _burned_fraction(theta: FloatArray, dy_dtheta: FloatArray) -> FloatArray:
 MIN_OFFSET_WINDOW_SAMPLES: Final[int] = 10
 """Smallest number of samples accepted for :func:`estimate_pressure_offset`."""
 
+MAX_DISCHARGE_RATIO: Final[float] = 1.0e4
+"""Upper search limit of :func:`estimate_pressure_offset`, relative to the coefficient of choked flow."""
+
 
 @dataclass(frozen=True, slots=True)
 class PressureOffsetEstimate:
@@ -733,7 +737,7 @@ class PressureOffsetEstimate:
         Standard uncertainty of the offset from the scatter of the fit [Pa]. It assumes
         independent sample noise and does not contain errors of the model.
     effective_discharge_coefficient : float
-        $C_D$ that makes the slope of the fit equal to one [-].
+        Least-squares $C_D$ of the inflow during compression [-].
     residual_rms_pa : float
         Root-mean-square residual of the fit [Pa].
     window_deg : tuple[float, float]
@@ -764,15 +768,14 @@ def estimate_pressure_offset(
     Before combustion the pre-chamber is a rigid volume filled through the orifices. Its
     pressure rise fixes the inflow without using the small pressure difference,
 
-    $$\\dot m = \\frac{V_{pc}}{\\gamma R T_{mc}} \\frac{dp}{dt},$$
+    $$\\dot m = \\frac{V_{pc}}{\\gamma R T_{mc}} \\frac{dp_{pc}}{dt},$$
 
     (module docstring, energy balance with $dQ = 0$ and inflow at the main-chamber
     temperature). Inverting the orifice flow gives the pressure difference
-    $\\Delta p_m(\\theta)$ that drives this inflow. The measured difference is then fitted by
-    least squares to $\\Delta p = \\delta + k\\,\\Delta p_m$, where $\\delta$ is the offset. Because
-    $\\Delta p_m \\propto C_D^{-2}$ for small pressure differences, $k$ absorbs an error of the
-    declared discharge coefficient, $C_{D,\\mathrm{eff}} = C_D / \\sqrt{k}$, and the offset does not
-    depend on it. $dp/dt$ comes from a second-order polynomial of $\\ln p_{mc}$ in
+    $\\Delta p_m(\\theta; C_D)$ that drives this inflow. The offset $\\delta$ and the effective
+    discharge coefficient follow from a least-squares fit of the measured difference to
+    $\\delta + \\Delta p_m(\\theta; C_D)$; the declared discharge coefficient is not used.
+    $dp_{pc}/dt$ and the main-chamber pressure come from third-order polynomials of $\\ln p$ in
     $\\ln V_{mc}$ over the window, so that noise is not differentiated.
 
     The method is derived for Combusta. It neglects wall heat transfer in the pre-chamber
@@ -800,7 +803,8 @@ def estimate_pressure_offset(
     ValueError
         Window outside the trace, too short, or not within the compression stroke.
     PhysicalBoundsError
-        The measured difference does not follow the orifice model ($k \\le 0$).
+        The measured difference does not follow the orifice model: the pre-chamber pressure
+        does not lag behind the main chamber.
     """
     theta = np.asarray(crank_angle_deg, dtype=np.float64)
     if theta.ndim != 1 or theta.size < 5 or np.any(np.diff(theta) <= 0.0):
@@ -824,33 +828,47 @@ def estimate_pressure_offset(
 
     x = np.log(v)
     x0 = float(x.mean())
-    fit = np.polynomial.Polynomial.fit(x - x0, np.log(p_mc[sel]), 2)
-    p = np.exp(fit(x - x0))
-    dp_dt = p * fit.deriv()(x - x0) * compute_derivative(theta, v_mc)[sel] / v * 6.0 * rpm
+    fit_mc, fit_pc = (np.polynomial.Polynomial.fit(x - x0, np.log(trace[sel]), 3) for trace in (p_mc, p_pc))
+    p = np.exp(fit_mc(x - x0))
+    dx_dt = compute_derivative(theta, v_mc)[sel] / v * 6.0 * rpm
+    dp_dt = np.exp(fit_pc(x - x0)) * fit_pc.deriv()(x - x0) * dx_dt
 
     r, v_pc = mixture.specific_gas_constant, geometry.volume_m3
     t = p * (v + v_pc) / (trapped_mass_kg * r)
     gamma = mixture.gamma(t)
-    demand = v_pc * dp_dt / (gamma * r * t) / (
-        geometry.discharge_coefficient * geometry.flow_area_m2 * p / np.sqrt(r * t))
-    ratio = _inverse_flow_function(demand, gamma)
-    dp_model = -p * (1.0 - ratio)
-
+    demand = np.maximum(v_pc * dp_dt / (gamma * r * t), 0.0) / (geometry.flow_area_m2 * p / np.sqrt(r * t))
     measured = (p_pc - p_mc)[sel]
-    design = np.column_stack([np.ones_like(dp_model), dp_model])
-    (offset, slope), *_ = np.linalg.lstsq(design, measured, rcond=None)
-    if not slope > 0.0:
+
+    def model(cd: float) -> FloatArray:
+        return -p * (1.0 - _inverse_flow_function(demand / cd, gamma))
+
+    def misfit(log_cd: float) -> float:
+        difference = measured - model(math.exp(log_cd))
+        return float(np.sum((difference - difference.mean()) ** 2))
+
+    # Smallest coefficient that passes the inflow; far above it the model difference vanishes.
+    lowest = float(np.max(demand / _flow_function(critical_pressure_ratio(gamma), gamma)))
+    if not lowest > 0.0:
+        raise PhysicalBoundsError("The pre-chamber pressure does not rise in the window. Check the assignment of the traces.")
+    bounds = math.log(lowest * (1.0 + 1e-9)), math.log(lowest * MAX_DISCHARGE_RATIO)
+    best = float(minimize_scalar(misfit, bounds=bounds, method="bounded", options={"xatol": 1e-9}).x)
+    if best > bounds[1] - 1e-3:
         raise PhysicalBoundsError(
             "The pressure difference does not follow the orifice model during compression: the pre-chamber "
             "pressure must lag behind the main chamber. Check the assignment of the traces and the window."
         )
-    residual = measured - design @ np.array([offset, slope])
+    coefficient = math.exp(best)
+    modelled = model(coefficient)
+    offset = float(np.mean(measured - modelled))
+    residual = measured - modelled - offset
     variance = float(residual @ residual) / (measured.size - 2)
+    step = 1e-4 * coefficient
+    design = np.column_stack([np.ones_like(modelled), (model(coefficient + step) - modelled) / step])
     covariance = np.linalg.inv(design.T @ design) * variance
     return PressureOffsetEstimate(
-        offset_pa=float(offset),
+        offset_pa=offset,
         standard_uncertainty_pa=math.sqrt(float(covariance[0, 0])),
-        effective_discharge_coefficient=geometry.discharge_coefficient / math.sqrt(float(slope)),
+        effective_discharge_coefficient=coefficient,
         residual_rms_pa=math.sqrt(float(np.mean(residual**2))),
         window_deg=(start, end),
     )

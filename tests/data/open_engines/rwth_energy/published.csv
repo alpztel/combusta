@@ -1,0 +1,4 @@
+point,compression_ratio,lambda_exhaust,air_kg_per_h,fuel_kg_per_h,lhv_mj_per_kg,net_efficiency_pct,ca50_deg,hc_g_per_kwh,combustion_efficiency_pct
+ethanol_6,16.4,1.6997,25.1529,1.626,26.8,41.0217,7.3815,8.4705,
+ethanol_15,16.4,1.6979,55.7074,3.6616,26.8,45.8597,7.6517,6.23,
+methanol_12,17.6,2.9022,,3.85648,19.9,46.918,5.2167,,99.156

@@ -8,6 +8,8 @@ All readers share one module for headers, units, and column matching; `ColumnSpe
 
 ::: combusta.io.forte_summary
 
+::: combusta.io.converge_out
+
 ::: combusta.io.trace_csv
 
 ::: combusta.io.cycles_csv

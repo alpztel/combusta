@@ -20,6 +20,7 @@ from combusta.thermo.fuels import (
     product_moles,
     reactant_moles,
 )
+from combusta.thermo.energy_residual import EnergyResidual, closed_cycle_energy_residual
 from combusta.thermo.heat_release import (
     BurnFractionMetrics,
     HeatReleaseResult,
@@ -102,6 +103,8 @@ __all__ = [
     "compute_knock_metrics",
     "compute_slider_crank_kinematics",
     "compute_woschni_heat_transfer",
+    "EnergyResidual",
+    "closed_cycle_energy_residual",
     "extract_burn_fractions",
     "make_combustion_mixture",
     "mix_nasa_species",

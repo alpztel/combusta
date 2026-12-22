@@ -75,6 +75,54 @@ Practical consequences for the sweep:
 
 ## 6. Energy balance of the CFD run
 
-A pressure-based heat release can only recover the energy that is still in the gas. If the solver writes the cylinder mass, the mass-averaged specific enthalpy (formation-inclusive), the pressure, and the volume, the closure $`\Delta(m u) + \int p\,dV + Q_w`$ with $`u = h - pV/m`$ should be close to zero over the closed cycle; a negative value is energy that left the gas without being reported as wall heat. Combusta's gross heat release should then agree with the solver's chemical heat release **minus** this residual, not with the chemical heat release itself.
+A pressure-based heat release can only recover the energy that is still in the gas. If the solver writes the cylinder mass $`m`$, the mass-averaged specific enthalpy $`h`$ (with the enthalpy of formation), the pressure, and the volume, the residual
 
-On the first four hydrogen runs analyzed with Combusta (ANSYS Forte, closed cycle IVC to +134° ATDC) the residual was −171 J for the open chamber and −93 J for the pre-chamber at spark timing −15° (about 20 % and 10 % of the chemical heat release; an independent NASA-polynomial evaluation of the end state with the exported species gave the same values). Combusta's gross heat release agreed with the chemical heat release minus the residual within 0.5 % and 1 %. The cause of the residual (for example numerical dissipation at immersed boundaries or a heat flux that is not included in the reported wall heat) is not known; a motored run of the same mesh shows whether it is linked to combustion, and a mesh-refinement study whether it is numerical.
+```math
+R(\theta) = \Delta(m h - p V) + \int p\,dV + Q_w
+```
+
+should stay close to zero between the valve events. A negative value is energy that left the gas without being reported as wall heat. Combusta's gross heat release then agrees with the solver's chemical heat release **plus** $`R`$, not with the chemical heat release itself. This agreement follows from the same pressure, volume, and wall heat, so it is no independent proof.
+
+`closed_cycle_energy_residual` returns $`R`$ over the crank angle:
+
+```python
+import pandas as pd
+from combusta import closed_cycle_energy_residual, parse_thermo_csv
+
+data = parse_thermo_csv("Nominal/thermo.csv")
+table = pd.read_csv("Nominal/thermo.csv", skipinitialspace=True)
+table.columns = table.columns.str.strip()
+result = closed_cycle_energy_residual(
+    data.crank_angle_deg, data.pressure_pa, data.volume_m3, data.trapped_mass_kg,
+    table["Averaged specific enthalpy (J/Kg)"].to_numpy(), data.wall_heat_loss_j_per_deg)
+print(result.residual_j[-1], result.change(-144.0, -20.0), result.change(20.0, 130.0))
+```
+
+### Observed range
+
+Four hydrogen runs of one engine were examined (ANSYS Forte 2026 R1, closed cycle from −144° to +134° ATDC, about 870 J chemical heat release, RNG k-ε, Cartesian mesh with immersed boundaries, internal-energy transport):
+
+| Run | Residual at ignition | Largest residual | at | Final residual | Share of the chemical heat release | Loss after the maximum, relative to the expansion work |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Open chamber, spark −15° | +6 J | +9 J | −3° | −164 J | −19 % | 36 % |
+| Open chamber, spark −21° | +4 J | +15 J | +6° | −168 J | −19 % | 39 % |
+| Pre-chamber, spark −15° | +6 J | +17 J | +1° | −89 J | −10 % | 24 % |
+| Pre-chamber, spark −4° | +9 J | +13 J | +12° | −115 J | −13 % | 29 % |
+
+No open source was found that documents such a residual or a usual range for it, for Forte or for other engine CFD codes. The range of 10 to 19 % holds for these runs only.
+
+### What the runs exclude
+
+- **Compression, volume, and reported motion.** Until ignition the residual stays below 3 % of the compression work.
+- **The flame model.** In the pre-chamber run with spark at −15°, 84 % of the heat was released at +5° while the residual was still positive. The loss does not follow the heat release.
+- **Leakage and species.** The cylinder mass and the masses of H, O, and N are constant within 0.1 %, and no mass passes the valves.
+- **Kinetic and turbulent energy.** Both stay below 1 J.
+- **A constant error of the reported wall heat.** The ratio of the loss to the wall heat differs by a factor of 4.5 between the runs.
+
+The loss begins when the piston moves down and burned gas is next to it. It is largest between 15° and 25° ATDC in all runs and scales best with the expansion work, with a smaller factor on the finer mesh of the pre-chamber runs. This points to the treatment of hot gas at the moving immersed boundary. It is **not proven**. A motored run of the same mesh, a run with adiabatic walls, and a mesh study would decide it.
+
+### What to do
+
+- Compute $`R(\theta)`$ for every run and report it with the results.
+- Do not interpret heat release or indicated efficiency differences that are smaller than the residual.
+- If $`R`$ exceeds a few per cent of the heat release, refine the mesh at the piston and the walls first, and try the option to transport total energy.

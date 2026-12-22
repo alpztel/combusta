@@ -28,8 +28,8 @@ These items depend on data. The release waits for further comparisons with measu
 
 | Issue | Work | Needed |
 | :--- | :--- | :--- |
-| [#11](https://github.com/alpztel/combusta/issues/11) | Validate the analyses against engine measurements ([comparison](validation.md) of IMEP, scatter, and burn angles **done**) | For the energy balance and the TDC check: measurements with consistent fuel and air flows, and a motored trace with an independently determined TDC |
-| [#54](https://github.com/alpztel/combusta/issues/54) | Find the cause of the energy residual in the ANSYS Forte runs | A motored run and a grid study ([background](forte-output-checklist.md)) |
+| [#11](https://github.com/alpztel/combusta/issues/11) | Validate the analyses against engine measurements ([comparison](validation.md) **done**, in the next release) | – |
+| [#54](https://github.com/alpztel/combusta/issues/54) | Find the cause of the energy residual in the ANSYS Forte runs ([range and excluded causes](forte-output-checklist.md#6-energy-balance-of-the-cfd-run) **documented**) | To prove the cause: a motored run, a run with adiabatic walls, and a grid study |
 
 ### 4. Maintenance
 
@@ -44,7 +44,7 @@ These items depend on data. The release waits for further comparisons with measu
 - **Dissociation and rich hydrocarbon products.** They need an equilibrium solver.
 - **Separately fuelled pre-chambers, and the mass and enthalpy of directly injected fuel.** Both need charge models that the library does not have.
 - **Residual gas in the unburned charge.** Assuming 10 % residual changed the total heat release of the manufactured cycles by less than 1 %.
-- **Further CFD and 1D formats** ([#16](https://github.com/alpztel/combusta/issues/16)). Readers are written only from real example exports.
+- **Further CFD and 1D formats.** Readers are written only from real example exports. CONVERGE is covered ([#16](https://github.com/alpztel/combusta/issues/16), **done**, in the next release); no usable export of GT-Power, AVL FIRE, STAR-CCM+, or Fluent was found.
 
 ## How to influence it
 
