@@ -218,7 +218,7 @@ class TestUnitSignalAndThermo:
         p_aligned = 101_325.0 * (np.max(kin.volume_m3) / kin.volume_m3) ** 1.35
         res_ok = verify_tdc_phasing(theta_deg, p_aligned, kin.volume_m3, tolerance_deg=0.5)
         assert res_ok.is_valid
-        assert abs(res_ok.phase_error_deg) < 1.0e-3
+        assert abs(res_ok.phase_error_deg) < 2.0e-3  # the pin offset makes the peak slightly asymmetric
 
         kin_shifted = geom_offset.evaluate(theta_deg - 0.65)
         p_shifted = 101_325.0 * (np.max(kin_shifted.volume_m3) / kin_shifted.volume_m3) ** 1.35

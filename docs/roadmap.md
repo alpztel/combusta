@@ -24,11 +24,11 @@ Version 0.6.0 connects models that exist in the library to the case-file and com
 
 ### 3. Real data
 
-These items depend on data and do not hold the release.
+These items depend on data. The release waits for further comparisons with measured data ([#11](https://github.com/alpztel/combusta/issues/11)), but not for #54.
 
 | Issue | Work | Needed |
 | :--- | :--- | :--- |
-| [#11](https://github.com/alpztel/combusta/issues/11) | Validate the analyses against engine measurements ([comparison](validation.md) of IMEP, scatter, and burn angles **done**) | For the energy balance and the TDC check: measurements with consistent fuel and air flows, and a motored trace |
+| [#11](https://github.com/alpztel/combusta/issues/11) | Validate the analyses against engine measurements ([comparison](validation.md) of IMEP, scatter, and burn angles **done**) | For the energy balance and the TDC check: measurements with consistent fuel and air flows, and a motored trace with an independently determined TDC |
 | [#54](https://github.com/alpztel/combusta/issues/54) | Find the cause of the energy residual in the ANSYS Forte runs | A motored run and a grid study ([background](forte-output-checklist.md)) |
 
 ### 4. Maintenance
@@ -37,7 +37,7 @@ These items depend on data and do not hold the release.
 | :--- | :--- |
 | [#55](https://github.com/alpztel/combusta/issues/55) | Remove deprecated names and options (**done**, in the next release) |
 | [#56](https://github.com/alpztel/combusta/issues/56) | Share the table-parsing code of the readers (**done**, in the next release) |
-| [#57](https://github.com/alpztel/combusta/issues/57) | Coverage floor of 90 % and Python 3.14 as a required check |
+| [#57](https://github.com/alpztel/combusta/issues/57) | Coverage floor of 90 % and Python 3.14 as a required check (**done**) |
 
 ## Not in v0.6.0
 

@@ -34,6 +34,9 @@ An audit of 0.5.0 looked for inputs that gave a wrong or incomplete result witho
 ### Fixed
 - A pressure trace over the full 720 deg cycle without a temperature stopped with a temperature error, or gave a heat release during the gas exchange. The heat release is now evaluated in the closed part of the cycle only; the net IMEP still uses the whole trace.
 - Burn angles were withheld for burning cycles with pressure oscillations or noise: 618 of 2100 measured dual-fuel cycles. The check now sums the heat release over intervals of 5 deg, with a limit of 0.4 instead of 0.5 (`MIN_NET_TO_ABSOLUTE`). Both values are heuristics, checked on 3909 measured cycles.
+- Burning cycles were reported as "no combustion" when a wrong compression ratio or pressure level made much of the released heat seem to vanish again: 14 480 of 15 000 cycles of a CFR engine. The ratio of expansion to compression work now also shows combustion (`MIN_EXPANSION_TO_COMPRESSION_WORK`, a heuristic). The notes then say that the energy balance does not close and what to check.
+- `verify_tdc_phasing` took the motored peak from the samples next to the highest one and followed the noise. It now fits a parabola within ±5 deg (`PEAK_FIT_HALF_WIDTH_DEG`); the scatter between measured single cycles falls from 0.37 to 0.16 deg.
+- A gas temperature outside the range of the gas properties is now reported with its crank angle, value, and likely causes.
 - `load_ecn_spray_data` took a first data row with an empty cell for a unit row and dropped it without a message; it now reports the missing value. If a header appeared twice, the last column replaced the first; the first is now used, as in the other readers.
 - The committed example cases (`examples/cases`) had been written before the forward model conserved energy, so `combusta compare` reported about 110 % of the fuel energy as heat release. They are regenerated and release their fuel energy within 0.1 %; a test now checks them.
 - `manufactured_cycle` failed with a temperature-range error for some pin offsets (for example 1.5 mm and 1.57 mm) when the cycle started at BDC, because SciPy's estimate of the first step ignores `max_step`. All forward integrations now start with `ODE_FIRST_STEP_DEG`.
@@ -42,9 +45,9 @@ An audit of 0.5.0 looked for inputs that gave a wrong or incomplete result witho
 - `compute_fuel_chemical_exergy` gave an unknown `fuel_type` the exergy factor of kerosene; it now raises `ValueError`. `"jp-8"` is accepted.
 
 ### Added (measured engine data)
-- [Comparison with four measured engines](docs/validation.md) from open data sets: net IMEP within 0.2 % at 48 operating points of a hydrogen engine and within 0.01 bar for 1809 single cycles of an optical engine, COV of IMEP, burn angles, and pressure-rise rates. `examples/open_engine_data.py` downloads the data and repeats it. Part of #11.
+- [Comparison with five measured engines](docs/validation.md) from open data sets: net IMEP within 0.2 % at 48 operating points of a hydrogen engine and within 0.01 bar for 1809 single cycles of an optical engine, gross IMEP of 15 200 single cycles of a CFR engine, COV of IMEP, burn angles, and pressure-rise rates. `examples/open_engine_data.py` downloads the data and repeats it. Part of #11.
 - `intake_valve_closing_deg` and `exhaust_valve_opening_deg` of `OperatingPoint` and of `[operating_point]`: the heat release is evaluated between them.
-- `tests/test_42_full_cycle_traces.py`, and `tests/test_43_measured_engine_data.py` with excerpts of three data sets (CC BY 4.0).
+- `tests/test_42_full_cycle_traces.py`; `tests/test_43_measured_engine_data.py` and `tests/test_44_cfr_engine_data.py` with excerpts of four data sets (CC BY 4.0).
 
 ### Removed
 - The argument `pressure_coupling` of `hardenberg_hase_delay`. Its value `"additive"`, deprecated since 0.3.0, was not the published correlation; the published product form is now the only one. Remove the argument from calls. Closes #55.

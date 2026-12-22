@@ -25,6 +25,7 @@ from combusta.thermo.fuels import blend_burned_unburned
 from combusta.thermo.nasa_polynomials import (
     DIESEL_BURNED_PRODUCTS,
     DRY_AIR,
+    GAS_TEMPERATURE_RANGE_K,
     NASAGasMixture,
 )
 
@@ -338,6 +339,16 @@ def compute_heat_release(
             raise ValueError("trapped_mass_kg cannot be combined with an explicit gamma.")
     temperature_from_mass = temperature_k is None and trapped_mass_kg is not None
 
+    def check_range(t_vals: FloatArray) -> None:
+        outside = ~((t_vals >= GAS_TEMPERATURE_RANGE_K[0]) & (t_vals <= GAS_TEMPERATURE_RANGE_K[1]))
+        if temperature_from_mass and np.any(outside):
+            i = int(np.argmax(outside))
+            raise PhysicalBoundsError(
+                f"The gas temperature p V / (m R) is {t_vals[i]:.4g} K at {theta[i]:g} deg (p = {p_pa[i] / 1e5:.4g} bar), "
+                f"outside the range of the gas properties, {GAS_TEMPERATURE_RANGE_K[0]:g} to {GAS_TEMPERATURE_RANGE_K[1]:g} K. "
+                "Check trapped_mass_kg, the pressure level (pegging, units), and the valve timings. A motored cycle "
+                "with much blow-by has less mass during the expansion than the trapped mass.")
+
     def ideal_gas_temperature(r_specific: FloatArray | float) -> FloatArray:
         assert trapped_mass_kg is not None
         return np.asarray(p_pa * v_m3 / (trapped_mass_kg * r_specific), dtype=np.float64)
@@ -353,6 +364,7 @@ def compute_heat_release(
         t_arr = np.asarray(temperature_k, dtype=np.float64)
         if t_arr.shape != theta.shape:
             raise ValueError("temperature_k must share the same shape as crank_angle_deg.")
+        check_range(t_arr)
         gamma_arr = mixture.gamma(t_arr)
     elif isinstance(gamma, (int, float)):
         if not np.isfinite(gamma) or gamma <= 1.0:

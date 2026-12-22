@@ -20,6 +20,9 @@ from combusta.exceptions import PhysicalBoundsError
 FloatArray = NDArray[np.float64]
 Coeff7 = tuple[float, float, float, float, float, float, float]
 
+GAS_TEMPERATURE_RANGE_K: Final[tuple[float, float]] = (200.0, 6000.0)
+"""Range of validity of the gas properties [K]."""
+
 
 @dataclass(frozen=True, slots=True)
 class NASAGasMixture:
@@ -65,7 +68,7 @@ class NASAGasMixture:
 
     def _validate_temperature(self, temperature_k: ArrayLike) -> FloatArray:
         t = np.asarray(temperature_k, dtype=np.float64)
-        if not np.all((t >= 200.0) & (t <= 6000.0)):
+        if not np.all((t >= GAS_TEMPERATURE_RANGE_K[0]) & (t <= GAS_TEMPERATURE_RANGE_K[1])):
             raise PhysicalBoundsError(
                 "Temperature outside NASA 7-term validity range [200 K, 6000 K] or non-finite."
             )
