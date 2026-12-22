@@ -1,6 +1,9 @@
 # Combusta brand files
 
-<img src="lockup.svg" alt="Combusta logo: a letter C with one golden part, followed by the name" height="72">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="lockup-on-dark.svg">
+  <img src="lockup.svg" alt="Combusta logo: a letter C with one golden part, followed by the name" height="72">
+</picture>
 
 ## The idea
 
