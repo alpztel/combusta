@@ -1,4 +1,4 @@
-"""Documentation site (issue #26): API reference coverage and the README-to-theory conversion.
+"""Documentation site (issue #26): API reference coverage, links, and the conversion of GitHub Markdown.
 
 The site itself is built with ``mkdocs build --strict`` by the documentation workflow;
 these tests need no MkDocs installation.
@@ -42,37 +42,53 @@ def test_every_reference_page_is_in_the_navigation() -> None:
         assert f"reference/{page.name}" in config, page.name
 
 
-def test_theory_page_conversion() -> None:
+def test_math_and_links_of_a_docs_page() -> None:
     hooks = _load_hooks()
-    readme = (
-        "# Title\n\n## Mathematical formulation\n\n### 1. Kinematics\n\n"
-        "Volume $`V(\\theta)`$ from [the case file](docs/case-file.md#trace) and [Section 1](#1-kinematics), "
-        "see [Verification](#verification).\n\n```math\nV = V_c + A s\n```\n\n"
-        "## Verification\n\nNot part of the page.\n\n## References\n\n1. A reference.\n"
+    page = hooks.docs_page(
+        "# Title\n\nVolume $`V(\\theta)`$ from [the case file](case-file.md#trace), [Section 1](#1-kinematics), "
+        "[the changelog](../CHANGELOG.md#anchor), [a script](../examples/demo.py), and [a site](https://example.org/a).\n\n"
+        "```math\nV = V_c + A s\n```\n\n![Figure](../assets/figure.png)\n"
     )
-    page = hooks.readme_theory(readme)
-    assert page.startswith("# Mathematical formulation\n")
     assert "Volume $V(\\theta)$" in page
     assert "$$\nV = V_c + A s\n$$" in page and "```math" not in page
-    assert "](case-file.md#trace)" in page
-    assert "](#1-kinematics)" in page
-    assert "](https://github.com/alpztel/combusta#verification)" in page
-    assert "Not part of the page." not in page and "1. A reference." in page
+    assert "](case-file.md#trace)" in page and "](#1-kinematics)" in page
+    assert "](changelog.md#anchor)" in page
+    assert f"]({hooks.REPOSITORY}/blob/main/examples/demo.py)" in page
+    assert "](https://example.org/a)" in page
+    assert "![Figure](figures/figure.png)" in page
 
 
-def test_readme_formulation_converts_completely() -> None:
+def test_links_of_a_page_from_the_repository_root() -> None:
     hooks = _load_hooks()
-    page = hooks.readme_theory((ROOT / "README.md").read_text(encoding="utf-8"))
+    page = hooks.root_page("[a](SECURITY.md#data-hygiene) [b](docs/theory.md#references) [c](LICENSE) [d](#here)")
+    assert page == (f"[a](security.md#data-hygiene) [b](theory.md#references) "
+                    f"[c]({hooks.REPOSITORY}/blob/main/LICENSE) [d](#here)")
+
+
+def test_formulation_converts_completely() -> None:
+    hooks = _load_hooks()
+    page = hooks.docs_page((ROOT / "docs" / "theory.md").read_text(encoding="utf-8"))
     assert "$`" not in page and "```math" not in page
-    assert "](docs/" not in page
-    assert page.count("$$") % 2 == 0
+    assert page.count("$$") % 2 == 0 and page.count("$$") > 100
 
 
-def test_changelog_page_and_figures() -> None:
+def test_relative_links_lead_to_existing_files() -> None:
+    """The same files are read on GitHub, where a broken link raises no build error."""
+    pages = [*ROOT.glob("*.md"), *(ROOT / "docs").glob("*.md"), *(ROOT / "examples").glob("*.md")]
+    broken = [
+        f"{page.relative_to(ROOT)}: {target}"
+        for page in pages
+        for target in re.findall(r"\]\((?!https?://|#)([^)#\s]+)[^)]*\)", page.read_text(encoding="utf-8"))
+        if not (page.parent / target).exists()
+    ]
+    assert broken == []
+
+
+def test_pages_from_the_repository_root_are_in_the_navigation() -> None:
     hooks = _load_hooks()
-    page = hooks.changelog_page((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
-    assert page.startswith("# Changelog") and "](docs/" not in page
-    assert all((ROOT / "assets" / name).is_file() for name in hooks.SITE_FIGURES)
+    config = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+    for source, page in hooks.ROOT_PAGES.items():
+        assert (ROOT / source).is_file() and f": {page}\n" in config, source
 
 
 def test_roadmap_and_readme_list_the_same_issues() -> None:

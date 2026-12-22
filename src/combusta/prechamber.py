@@ -68,7 +68,7 @@ passive or homogeneously fuelled pre-chamber), and residual gas present at the f
 crank angle is counted as part of that charge; the orifice flow is quasi-steady.
 Without ``burned_mixture`` each zone keeps the frozen unburned-charge gas model of
 earlier versions, and the gas entering a zone takes on that zone's gas model; with
-hydrogen this biases the absolute heat release (see README, Section 3), while timing
+hydrogen this biases the absolute heat release (see docs/theory.md, Section 3), while timing
 quantities are less sensitive.
 """
 

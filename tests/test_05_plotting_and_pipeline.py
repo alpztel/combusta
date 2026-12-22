@@ -117,8 +117,8 @@ class TestUnitPlottingAndPipeline:
 
 
 @pytest.mark.strict_audit
-def test_altitude_demo_reproduces_the_readme_table_and_figures(tmp_path: Path) -> None:
-    """The example runs as a script; its summary has the numbers of the README table."""
+def test_altitude_demo_reproduces_the_documented_table_and_figures(tmp_path: Path) -> None:
+    """The example runs as a script; its summary has the numbers of the documented table."""
     root = Path(__file__).resolve().parents[1]
     proc = subprocess.run(
         [sys.executable, str(root / "examples" / "altitude_sweep_demo.py"), "--out", str(tmp_path)],
@@ -132,11 +132,11 @@ def test_altitude_demo_reproduces_the_readme_table_and_figures(tmp_path: Path) -
         cells = [[c.strip() for c in line.strip("|").split("|")] for line in text.splitlines() if line.startswith("|")]
         return {c[0].split(" (")[0]: c[1:] for c in cells if c[0].startswith(("Sea level", "15,000", "30,000"))}
 
-    printed, documented = rows(proc.stdout), rows((root / "README.md").read_text(encoding="utf-8"))
+    printed, documented = rows(proc.stdout), rows((root / "docs" / "altitude-example.md").read_text(encoding="utf-8"))
     assert set(printed) == set(documented) and len(printed) == 3
     for altitude, cells in documented.items():
         shown = printed[altitude]
-        # The README leaves out the tip arrival and the closure error, which it states in the text.
+        # The page leaves out the tip arrival and the closure error, which it states in the text.
         assert [c.replace("\u2212", "-") for c in cells] == shown[:8] + shown[9:10], altitude
         assert float(shown[10]) < 0.01
 

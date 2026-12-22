@@ -9,9 +9,12 @@ Please read the [Code of Conduct](CODE_OF_CONDUCT.md) before taking part. Securi
 - **Bug reports.** Use the [bug report form](https://github.com/alpztel/combusta/issues/new/choose). Include the version, a minimal reproduction on synthetic data, and the expected result.
 - **Physics and reference corrections.** If a formula, constant, or citation is wrong, open a *Physics / reference issue* and cite the source (equation, table, or page) that shows the correct value.
 - **Feature requests.** Describe the analysis you need and the literature it is based on.
+- **Data.** Measured or simulated traces that may be shared help most: the [roadmap](https://alpztel.github.io/combusta/roadmap/) states where data are missing.
 - **Pull requests.** For anything larger than a small fix, open an issue first so the approach can be agreed before you write code.
 
 ## Ground rules
+
+Technical disagreement is part of engineering work. Settle it with evidence: equations, references, and reproducible tests.
 
 ### No proprietary data
 
@@ -22,7 +25,7 @@ Never commit, attach, or paste confidential material: engine geometry or meshes,
 
 ### SI units inside, conversions at the boundary
 
-Every function in the numerical modules (`thermo`, `signal`, `spray`, `vv`, `ignition`, `exergy`, `emissions`, `compare`, `case`, `sweep`, `prechamber`, `measurement`, `case_validation`, `synthetic`) takes and returns SI quantities. Units appear in parameter names (`pressure_pa`, `crank_angle_deg`, `dv_dtheta_m3_per_deg`) and in brackets in docstrings (`[Pa]`, `[J/deg]`). Unit conversion happens only at the boundaries: on input in `combusta.io` and `combusta.casefile` (using the tables in `combusta.constants`), on output in `combusta.plotting` and the reports of `combusta.report`. Case-file keys carry their SI unit in the name (`bore_m`, `intake_pressure_pa`).
+Every function in the numerical modules (`thermo`, `signal`, `spray`, `vv`, `ignition`, `exergy`, `emissions`, `compare`, `case`, `sweep`, `prechamber`, `measurement`, `multicycle`, `thermal_shock`, `case_validation`, `synthetic`) takes and returns SI quantities. Units appear in parameter names (`pressure_pa`, `crank_angle_deg`, `dv_dtheta_m3_per_deg`) and in brackets in docstrings (`[Pa]`, `[J/deg]`). Unit conversion happens only at the boundaries: on input in `combusta.io` and `combusta.casefile` (using the tables in `combusta.constants`), on output in `combusta.plotting` and the reports of `combusta.report`. Case-file keys carry their SI unit in the name (`bore_m`, `intake_pressure_pa`).
 
 ### Where things live
 
@@ -31,9 +34,11 @@ Every function in the numerical modules (`thermo`, `signal`, `spray`, `vv`, `ign
 | Data model and input | `case`, `casefile`, `io` |
 | Cycle analysis | `thermo`, `signal`, `compare` |
 | Comparison and specialised analyses | `sweep`, `prechamber`, `emissions`, `exergy`, `ignition`, `spray` |
-| Uncertainty and V&V | `vv`, `measurement`, `case_validation` |
+| Recordings of many cycles | `multicycle` |
+| Uncertainty and V&V | `vv`, `measurement`, `thermal_shock`, `case_validation` |
 | Output | `report`, `cli`, `plotting` |
 | Verification fixtures | `synthetic` (manufactured cycles), `tests/` |
+| Documentation | `docs/` (site pages), `mkdocs.yml`, `tools/mkdocs_hooks.py` |
 
 A new analysis usually needs a function in a numerical module, a verification test, and, if it should be usable without code, a report function and a `combusta` subcommand.
 
@@ -41,11 +46,11 @@ A new analysis usually needs a function in a numerical module, a verification te
 
 A new correlation, model, or procedure must
 
-1. cite its primary source (SAE paper number, journal article, standard and clause, or textbook equation) in the module docstring and in the README reference list,
+1. cite its primary source (SAE paper number, journal article, standard and clause, or textbook equation) in the module docstring and in the reference list of [docs/theory.md](docs/theory.md#references),
 2. reject non-physical input with `PhysicalBoundsError` from `combusta.exceptions` (for example $P \le 0$, $T \le 0$, a compression ratio $\le 1$), and state the validity range of the correlation, and
-3. come with a verification test against a closed-form solution, a published table, or a theoretical order of accuracy. Name the reference in the test docstring and add a row to the README verification table.
+3. come with a verification test against a closed-form solution, a published table, or a theoretical order of accuracy. Name the reference in the test docstring and add a row to the table in [docs/verification.md](docs/verification.md).
 
-Heuristics that are not taken from the literature (for example a plausibility threshold) must be labeled as such in the docstring and the README.
+Heuristics that are not taken from the literature (for example a plausibility threshold) must be labeled as such in the docstring and the documentation. New limits of a model belong in [docs/limitations.md](docs/limitations.md).
 
 ### Typing and style
 
@@ -84,7 +89,7 @@ The full suite takes under a minute locally. Keep it that way: forward models th
 Then:
 
 - add an entry under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md) (Keep a Changelog sections: Added, Changed, Fixed, Removed, Documentation),
-- update the README if you changed a public API, an equation, or a reference,
+- update the pages in `docs/` if you changed a public API, an equation, or a reference, and the README if its summary is affected,
 - write commit messages in the Conventional Commits style (`feat(thermo): ...`, `fix(vv): ...`, `docs: ...`).
 
 ## Review and merging
@@ -93,7 +98,7 @@ Then:
 
 ## Releases
 
-Combusta follows [Semantic Versioning](https://semver.org/). While the version is 0.x, minor releases may change the public API; such changes are listed in the changelog. A release consists of a version bump in `pyproject.toml`, `src/combusta/__init__.py`, `CITATION.cff`, and the README status line and citation (`tests/test_31_packaging.py` checks that they agree), a dated changelog section, an annotated `vX.Y.Z` tag, and a GitHub release. Publishing the GitHub release starts the release workflow, which builds and checks the wheel and source distribution, attests their provenance, attaches them to the release, and publishes them to PyPI by trusted publishing (environment `pypi`, no stored token). A version can be uploaded to PyPI only once, so check the release candidate before publishing the release. The PyPI project description is `PYPI_README.md`; keep its links absolute.
+Combusta follows [Semantic Versioning](https://semver.org/). While the version is 0.x, minor releases may change the public API; such changes are listed in the changelog. A release consists of a version bump in `pyproject.toml`, `src/combusta/__init__.py`, `CITATION.cff`, the README status line and citation, and the supported versions in `SECURITY.md` (`tests/test_31_packaging.py` checks that they agree), a dated changelog section, an annotated `vX.Y.Z` tag, and a GitHub release. Publishing the GitHub release starts the release workflow, which builds and checks the wheel and source distribution, attests their provenance, attaches them to the release, and publishes them to PyPI by trusted publishing (environment `pypi`, no stored token). A version can be uploaded to PyPI only once, so check the release candidate before publishing the release. The PyPI project description is `PYPI_README.md`; keep its links absolute.
 
 ## License
 

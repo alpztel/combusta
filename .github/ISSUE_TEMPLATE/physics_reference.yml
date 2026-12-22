@@ -10,8 +10,8 @@ body:
   - type: input
     id: location
     attributes:
-      label: Affected function or README section
-      placeholder: "combusta.thermo.heat_release.compute_heat_release, README Section 3"
+      label: Affected function or documentation section
+      placeholder: "combusta.thermo.heat_release.compute_heat_release, formulation Section 3"
     validations:
       required: true
   - type: textarea

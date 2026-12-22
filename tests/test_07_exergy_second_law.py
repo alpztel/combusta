@@ -457,7 +457,7 @@ class TestStrictAuditExergySecondLaw:
 
 @pytest.mark.strict_audit
 def test_kotas_factor_of_a_fuel_with_oxygen_and_sulphur() -> None:
-    """All terms of the correlation (README Section 12), with atomic ratios converted by hand."""
+    """All terms of the correlation (docs/theory.md, Section 12), with atomic ratios converted by hand."""
     h_c, o_c, s_c = 2.0, 0.3, 0.02
     h, o, s = h_c * 1.00794 / 12.0107, o_c * 15.9994 / 12.0107, s_c * 32.065 / 12.0107
     phi = 1.0401 + 0.1728 * h + 0.0432 * o + 0.2169 * s * (1.0 - 2.0628 * h)

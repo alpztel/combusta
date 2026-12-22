@@ -46,7 +46,7 @@ Differences are Combusta minus published value.
 
 The COV of the pre-chamber engine is 3.55 % and 0.73 % in both evaluations. The table contains 3 of the 15 fired CFR recordings; the gross IMEP of the other 12 agrees as well.
 
-![Differences of the net IMEP and of CA50 to the published values](figures/open_data_validation.png)
+![Differences of the net IMEP and of CA50 to the published values](../assets/open_data_validation.png)
 
 ## Energy balance
 
@@ -65,7 +65,7 @@ Three data sets of two engines state fuel flow, air flow or λ, and emissions to
 | TNO, methanol and diesel | 10–11 bar | 10 | 86.9–91.5 % | 78.6–81.5 % | 87.8–89.9 % | −2.0 to 1.6 % |
 | TNO, methanol and diesel | 14–15 bar | 31 | 86.7–92.8 % | 79.3–86.1 % | 88.1–95.3 % | −5.2 to −0.6 % |
 
-![Fuel energy that the analysis does not explain over the load, and pressure difference between main chamber and pre-chamber](figures/open_energy_balance.png)
+![Fuel energy that the analysis does not explain over the load, and pressure difference between main chamber and pre-chamber](../assets/open_energy_balance.png)
 
 The standard uncertainty of the balance is 2.1 to 3.5 % of the fuel energy. It combines assumed uncertainties, since the data sets state none: fuel flow 1 %, trapped mass 5 %, pressure gain 1 %, pressure level 50 mbar, TDC 0.1°, wall temperature 50 K, and 15 % of the combustion loss.
 

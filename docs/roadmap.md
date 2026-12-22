@@ -1,6 +1,6 @@
 # Roadmap
 
-Planned work is tracked as [issues on GitHub](https://github.com/alpztel/combusta/issues). Released changes are in the [changelog](changelog.md). No constant is presented as calibrated without data, and every model needs a closed-form or manufactured reference.
+Planned work is tracked as [issues on GitHub](https://github.com/alpztel/combusta/issues). Released changes are in the [changelog](../CHANGELOG.md). No constant is presented as calibrated without data, and every model needs a closed-form or manufactured reference.
 
 ## Open work
 

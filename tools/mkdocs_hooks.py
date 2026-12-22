@@ -1,17 +1,16 @@
 """MkDocs hooks of the Combusta documentation site.
 
-``theory.md`` is generated from the README at build time, so the mathematical
-formulation has one source. The README uses GitHub's math syntax; the hook converts
-it to the delimiters of ``pymdownx.arithmatex``:
+The pages in ``docs/`` are written so that they also read correctly on GitHub. The hooks
+convert what differs on the site:
 
-* inline ``$`...`$`` becomes ``$...$``;
-* a fenced ``math`` block becomes a ``$$ ... $$`` block.
+* GitHub math, inline ``$`...`$`` and fenced ``math`` blocks, becomes the ``$...$`` and
+  ``$$ ... $$`` of ``pymdownx.arithmatex``;
+* images in ``../assets/`` are served from ``figures/``;
+* links to files outside ``docs/`` lead to their page on the site, or to GitHub.
 
-README links into ``docs/`` are rewritten relative to the site, and links to README
-sections outside the generated page point to the README on GitHub.
-
-``changelog.md`` is generated from ``CHANGELOG.md`` in the same way, and the figures the
-site shares with the README are taken from ``assets/``.
+The changelog, the contribution guide, the code of conduct, the security policy, and the
+accessibility statement are generated from the files in the repository root, so each has
+one source.
 """
 
 from __future__ import annotations
@@ -23,64 +22,74 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # MkDocs is needed only to build the site, not to test the conversion
     from mkdocs.config.defaults import MkDocsConfig
     from mkdocs.structure.files import Files
+    from mkdocs.structure.pages import Page
 
-README = Path(__file__).resolve().parents[1] / "README.md"
+ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "https://github.com/alpztel/combusta"
-CHANGELOG = README.with_name("CHANGELOG.md")
-ASSETS = README.with_name("assets")
-THEORY_PAGE = "theory.md"
-CHANGELOG_PAGE = "changelog.md"
-SITE_FIGURES = ("case_comparison.png", "open_data_validation.png", "open_energy_balance.png")
-# README part that becomes the theory page: from this heading up to the next level-2 one.
-FIRST_HEADING = "## Mathematical formulation"
-APPENDED_HEADING = "## References"
+ASSETS = ROOT / "assets"
+# Files of the repository root that are also pages of the site.
+ROOT_PAGES = {
+    "CHANGELOG.md": "changelog.md",
+    "CONTRIBUTING.md": "contributing.md",
+    "CODE_OF_CONDUCT.md": "code-of-conduct.md",
+    "SECURITY.md": "security.md",
+    "ACCESSIBILITY.md": "accessibility.md",
+}
 
 _INLINE_MATH = re.compile(r"\$`(.+?)`\$")
 _MATH_FENCE = re.compile(r"^```math\n(.*?)^```$", re.M | re.S)
-_DOCS_LINK = re.compile(r"\]\(docs/([^)#]+\.md)(#[^)]*)?\)")
-_README_ANCHOR = re.compile(r"\]\(#([^)]+)\)")
+_LINK = re.compile(r"\]\((?!https?://|mailto:|#)([^)#\s]+)(#[^)\s]*)?\)")
 
 
-def _section(text: str, heading: str) -> str:
-    start = text.index(heading + "\n")
-    end = text.find("\n## ", start + len(heading))
-    return text[start:] if end < 0 else text[start:end]
+def _site_target(repository_path: str, anchor: str) -> str:
+    """Target of a link to a file, given by its path from the repository root."""
+    if repository_path in ROOT_PAGES:
+        return ROOT_PAGES[repository_path] + anchor
+    if repository_path.startswith("docs/") and repository_path.endswith(".md"):
+        return repository_path.removeprefix("docs/") + anchor
+    if repository_path.startswith("assets/"):
+        return "figures/" + repository_path.removeprefix("assets/")
+    return f"{REPOSITORY}/blob/main/{repository_path}{anchor}"
 
 
-def _anchor(heading_line: str) -> str:
-    """GitHub-style anchor of a Markdown heading (lowercase, punctuation removed, spaces to '-')."""
-    text = heading_line.lstrip("#").strip().lower()
-    text = re.sub(r"[^\w\- ]", "", text)
-    return text.replace(" ", "-")
+def convert_math(text: str) -> str:
+    """GitHub math syntax to the delimiters of arithmatex."""
+    text = _MATH_FENCE.sub(lambda m: "$$\n" + m.group(1).rstrip("\n") + "\n$$", text)
+    return _INLINE_MATH.sub(lambda m: "$" + m.group(1) + "$", text)
 
 
-def readme_theory(readme: str) -> str:
-    """The theory page in arithmatex syntax (see the module docstring)."""
-    body = _section(readme, FIRST_HEADING) + "\n" + _section(readme, APPENDED_HEADING)
-    local = {_anchor(line) for line in body.splitlines() if line.startswith("#")}
-    body = _MATH_FENCE.sub(lambda m: "$$\n" + m.group(1).rstrip("\n") + "\n$$", body)
-    body = _INLINE_MATH.sub(lambda m: "$" + m.group(1) + "$", body)
-    body = _DOCS_LINK.sub(lambda m: f"]({m.group(1)}{m.group(2) or ''})", body)
-    body = _README_ANCHOR.sub(
-        lambda m: f"](#{m.group(1)})" if m.group(1) in local else f"]({REPOSITORY}#{m.group(1)})", body
-    )
-    body = body.replace(FIRST_HEADING, "# Mathematical formulation", 1)
-    note = ("Generated from the [README](" + REPOSITORY + "#mathematical-formulation); "
-            "edit the formulation there.\n\n")
-    first_break = body.index("\n") + 1
-    return body[:first_break] + "\n" + note + body[first_break:]
+def root_page(text: str) -> str:
+    """A file of the repository root as a page of the site."""
+    return _LINK.sub(lambda m: f"]({_site_target(m.group(1), m.group(2) or '')})", text)
 
 
-def changelog_page(changelog: str) -> str:
-    """The changelog with links into ``docs/`` made relative to the site."""
-    return _DOCS_LINK.sub(lambda m: f"]({m.group(1)}{m.group(2) or ''})", changelog)
+def docs_page(text: str) -> str:
+    """A page of ``docs/``: math, and links that leave the directory (``../``)."""
+    def link(m: re.Match[str]) -> str:
+        if not m.group(1).startswith("../"):
+            return m.group(0)
+        return f"]({_site_target(m.group(1).removeprefix('../'), m.group(2) or '')})"
+
+    return convert_math(_LINK.sub(link, text))
 
 
 def on_files(files: Files, config: MkDocsConfig) -> Files:
     from mkdocs.structure.files import File
 
-    files.append(File.generated(config, THEORY_PAGE, content=readme_theory(README.read_text(encoding="utf-8"))))
-    files.append(File.generated(config, CHANGELOG_PAGE, content=changelog_page(CHANGELOG.read_text(encoding="utf-8"))))
-    for name in SITE_FIGURES:
-        files.append(File.generated(config, f"figures/{name}", abs_src_path=str(ASSETS / name)))
+    for source, page in ROOT_PAGES.items():
+        text = (ROOT / source).read_text(encoding="utf-8")
+        files.append(File.generated(config, page, content=root_page(text)))
+    for figure in sorted(ASSETS.iterdir()):
+        files.append(File.generated(config, f"figures/{figure.name}", abs_src_path=str(figure)))
     return files
+
+
+def on_page_markdown(markdown: str, page: Page, config: MkDocsConfig, files: Files) -> str:
+    if page.file.src_uri == "theory.md":
+        # Room for the equations. Set here because GitHub shows front matter as a table.
+        page.meta["hide"] = ["navigation"]
+    sources = {name: source for source, name in ROOT_PAGES.items()}
+    if page.file.src_uri in sources:  # already converted; the edit button opens the source
+        page.edit_url = f"{REPOSITORY}/edit/main/{sources[page.file.src_uri]}"
+        return markdown
+    return markdown if page.file.src_uri.startswith("reference/") else docs_page(markdown)

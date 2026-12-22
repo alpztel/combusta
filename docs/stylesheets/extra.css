@@ -1,0 +1,104 @@
+/* Colours of the figures: #004488 and #DDAA33 of Paul Tol's high-contrast scheme.
+   Contrast on the backgrounds used: header 9.6:1, light links 6.7:1, dark links 9.1:1 or more. */
+:root {
+  --md-primary-fg-color: #004488;
+  --md-primary-fg-color--light: #0b5cad;
+  --md-primary-fg-color--dark: #00305f;
+  --md-accent-fg-color: #0b5cad;
+}
+
+[data-md-color-scheme="default"] {
+  --md-typeset-a-color: #0b5cad;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-hue: 215;
+  --md-typeset-a-color: #9cc4ec;
+  --md-accent-fg-color: #ddaa33;
+  /* The code colours of the theme fall slightly below 4.5:1 here. */
+  --md-code-hl-number-color: #f0a08c;
+  --md-code-hl-keyword-color: #8fb8f0;
+}
+
+/* The theme draws level-1 headings in a light grey; body colour is easier to read. */
+.md-typeset h1 {
+  color: var(--md-default-fg-color);
+  font-weight: 600;
+}
+
+.md-typeset h2 {
+  font-weight: 500;
+}
+
+/* Links in running text differ from it by more than their colour. */
+.md-typeset :is(p, li, td) > a:not(.md-button, .headerlink) {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+
+/* Figures are drawn on white; a frame makes that deliberate in dark mode. */
+.md-typeset img[src*="figures/"] {
+  background: #fff;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 4px;
+  padding: 0.4rem;
+}
+
+/* Module and command names in the first column stay in one piece. */
+.md-typeset td:first-child code {
+  white-space: nowrap;
+}
+
+.md-typeset .md-button {
+  border-radius: 4px;
+}
+
+[data-md-color-scheme="slate"] .md-typeset .md-button:not(.md-button--primary) {
+  color: var(--md-typeset-a-color);
+}
+
+/* Home page */
+.cb-intro {
+  display: grid;
+  gap: 1.2rem 2.4rem;
+  align-items: center;
+  margin-bottom: 2rem;
+}
+
+@media screen and (min-width: 60em) {
+  .cb-intro {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  /* Tables as wide as the text; on small screens they keep the scrolling of the theme. */
+  .cb-wide .md-typeset__table,
+  .md-typeset .cb-wide table:not([class]) {
+    display: table;
+    width: 100%;
+  }
+}
+
+.md-typeset .cb-intro h1 {
+  font-size: 2.4rem;
+  margin: 0 0 0.6rem;
+}
+
+.cb-intro .cb-lead {
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.cb-intro .md-button {
+  margin: 0 0.4rem 0.4rem 0;
+}
+
+.cb-intro figure {
+  margin: 0;
+  max-width: none;
+  width: 100%;
+}
+
+.cb-intro figcaption {
+  max-width: none;
+}

@@ -17,7 +17,7 @@ The script chains:
 5. Inverse heat-release analysis, burn fractions, IMEP, spray tip penetration, and the Second-Law exergy budget with its independent closure check.
 6. The Grid Convergence Index procedure applied to a manufactured three-grid triplet (an illustration of the method, not a mesh study).
 
-It prints a Markdown summary table and writes four figures to `../assets/`. The README section [Example: synthetic altitude sweep](../README.md#example-synthetic-altitude-sweep) discusses the results.
+It prints a Markdown summary table and writes four figures to `../assets/`. The page [Example: synthetic altitude sweep](../docs/altitude-example.md) discusses the results.
 
 ## `make_example_cases.py` and `cases/` — case files and the command line
 

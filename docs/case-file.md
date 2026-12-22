@@ -143,7 +143,7 @@ The case holds the mean of the pegged cycles, which `compare`, `matched`, and `m
 
 ### `[pegging]`
 
-How the absolute pressure level of every cycle is set (README Section 15). Required with `csv_cycles`; there is no default method and no default reference.
+How the absolute pressure level of every cycle is set ([Section 15](theory.md#15-multi-cycle-analysis)). Required with `csv_cycles`; there is no default method and no default reference.
 
 | `method` | Required keys | Optional keys |
 | :--- | :--- | :--- |
@@ -184,7 +184,7 @@ H2 = 4.0e-8
 
 ### `[emissions_ppm]`
 
-Exhaust mole fractions in ppm, as CFD species output or exhaust analysers report them, with the measurement basis. They are converted to mass per cycle with the complete-combustion exhaust amount at the global λ (README Section 6), so `operating_point.lambda_air` and `operating_point.fuel_mass_per_cycle_kg` are required. `basis` is `"wet"` or `"dry"`; dry values are corrected with the complete-combustion water fraction. Known species: NO, NO2, NOx (NO<sub>2</sub> equivalent), N2O, NH3, CO, CO2, H2, H2O, CH4, O2. A species may appear in only one of the two emission tables; hydrocarbons are given as mass because their carbon basis is ambiguous in ppm. The reports list the unit each species was given in.
+Exhaust mole fractions in ppm, as CFD species output or exhaust analysers report them, with the measurement basis. They are converted to mass per cycle with the complete-combustion exhaust amount at the global λ ([Section 6](theory.md#6-exhaust-emissions)), so `operating_point.lambda_air` and `operating_point.fuel_mass_per_cycle_kg` are required. `basis` is `"wet"` or `"dry"`; dry values are corrected with the complete-combustion water fraction. Known species: NO, NO2, NOx (NO<sub>2</sub> equivalent), N2O, NH3, CO, CO2, H2, H2O, CH4, O2. A species may appear in only one of the two emission tables; hydrocarbons are given as mass because their carbon basis is ambiguous in ppm. The reports list the unit each species was given in.
 
 ```toml
 [emissions_ppm]

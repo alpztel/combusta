@@ -4,33 +4,44 @@ site_url: https://alpztel.github.io/combusta/
 repo_url: https://github.com/alpztel/combusta
 repo_name: alpztel/combusta
 edit_uri: edit/main/docs/
-copyright: Combusta is released under the MIT License.
+copyright: >-
+  Copyright &copy; 2026 Alperen Öztel. Released under the
+  <a href="https://github.com/alpztel/combusta/blob/main/LICENSE">MIT License</a>.
 
 theme:
   name: material
+  custom_dir: overrides
+  logo: figures/logo.svg
+  favicon: figures/logo.svg
   icon:
-    logo: material/engine-outline
+    edit: material/pencil
     repo: fontawesome/brands/github
   features:
     - navigation.tabs
     - navigation.tabs.sticky
     - navigation.sections
+    - navigation.indexes
+    - navigation.path
+    - navigation.tracking
     - navigation.footer
     - navigation.top
+    - toc.follow
+    - content.action.edit
     - content.code.copy
     - search.highlight
+    - search.suggest
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: indigo
-      accent: indigo
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-7
         name: Switch to dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: indigo
-      accent: indigo
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-4
         name: Switch to light mode
@@ -41,12 +52,20 @@ hooks:
 nav:
   - Home: index.md
   - Guide:
+      - Installation: installation.md
       - Tutorial: tutorial.md
+      - Command line: commands.md
+      - Python API by example: python.md
       - Case files: case-file.md
       - CFD output checklist: forte-output-checklist.md
+      - "Example: altitude sweep": altitude-example.md
   - Theory: theory.md
-  - Measured data: validation.md
+  - Evidence:
+      - Measured data: validation.md
+      - Verification: verification.md
+      - Assumptions and limitations: limitations.md
   - API reference:
+      - reference/index.md
       - Case data and case files: reference/cases.md
       - Comparison and sweeps: reference/comparison.md
       - Pre-chamber analysis: reference/prechamber.md
@@ -63,6 +82,12 @@ nav:
   - Project:
       - Roadmap: roadmap.md
       - Changelog: changelog.md
+      - Contributing: contributing.md
+      - Code of conduct: code-of-conduct.md
+      - Security: security.md
+      - Accessibility: accessibility.md
+      - License and notices: license.md
+
 plugins:
   - search
   - mkdocstrings:
@@ -99,6 +124,18 @@ markdown_extensions:
   - pymdownx.superfences
   - pymdownx.highlight
   - pymdownx.inlinehilite
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/alpztel/combusta
+      name: Combusta on GitHub
+    - icon: fontawesome/brands/python
+      link: https://pypi.org/project/combusta/
+      name: Combusta on PyPI
+
+extra_css:
+  - stylesheets/extra.css
 
 extra_javascript:
   - javascripts/mathjax.js

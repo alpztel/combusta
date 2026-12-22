@@ -5,92 +5,73 @@ hide:
   - toc
 ---
 
+<div class="cb-intro" markdown>
+<div markdown>
+
 # Combusta
 
-**Engine cycle analysis for CFD and test-bench data, with the uncertainty stated.**
+Engine cycle analysis for CFD and test-bench data, with the uncertainty stated.
+{ .cb-lead }
 
-Combusta reduces crank-angle-resolved pressure traces to standard cycle metrics (IMEP, efficiency, CA10/50/90, emissions), compares engine configurations side by side, and reports whether the differences exceed their numerical uncertainty. It works with any CxHyOz fuel, including hydrogen.
+Combusta is a Python library and command-line tool. It turns crank-angle-resolved pressure traces into cycle metrics, compares engine configurations, and says whether a difference exceeds its uncertainty. It works with any CxHyOz fuel, including hydrogen.
 
 ```bash
 python -m pip install combusta
-combusta compare open_chamber pre_chamber --out report
 ```
 
 [Start the tutorial](tutorial.md){ .md-button .md-button--primary }
-[View on GitHub](https://github.com/alpztel/combusta){ .md-button .md-button--primary }
-
-!!! warning "Alpha: partly validated against engine measurements"
-
-    Every model is verified against closed-form solutions, manufactured solutions, and published data. IMEP, its cycle-to-cycle scatter, and burn angles were compared with the published evaluations of [seven measured engines](validation.md). With an uncalibrated wall heat-loss correlation, the energy balance of two engines closes within its uncertainty above 12 bar IMEP, but not at low load.
-
-## What you can do
-
-<div class="grid cards" markdown>
-
--   :material-compare-horizontal: **Compare configurations**
-
-    ---
-
-    One table with every metric, the difference to a baseline, and a significance test against the numerical uncertainty.
-
-    [See it in the tutorial](tutorial.md)
-
--   :material-target: **Compare at matched phasing**
-
-    ---
-
-    Spark-timing sweeps at the same CA50, or each at its own MBT timing.
-
-    [Comparison and sweeps](reference/comparison.md)
-
--   :material-set-split: **Analyze a pre-chamber**
-
-    ---
-
-    Two volumes connected by orifices: jet timing, jet mass, and the heat release of each volume.
-
-    [Pre-chamber analysis](reference/prechamber.md)
-
--   :material-gauge: **Judge the measurement**
-
-    ---
-
-    Effect of TDC phasing, pegging, gain, noise, and thermal shock on every metric; statistics of recordings with many cycles.
-
-    [Measurement and multi-cycle](reference/measurement.md)
-
--   :material-grid: **Judge the simulation**
-
-    ---
-
-    Grid Convergence Index, least-squares grid uncertainty, time-step error, and ASME V&V 20 validation against an experiment.
-
-    [Verification and validation](reference/vv.md)
-
--   :material-file-document-outline: **Report it**
-
-    ---
-
-    Markdown reports with the SHA-256 of every trace, CSV and LaTeX tables, and PNG, PDF, or SVG figures.
-
-    [Reports and command line](reference/reports.md)
+[View on GitHub](https://github.com/alpztel/combusta){ .md-button }
 
 </div>
 
-## Example output
+<figure markdown>
+![Cylinder pressure and gross heat-release rate of two synthetic cases over crank angle](../assets/case_comparison.png)
+<figcaption>Figure of a <code>combusta compare</code> report for two manufactured cycles. Synthetic data, not engineering results.</figcaption>
+</figure>
+</div>
 
-![Cylinder pressure and gross heat-release rate of two synthetic cases over crank angle](figures/case_comparison.png){ width="640" }
+## Which question do you have?
 
-Figure of the `compare` report for the two manufactured cases in the repository. Synthetic data, not engineering results.
+<div class="cb-wide" markdown>
+
+| Question | Command or page |
+| :--- | :--- |
+| Which configuration is better, and is the difference real? | [`combusta compare`](commands.md#inspect-an-export-and-compare-cases) |
+| Is the comparison fair, at the same CA50 or each at its own MBT timing? | [`combusta matched`](commands.md#compare-configurations-at-matched-combustion-phasing) |
+| What does the pre-chamber do? | [`combusta prechamber`](commands.md#analyze-a-pre-chamber-case) |
+| How much does the pressure measurement matter? | [`combusta measurement`](commands.md#estimate-the-uncertainty-from-the-pressure-measurement) |
+| Does the simulation agree with the experiment (ASME V&V 20)? | [`combusta validate`](commands.md#validate-a-simulation-against-an-experiment) |
+| How repeatable is the engine over many cycles? | [`combusta multicycle`](commands.md#analyze-a-recording-of-many-cycles) |
+| How large is the grid or time-step error? | [Python API](python.md#attach-numerical-uncertainty-from-a-grid-study) |
+| Ignition delay, sprays, exergy? | [Package overview](reference/index.md) |
+
+</div>
+
+Input is read from ANSYS Forte and CONVERGE cylinder averages and from generic crank-angle tables. Every report records the SHA-256 of its traces.
+
+## How far can you trust it?
+
+Every model is verified against closed-form solutions, manufactured solutions, or published reference data. The results were also compared with the published evaluations of seven measured engines:
+
+<div class="cb-wide" markdown>
+
+| Quantity | Measured data | Result |
+| :--- | :--- | :--- |
+| Gross IMEP | Hydrogen engine, 48 operating points | Within 0.17 % |
+| Net IMEP | Optical engine, 1809 single cycles | Within 9.7 mbar |
+| COV of net IMEP | Optical engine, 7 recordings | Within 0.13 percentage points |
+| CA50 | Hydrogen engine, 48 operating points | Within 1.5°, depending on the assumed wall heat loss |
+| Energy balance above 12 bar IMEP | Two engines, 37 operating points | Closes within its uncertainty at 36 |
+| Energy balance below 9 bar IMEP | Diesel engine, 3 operating points | **Does not close:** 8 to 18 % of the fuel energy is missing |
+
+</div>
+
+Combusta is alpha software. The wall heat-loss correlations are not calibrated, so treat results that depend on them as research-grade. Read the [comparison with measured data](validation.md), the [verification](verification.md), and the [assumptions and limitations](limitations.md).
 
 ## Where to go next
 
-| You want to | Read |
-| :--- | :--- |
-| See the whole workflow on synthetic data | [Tutorial](tutorial.md) |
-| Describe your own export | [Case files](case-file.md) |
-| Plan the outputs of a simulation before running it | [CFD output checklist](forte-output-checklist.md) |
-| Check the equations and their sources | [Mathematical formulation](theory.md) |
-| See how it compares with measured engines | [Measured data](validation.md) |
-| Look up a function | [API reference](reference/cases.md) |
-| See what is planned | [Roadmap](roadmap.md) |
+- **New here:** the [tutorial](tutorial.md) runs the whole workflow on synthetic data.
+- **You have data:** describe it in a [case file](case-file.md).
+- **You plan a simulation:** the [CFD output checklist](forte-output-checklist.md) lists the outputs the analysis needs.
+- **You want to check an equation:** the [mathematical formulation](theory.md) gives each one with its source.
+- **You want to take part:** see [contributing](../CONTRIBUTING.md) and the [roadmap](roadmap.md).

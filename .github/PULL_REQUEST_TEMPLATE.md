@@ -14,7 +14,7 @@
 
 - [ ] `pyrefly check` reports no errors
 - [ ] `pytest` passes (it also runs the altitude example)
-- [ ] New or changed models cite their source in the docstring and the README
+- [ ] New or changed models cite their source in the docstring and in `docs/theory.md`
 - [ ] Tests added or updated, with the reference named in the test docstring
 - [ ] `CHANGELOG.md` updated under `[Unreleased]`
 - [ ] No proprietary or licensed data is included
