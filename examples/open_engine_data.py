@@ -1,6 +1,6 @@
-"""Compare Combusta with published evaluations of four measured engine data sets.
+"""Compare Combusta with published evaluations of five measured engine data sets.
 
-    python examples/open_engine_data.py --data DIR --download   # about 140 MB, checksums verified
+    python examples/open_engine_data.py --data DIR --download   # about 250 MB, checksums verified
     python examples/open_engine_data.py --data DIR              # results.csv and the figure
 
 All data sets are published under CC BY 4.0; ``docs/validation.md`` cites them and discusses the
@@ -19,6 +19,7 @@ import json
 import math
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 from typing import Any
 import urllib.request
@@ -27,10 +28,12 @@ import zipfile
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import least_squares
 
 from combusta import (
     DIESEL_SURROGATE,
     HYDROGEN,
+    ISO_OCTANE,
     METHANE,
     CycleTrace,
     EngineCase,
@@ -42,12 +45,18 @@ from combusta import (
     analyze_cycles,
     compute_cycle_metrics,
     extract_burn_fractions,
+    peg_to_reference_pressure,
+    verify_tdc_phasing,
 )
 
 RWTH, JICI, CNR, AVL = "zenodo_23660663", "zenodo_14732518", "mendeley_d8fhndxmtx", "mendeley_rg4tyrxv2j"
+CFR = "mendeley_3bgvkdd4t3"
 RWTH_FILES = ("TSN256_operating_points.csv", "IND.zip")
 JICI_FILES = ("Figure_3_AFRvar_combustion.csv", "Figure_A1_PressureTraces_RON95E10_AFR2p3.csv",
               "Figure_A1_PressureTraces_RON95E10_AFR2p5.csv")
+CFR_MOTORED = "Dial_250 Motored Trace"
+CFR_FIRED = ("PRF92 RON cycles 001", "PRF95 RON cycles 001", "DIPM85 RON cycles 001")
+CFR_FILES = (f"{CFR_MOTORED}.tdms", *(f"processed{name}.tdms" for name in (CFR_MOTORED, *CFR_FIRED)))
 
 
 # ---------------------------------------------------------------------------- download
@@ -81,10 +90,10 @@ def download(root: Path) -> None:
         files = json.loads(_get(f"https://zenodo.org/api/records/{record.removeprefix('zenodo_')}"))["files"]
         jobs += [(root / record / f["key"], f["links"]["self"], "md5", f["checksum"].removeprefix("md5:"))
                  for f in files if f["key"] in wanted]
-    for record in (CNR, AVL):
+    for record in (CNR, AVL, CFR):
         files = json.loads(_get(f"https://data.mendeley.com/public-api/datasets/{record.removeprefix('mendeley_')}"))["files"]
         jobs += [(root / record / Path(f["filename"]).name, f["content_details"]["download_url"], "sha256",
-                  f["content_details"]["sha256_hash"]) for f in files if f["filename"].endswith((".rar", ".xlsx"))]
+                  f["content_details"]["sha256_hash"]) for f in files if f["filename"].endswith((".rar", ".xlsx")) or f["filename"] in CFR_FILES]
     for path, *_ in jobs:
         path.parent.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(4) as pool:
@@ -136,6 +145,69 @@ def read_xlsx(path: Path) -> dict[str, list[dict[int, Any]]]:
             element.clear()
         sheets[str(sheet.get("name"))] = rows
     return sheets
+
+
+def read_tdms(path: Path) -> tuple[dict[str, dict[str, Any]], dict[str, np.ndarray]]:
+    """Properties and numeric channels of a LabVIEW TDMS file (little endian, contiguous or interleaved)."""
+    types = {1: "<i1", 2: "<i2", 3: "<i4", 4: "<i8", 5: "<u1", 6: "<u2", 7: "<u4", 8: "<u8", 9: "<f4", 10: "<f8",
+             0x19: "<f4", 0x1A: "<f8", 0x21: "?", 0x44: "V16"}
+    data, position = path.read_bytes(), 0
+    properties: dict[str, dict[str, Any]] = {}
+    index: dict[str, tuple[str, int]] = {}
+    order: list[str] = []
+    parts: dict[str, list[np.ndarray]] = {}
+
+    def number(code: str) -> Any:
+        nonlocal position
+        value = struct.unpack_from("<" + code, data, position)[0]
+        position += struct.calcsize("<" + code)
+        return value
+
+    def text() -> str:
+        nonlocal position
+        length = number("I")
+        position += length
+        return data[position - length:position].decode("utf-8")
+
+    while position < len(data):
+        if data[position:position + 4] != b"TDSm":
+            raise ValueError(f"{path.name}: not a TDMS segment at byte {position}.")
+        contents, _, following, raw = struct.unpack_from("<IIQQ", data, position + 4)
+        start = position + 28
+        end, position = min(start + following, len(data)), start
+        if contents & 2:
+            if contents & 4:
+                order = []
+            for _ in range(number("I")):
+                name, header = text(), number("I")
+                if header not in (0, 0xFFFFFFFF):
+                    kind, _, count = number("I"), number("I"), number("Q")
+                    index[name] = types[kind], count
+                if header != 0xFFFFFFFF and name not in order:
+                    order.append(name)
+                values = properties.setdefault(name, {})
+                for _ in range(number("I")):
+                    key, kind = text(), number("I")
+                    if kind == 0x20:
+                        values[key] = text()
+                    else:
+                        size = np.dtype(types[kind]).itemsize
+                        values[key] = np.frombuffer(data, types[kind], 1, position)[0]
+                        position += size
+        position = start + raw
+        while contents & 8 and order and position < end:
+            if contents & 32:
+                table = np.frombuffer(data, [(name, index[name][0]) for name in order], index[order[0]][1], position)
+                position += table.nbytes
+                for name in order:
+                    parts.setdefault(name, []).append(table[name])
+                continue
+            for name in order:
+                values_of_part = np.frombuffer(data, *index[name], position)
+                position += values_of_part.nbytes
+                parts.setdefault(name, []).append(values_of_part)
+        position = end
+    return properties, {name: np.concatenate(p) for name, p in parts.items()}
 
 
 # ---------------------------------------------------------------------------- RWTH hydrogen engine
@@ -250,6 +322,62 @@ def jici_point(path: Path) -> dict[str, float]:
             "duration": st["burn_duration_10_90"].mean}
 
 
+# ---------------------------------------------------------------------------- CFR engine
+CFR_ANGLE = np.linspace(-360.0, 359.9, 7200, dtype=np.float64)
+
+
+def cfr_geometry(compression_ratio: float) -> SliderCrankGeometry:
+    """Dimensions stored in the data files; they give a compression ratio of 6.8."""
+    return SliderCrankGeometry(bore_m=0.08255, stroke_m=0.1143, conrod_m=0.254, compression_ratio=compression_ratio)
+
+
+def cfr_recording(args: tuple[Path, str]) -> dict[str, Any]:
+    """IMEP and burn angles of every cycle against the published values [bar]."""
+    root, name = args
+    _, channels = read_tdms(root / CFR / f"processed{name}.tdms")
+    pressure = np.array([p for key, p in channels.items() if key.startswith("/'Cylinder 1'/")], dtype=float) * 1e3
+    n, motored = len(pressure), name == CFR_MOTORED
+    # The files hold every table twice.
+    published = {k: channels[f"/'Cycle Based'/'Cylinder 1 {k}'"][:n].astype(float) / 100.0 for k in ("IMEP", "NMEP")}
+    trace, results = MultiCycleTrace(CFR_ANGLE, pressure), {}
+    for ratio in (6.8, 8.4):
+        case = EngineCase(
+            name=name, source="test_bench", geometry=cfr_geometry(ratio),
+            operating_point=OperatingPoint(rpm=600.0, fuel=ISO_OCTANE, lambda_air=1.0, trapped_mass_kg=4.0e-4 if motored else 6.0e-4,
+                                           intake_valve_closing_deg=-146.0, exhaust_valve_opening_deg=140.0),
+            trace=CycleTrace(CFR_ANGLE, trace.mean_pressure()))
+        results[ratio] = analyze_cycles(case, trace, combustion_window_deg=(-13.0, 90.0)).values
+    own = results[6.8]
+    return {"gross": own["imep_gross"] / 1e5 - published["IMEP"], "net": own["imep_net"] / 1e5 - published["NMEP"],
+            # The published pumping work treats the volume as zero after the last sample.
+            "end_error": pressure[:, -1] / (2.0 * 5.8) / 1e5, "motored": motored,
+            **{f"ca50_{ratio}": r["ca50"] for ratio, r in results.items()}}
+
+
+def cfr_motored(root: Path) -> dict[str, float]:
+    """Pegging of the raw signal, peak position, and the compression ratio that fits the compression line."""
+    properties, channels = read_tdms(root / CFR / f"{CFR_MOTORED}.tdms")
+    settings, signal = properties["/'CFR'"], channels["/'CFR'/'Cylinder 1'"].astype(float)
+    n = int(settings["Cycles"])
+    # 2000 kPa/V; the encoder offset of 3.75 deg is 38 samples.
+    raw = MultiCycleTrace(CFR_ANGLE, signal[38:38 + 7200 * n].reshape(n, 7200) * 2.0e6)
+    pegged = peg_to_reference_pressure(raw, 1e3 * float(settings["Pegging Pressure"]),
+                                       reference_angle_deg=float(settings["Pegging Location (ATDC)"])).trace
+    _, processed = read_tdms(root / CFR / f"processed{CFR_MOTORED}.tdms")
+    reference = np.array([p for key, p in processed.items() if key.startswith("/'Cylinder 1'/")], dtype=float) * 1e3
+    mean = pegged.mean_pressure()
+    part = (CFR_ANGLE >= -100.0) & (CFR_ANGLE <= -15.0)
+
+    def misfit(x: np.ndarray) -> np.ndarray:
+        # ln p + n ln V = constant with an unknown clearance volume (Klein et al., 2006).
+        return np.log(mean[part] / 1e5) + x[1] * np.log(cfr_geometry(x[0]).evaluate(CFR_ANGLE[part]).volume_m3 * 1e3) - x[2]
+
+    ratio, exponent, _ = least_squares(misfit, [7.0, 1.3, 0.0]).x
+    return {"largest pegging difference [Pa]": float(np.abs(pegged.pressure_pa - reference).max()),
+            "peak pressure before TDC [deg]": verify_tdc_phasing(CFR_ANGLE, mean, tolerance_deg=2.0).loss_angle_deg,
+            "compression ratio from the compression line": float(ratio), "polytropic exponent": float(exponent)}
+
+
 # ---------------------------------------------------------------------------- comparison
 def _row(engine: str, quantity: str, unit: str, difference: np.ndarray | pd.Series) -> dict[str, Any]:
     d = np.asarray(difference, dtype=float)
@@ -274,6 +402,7 @@ def compare(root: Path) -> tuple[pd.DataFrame, dict[str, Any]]:
         avl = list(run(avl_sheet, avl_sheets(root / AVL / "Raw_data.xlsx")))
         cnr = list(run(cnr_condition, [(root / CNR / "cycles" / name, rate) for name, rate in rates.items()]))
         jici = list(run(jici_point, [root / JICI / name for name in JICI_FILES[1:]]))
+        cfr = list(run(cfr_recording, [(root, name) for name in (CFR_MOTORED, *CFR_FIRED)]))
     engine = "RWTH hydrogen, 48 points"
     first = rwth["no wall loss"]
     rows += [_row(engine, "gross IMEP", "%", first["imep_gross_pct"]), _row(engine, "net IMEP", "%", first["imep_net_pct"])]
@@ -293,6 +422,15 @@ def compare(root: Path) -> tuple[pd.DataFrame, dict[str, Any]]:
                                         ("duration", 5, "burn duration", "deg")):
         rows.append(_row("RWTH pre-chamber, 2 x 200 cycles", quantity, unit,
                          np.array([j[key] - float(r[column]) for j, r in zip(jici, lines)])))
+    engine = "CFR, single cycles"
+    gross, net, end = (np.concatenate([c[key] for c in cfr]) for key in ("gross", "net", "end_error"))
+    rows += [_row(engine, "gross IMEP", "mbar", 1e3 * gross), _row(engine, "net IMEP", "mbar", 1e3 * net),
+             _row(engine, "net IMEP, published end error removed", "mbar", 1e3 * (net - end))]
+    for ratio in (6.8, 8.4):
+        fired, idle = (np.concatenate([c[f"ca50_{ratio}"] for c in cfr if c["motored"] == m]) for m in (False, True))
+        print(f"CFR, compression ratio {ratio}: burn angles in {np.isfinite(fired).sum()} of {fired.size} fired and "
+              f"{np.isfinite(idle).sum()} of {idle.size} motored cycles, mean CA50 {np.nanmean(fired):.1f} deg")
+    print("CFR, motored:", ", ".join(f"{k} {v:.3g}" for k, v in cfr_motored(root).items()))
     detected = sum(c["with_burn_angles"] for c in cnr)
     print(f"CNR cycles with burn angles: {detected} of {100 * len(cnr)}")
     return pd.DataFrame(rows), {"rwth": rwth, "avl": (reference, own)}
@@ -327,7 +465,7 @@ def main() -> int:
     """Command-line entry point."""
     parser = argparse.ArgumentParser(description="Compare Combusta with published evaluations of measured engine data.")
     parser.add_argument("--data", type=Path, required=True, help="Directory of the data sets.")
-    parser.add_argument("--download", action="store_true", help="Download the data sets first (about 140 MB).")
+    parser.add_argument("--download", action="store_true", help="Download the data sets first (about 250 MB).")
     parser.add_argument("--out", type=Path, default=Path("open_data_validation"), help="Output directory.")
     args = parser.parse_args()
     if args.download:

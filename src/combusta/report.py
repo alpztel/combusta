@@ -1223,7 +1223,8 @@ def _multicycle_checks(loaded: LoadedCase, result: MultiCycleResult) -> list[str
         at_bound = int(sum(min(n - low, high - n) < 1.0e-3 for n in exponents))
         if at_bound:
             checks.append(f"The estimated polytropic exponent of {at_bound} cycles lies at a limit of the search interval "
-                          f"[{low:g}, {high:g}]; the window is not polytropic or too noisy.")
+                          f"[{low:g}, {high:g}]; the window is not polytropic or too noisy, or "
+                          "the compression ratio is wrong.")
     correlated = [f"{METRIC_SPECS[k].label} ({st.lag1_autocorrelation:.2f})" for k, st in result.statistics.items()
                   if k in METRIC_SPECS and st.correlated]
     if correlated:

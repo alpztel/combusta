@@ -1,0 +1,29 @@
+# Transducer signal without a pressure reference; the publishers set it to 84.5 kPa at -175 deg.
+# The compression ratio is the one stored in the data files. It does not fit the measured
+# compression line (see docs/validation.md).
+name = "CFR engine, PRF 95"
+source = "test_bench"
+
+[geometry]
+bore_m = 0.08255
+stroke_m = 0.1143
+conrod_m = 0.254
+compression_ratio = 6.8
+
+[operating_point]
+rpm = 601.8
+fuel = "iso-octane"
+lambda_air = 1.0
+trapped_mass_kg = 6.0e-4
+ignition_timing_deg = -13.0
+intake_valve_closing_deg = -146.0
+exhaust_valve_opening_deg = 140.0
+
+[trace]
+file = "cycles.csv"
+format = "csv_cycles"
+
+[pegging]
+method = "reference_pressure"
+reference_pressure_pa = 84500.0
+reference_angle_deg = -175.0

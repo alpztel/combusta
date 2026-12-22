@@ -72,6 +72,9 @@ DETECTION_INTERVAL_DEG: Final[float] = 5.0
 MIN_NET_TO_ABSOLUTE: Final[float] = 0.4
 """Smallest ratio of net to absolute heat release of a cycle with combustion (heuristic)."""
 
+MIN_EXPANSION_TO_COMPRESSION_WORK: Final[float] = 1.2
+"""Smallest ratio of expansion to compression work that shows combustion by itself (heuristic)."""
+
 
 @dataclass(frozen=True, slots=True)
 class MetricSpec:
@@ -188,7 +191,12 @@ def compute_cycle_metrics(
         \\sum |\\Delta Q|$, with the heat release $\\Delta Q$ of intervals of
         :data:`DETECTION_INTERVAL_DEG`. The intervals average out knock oscillations and
         noise. In the measured recordings described in the README (validation section), the
-        ratio is negative for all motored cycles and above 0.4 for all fired cycles.
+        ratio is negative for all motored cycles and above 0.4 for all fired cycles whose
+        compression ratio fits the pressure. A cycle below the limit still counts as burning if
+        its expansion work, between crank angles symmetric to TDC, is at least
+        :data:`MIN_EXPANSION_TO_COMPRESSION_WORK` times its compression work (measured: 0.79 to
+        0.87 motored). This ratio hardly depends on the compression ratio, the gas properties,
+        and the trapped mass; the notes then say that the energy balance does not close.
 
     Notes
     -----
@@ -283,12 +291,19 @@ def compute_cycle_metrics(
         notes.append("No positive heat release in the window: frozen composition used.")
 
     burn: BurnFractionMetrics | None = None
-    if _combustion_detected(theta, hrr.dq_gross_j_per_deg, w_start, w_end, min_net_to_absolute):
+    ratio = _net_to_absolute(theta, hrr.dq_gross_j_per_deg, w_start, w_end)
+    worked = _expansion_to_compression_work(theta[closed], pressure[closed], dv[closed]) >= MIN_EXPANSION_TO_COMPRESSION_WORK
+    if ratio >= min_net_to_absolute or worked:
         try:
             burn = extract_burn_fractions(theta, hrr.dq_gross_j_per_deg, start_deg=w_start, end_deg=w_end)
         except (PhysicalBoundsError, ValueError):
             burn = None
-    if burn is None:
+    if worked and -1.0 < ratio < min_net_to_absolute:
+        lost = (1.0 - ratio) / (1.0 + ratio)
+        notes.append("The cycle burns, but its energy balance does not close: apparent heat uptake in the combustion window "
+                     f"is {100.0 * lost:.0f} % of the heat release. The burn angles and the heat release are not reliable. "
+                     "Check the compression ratio, the pressure level (pegging), the TDC position, and the wall heat loss.")
+    elif burn is None:
         notes.append("No combustion detected in the window: burn fractions undefined.")
 
     imep = compute_imep(
@@ -428,17 +443,27 @@ def metric_spec(key: str, scalar_units: Mapping[str, tuple[str, float]] | None =
     return spec or MetricSpec(key, *(scalar_units or {}).get(key, ("", 1.0)))
 
 
-def _combustion_detected(
-    theta: FloatArray, dq: FloatArray, start: float, end: float, min_ratio: float
-) -> bool:
+def _net_to_absolute(theta: FloatArray, dq: FloatArray, start: float, end: float) -> float:
+    """Net over absolute heat release of intervals of :data:`DETECTION_INTERVAL_DEG`; -1 if there is none."""
     mask = (theta >= start) & (theta <= end)
     if int(np.count_nonzero(mask)) < 5:
-        return False
+        return -1.0
     cumulative = cumulative_trapezoid(dq[mask], theta[mask], initial=0)
     edges = np.linspace(start, end, max(round((end - start) / DETECTION_INTERVAL_DEG), 1) + 1)
     released = np.diff(np.interp(edges, theta[mask], cumulative))
     absolute = float(np.sum(np.abs(released)))
-    return absolute > 0.0 and float(np.sum(released)) >= min_ratio * absolute
+    return float(np.sum(released)) / absolute if absolute > 0.0 else -1.0
+
+
+def _expansion_to_compression_work(theta: FloatArray, pressure: FloatArray, dv: FloatArray) -> float:
+    """Expansion over compression work between crank angles symmetric to TDC; ``nan`` without both strokes."""
+    reach = min(-float(theta[0]), float(theta[-1]))
+    before, after = (theta >= -reach) & (theta <= 0.0), (theta >= 0.0) & (theta <= reach)
+    if min(int(np.count_nonzero(before)), int(np.count_nonzero(after))) < 2:
+        return math.nan
+    power = pressure * dv
+    compression = -float(trapezoid(power[before], theta[before]))
+    return float(trapezoid(power[after], theta[after])) / compression if compression > 0.0 else math.nan
 
 
 def _refined_peak_angle(theta: FloatArray, values: FloatArray, idx: int) -> float:

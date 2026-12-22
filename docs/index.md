@@ -21,7 +21,7 @@ combusta compare open_chamber pre_chamber --out report
 
 !!! warning "Alpha: partly validated against engine measurements"
 
-    Every model is verified against closed-form solutions, manufactured solutions, and published data. IMEP, its cycle-to-cycle scatter, and burn angles were compared with the published evaluations of [four measured engines](validation.md). The energy balance and the wall heat-loss correlations are not validated yet ([#11](https://github.com/alpztel/combusta/issues/11)).
+    Every model is verified against closed-form solutions, manufactured solutions, and published data. IMEP, its cycle-to-cycle scatter, and burn angles were compared with the published evaluations of [five measured engines](validation.md). The energy balance and the wall heat-loss correlations are not validated yet ([#11](https://github.com/alpztel/combusta/issues/11)).
 
 ## What you can do
 
