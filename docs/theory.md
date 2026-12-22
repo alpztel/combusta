@@ -1,8 +1,3 @@
----
-hide:
-  - navigation
----
-
 # Mathematical formulation
 
 Every equation that Combusta evaluates, with its source and range of validity. The [verification](verification.md) page lists how each one is tested.

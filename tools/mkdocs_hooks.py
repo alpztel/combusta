@@ -85,6 +85,9 @@ def on_files(files: Files, config: MkDocsConfig) -> Files:
 
 
 def on_page_markdown(markdown: str, page: Page, config: MkDocsConfig, files: Files) -> str:
+    if page.file.src_uri == "theory.md":
+        # Room for the equations. Set here because GitHub shows front matter as a table.
+        page.meta["hide"] = ["navigation"]
     sources = {name: source for source, name in ROOT_PAGES.items()}
     if page.file.src_uri in sources:  # already converted; the edit button opens the source
         page.edit_url = f"{REPOSITORY}/edit/main/{sources[page.file.src_uri]}"
