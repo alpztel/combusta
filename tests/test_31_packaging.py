@@ -32,6 +32,9 @@ def test_one_version_everywhere() -> None:
     assert f"**Project status — {version} (alpha).**" in readme
     assert f"version = {{{version}}}," in readme
     assert f"## [{version}] - " in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    # The supported line in the security policy was once left at the previous version.
+    minor = ".".join(version.split(".")[:2])
+    assert f"| {minor}.x | Yes |" in (ROOT / "SECURITY.md").read_text(encoding="utf-8")
 
 
 def test_pypi_description_uses_absolute_links_and_no_github_math() -> None:
@@ -51,3 +54,16 @@ def test_pypi_quick_start_runs() -> None:
         '"case_b"', repr(str(cases / "synthetic_fast_burn")))
     namespace: dict[str, object] = {}
     exec(compile(snippet, "PYPI_README.md", "exec"), namespace)  # noqa: S102
+
+
+def test_readme_quick_start_gives_the_table_shown(monkeypatch, capsys) -> None:
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    code = re.search(r"```python\n(.*?)```", text, re.S)
+    assert code is not None
+    monkeypatch.chdir(ROOT)
+    exec(compile(code.group(1), "README.md", "exec"), {})  # noqa: S102
+    printed = {line.split("|")[1].strip(): line for line in capsys.readouterr().out.splitlines() if line.startswith("|")}
+    shown = [line for line in text.splitlines() if "(Δ " in line]
+    assert len(shown) == 4
+    for line in shown:
+        assert printed[line.split("|")[1].strip()] == line.replace("\u2212", "-")

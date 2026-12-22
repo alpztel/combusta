@@ -174,7 +174,7 @@ class TestPegging:
         a = peg_polytropic(trace, volume, polytropic_exponent=1.33, window_deg=(-100.0, -40.0)).offsets_pa
         b = peg_polytropic(trace, volume, polytropic_exponent=1.36, window_deg=(-100.0, -40.0)).offsets_pa
         # The pegged level is not determined by the data alone: 1.33 instead of 1.36 shifts it
-        # by about 7.5 kPa, 7.5 % of the intake pressure (README Section 15).
+        # by about 7.5 kPa, 7.5 % of the intake pressure (docs/theory.md, Section 15).
         assert float(np.min(np.abs(a - b))) > 0.05 * P_IVC
 
     def test_argument_checks(self, cycle_set) -> None:

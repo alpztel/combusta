@@ -190,7 +190,7 @@ def compute_cycle_metrics(
         fractions are reported only if $\\sum \\Delta Q \\ge$ ``min_net_to_absolute`` $\\cdot
         \\sum |\\Delta Q|$, with the heat release $\\Delta Q$ of intervals of
         :data:`DETECTION_INTERVAL_DEG`. The intervals average out knock oscillations and
-        noise. In the measured recordings described in the README (validation section), the
+        noise. In the measured recordings described in docs/validation.md, the
         ratio is negative for all motored cycles and above 0.4 for all fired cycles whose
         compression ratio fits the pressure. A cycle below the limit still counts as burning if
         its expansion work, between crank angles symmetric to TDC, is at least
