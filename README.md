@@ -132,11 +132,15 @@ For your own data, follow the [tutorial](docs/tutorial.md) and the [case-file re
 
 ## Roadmap
 
-Version 0.6.0 completed the planned work on wall heat loss, uncertainty, multi-cycle recordings, and the comparison with measured engines; the [changelog](CHANGELOG.md) lists it. The [roadmap page](https://alpztel.github.io/combusta/roadmap/) describes the open work and the candidates for later versions.
+Version 0.7.0 works on the model errors that the comparison with measured engines showed. The [roadmap page](https://alpztel.github.io/combusta/roadmap/) gives the reason for every item, and the [tracking issue](https://github.com/alpztel/combusta/issues/92) the order.
 
-| Open work | Needed |
+| Area | Planned for 0.7.0 |
 | :--- | :--- |
-| Cause of the energy residual in the ANSYS Forte runs ([#54](https://github.com/alpztel/combusta/issues/54)): the range and the excluded causes are [documented](docs/forte-output-checklist.md#6-energy-balance-of-the-cfd-run) | A motored run, a run with adiabatic walls, and a grid study |
+| Correct uncertainty of the results | Calibrate the wall heat loss from the fuel energy ([#75](https://github.com/alpztel/combusta/issues/75)), uncertainty from compression ratio, wall heat loss, and trapped mass ([#76](https://github.com/alpztel/combusta/issues/76)), uncertainty of cycle means when cycles are correlated ([#82](https://github.com/alpztel/combusta/issues/82)) |
+| Charges and geometry that the model does not cover | Estimate compression ratio and pressure level from the compression stroke ([#81](https://github.com/alpztel/combusta/issues/81)), exhaust gas recirculation, residual gas, and fuel blends ([#78](https://github.com/alpztel/combusta/issues/78)), mass and enthalpy of directly injected fuel ([#77](https://github.com/alpztel/combusta/issues/77)), wall heat loss in the pre-chamber analysis ([#79](https://github.com/alpztel/combusta/issues/79)), separately fuelled pre-chambers, tested on measurements ([#80](https://github.com/alpztel/combusta/issues/80)) |
+| Comparison workflow | Measurement uncertainty in matched comparisons ([#84](https://github.com/alpztel/combusta/issues/84)), grid and time-step studies from the command line ([#85](https://github.com/alpztel/combusta/issues/85)), knock statistics of many cycles ([#83](https://github.com/alpztel/combusta/issues/83)), validation at several operating points ([#86](https://github.com/alpztel/combusta/issues/86)) |
+| Evidence from data | Repeat the comparison with measured engines before every release ([#87](https://github.com/alpztel/combusta/issues/87)), cause of the energy residual in the ANSYS Forte runs ([#54](https://github.com/alpztel/combusta/issues/54)), energy balance of a hydrogen engine ([#88](https://github.com/alpztel/combusta/issues/88)) |
+| Documentation and project | Stable public API and criteria for leaving alpha ([#90](https://github.com/alpztel/combusta/issues/90)), tutorial with measured data ([#89](https://github.com/alpztel/combusta/issues/89)), archive releases with a DOI ([#91](https://github.com/alpztel/combusta/issues/91)) |
 
 ## Development
 

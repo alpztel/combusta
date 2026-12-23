@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Documentation
+- Roadmap for version 0.7.0 with 18 issues in five groups; the contribution guide explains the issue labels.
 - Documentation site: new start page with the results of the comparison with measured engines, including the load range in which the energy balance does not close; own colours; new pages for installation, the command line, Python examples, verification, assumptions and limitations, the altitude example, and third-party notices. The contribution guide, code of conduct, security policy, and accessibility statement are now pages of the site, generated from the files in the repository.
 - Logo, icons, and preview image for shared links ([brand files](assets/brand/README.md)), written by `tools/make_brand.py`.
 - README shortened from 1100 to about 180 lines. The formulation, the references, the verification table, the limitations, and the altitude example moved to `docs/`; their content is unchanged. `docs/theory.md` is now the source of the formulation and reads correctly on GitHub and on the site.
