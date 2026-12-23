@@ -2,19 +2,58 @@
 
 Planned work is tracked as [issues on GitHub](https://github.com/alpztel/combusta/issues). Released changes are in the [changelog](../CHANGELOG.md). No constant is presented as calibrated without data, and every model needs a closed-form or manufactured reference.
 
-## Open work
+## Version 0.7.0
 
-| Issue | Work | Needed |
+**Reduce and state the model errors that 0.6.0 measured.** The comparison with [measured engines](validation.md) showed where the analysis is limited: the wall heat loss, inputs that no uncertainty covers, and charges that the model does not describe. The order and the dependencies are in the [tracking issue](https://github.com/alpztel/combusta/issues/92). Only the first group holds the release.
+
+### Correct uncertainty of the results
+
+| Issue | Work | Why |
 | :--- | :--- | :--- |
-| [#54](https://github.com/alpztel/combusta/issues/54) | Find the cause of the energy residual in the ANSYS Forte runs ([range and excluded causes](forte-output-checklist.md#6-energy-balance-of-the-cfd-run) documented) | To prove the cause: a motored run, a run with adiabatic walls, and a grid study |
+| [#75](https://github.com/alpztel/combusta/issues/75) | Calibrate the wall heat loss from the fuel energy | The factor that closes the energy balance of measured engines lies between 0.4 and 2.2 |
+| [#76](https://github.com/alpztel/combusta/issues/76) | Uncertainty from compression ratio, wall heat loss, and trapped mass | A wall loss 30 % higher moves CA90 by 1.1°, more than a TDC error of 0.1° |
+| [#82](https://github.com/alpztel/combusta/issues/82) | Uncertainty of cycle means when cycles are correlated | In some measured recordings, s/√n is too small by a factor of 1.2 to 3.6 |
+
+### Charges and geometry that the model does not cover
+
+| Issue | Work | Why |
+| :--- | :--- | :--- |
+| [#81](https://github.com/alpztel/combusta/issues/81) | Estimate compression ratio and pressure level from the compression stroke | The stated ratio of the measured CFR engine does not fit its pressure |
+| [#78](https://github.com/alpztel/combusta/issues/78) | Exhaust gas recirculation, residual gas, and fuel blends | 30 % recirculated gas changes the heat release by up to 3.6 % |
+| [#77](https://github.com/alpztel/combusta/issues/77) | Mass and enthalpy of directly injected fuel | The charge is treated as premixed and of constant mass |
+| [#79](https://github.com/alpztel/combusta/issues/79) | Wall heat loss in the pre-chamber analysis | It is zero unless the trace contains it |
+| [#80](https://github.com/alpztel/combusta/issues/80) | Separately fuelled pre-chambers, tested on measurements | Open data with both pressures and the injected fuel mass are available |
+
+### Comparison workflow
+
+| Issue | Work | Why |
+| :--- | :--- | :--- |
+| [#84](https://github.com/alpztel/combusta/issues/84) | Measurement uncertainty in matched comparisons | `compare` has it, `matched` does not |
+| [#85](https://github.com/alpztel/combusta/issues/85) | Grid and time-step studies from the command line | Available from Python only |
+| [#83](https://github.com/alpztel/combusta/issues/83) | Knock statistics of many cycles | Available from Python only, for one trace |
+| [#86](https://github.com/alpztel/combusta/issues/86) | Validation at several operating points | `validate` compares one pair of cases |
+
+### Evidence from data
+
+| Issue | Work | Why |
+| :--- | :--- | :--- |
+| [#87](https://github.com/alpztel/combusta/issues/87) | Repeat the comparison with measured engines before every release | It is repeated by hand |
+| [#54](https://github.com/alpztel/combusta/issues/54) | Cause of the energy residual in the ANSYS Forte runs | Needs a motored run, a run with adiabatic walls, and a grid study; the [range and excluded causes](forte-output-checklist.md#6-energy-balance-of-the-cfd-run) are documented |
+| [#88](https://github.com/alpztel/combusta/issues/88) | Energy balance of a hydrogen engine | Needs open data with a reliable fuel flow |
+
+### Documentation and project
+
+| Issue | Work | Why |
+| :--- | :--- | :--- |
+| [#90](https://github.com/alpztel/combusta/issues/90) | Stable public API and criteria for leaving alpha | Needs a decision |
+| [#89](https://github.com/alpztel/combusta/issues/89) | Tutorial with measured data | The present one uses manufactured cycles |
+| [#91](https://github.com/alpztel/combusta/issues/91) | Archive releases with a DOI | Needs a decision |
 
 ## Candidates for later versions
 
-- **Calibration of the wall heat loss.** The comparison with [measured engines](validation.md#energy-balance) shows that the uncalibrated correlations are too low at low load. A calibration from the fuel energy needs a documented method and its uncertainty.
-- **Separately fuelled pre-chambers, and the mass and enthalpy of directly injected fuel.** Both need charge models that the library does not have. Open recordings of an active pre-chamber exist; none was found of a passive one with both pressures.
-- **Dissociation and rich hydrocarbon products.** They need an equilibrium solver.
-- **Residual gas in the unburned charge.** Assuming 10 % residual changed the total heat release of the manufactured cycles by less than 1 %.
-- **Further CFD and 1D formats.** Readers are written only from real example exports. No usable export of GT-Power, AVL FIRE, STAR-CCM+, or Fluent was found.
+- **Dissociation and rich hydrocarbon products.** They need an equilibrium solver. Without dissociation the gas properties are adequate below about 2200 K; manufactured stoichiometric cycles reach 2900 K.
+- **A wall heat-loss correlation for hydrogen.** It needs its primary source and data to test it.
+- **Further CFD, 1D, and indicating-system formats.** Readers are written only from real example exports. No usable export of GT-Power, AVL FIRE, STAR-CCM+, or Fluent was found.
 
 ## Completed in 0.6.0
 
