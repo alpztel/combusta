@@ -146,7 +146,15 @@ u^2(r_i) = s_i^2 \Big[\sum_{k\,\mathrm{shared}} \Big(c_{i,k} - \sum_j w_j c_{j,k
 
 A residual above twice this value is reported: one factor does not describe the points. The standard deviation of the single factors is reported separately. Le Guen et al. (2018) found that simple correlations cannot cover a whole engine map with one set of constants when they are calibrated on the compression stroke, and the [measured points](validation.md#energy-balance) need factors from 0.4 to 2.2. A common factor therefore holds at most for the load range of its data. Factors outside 0.5 to 2 (a Combusta heuristic) are reported and not applied by default.
 
-The fit assigns *every* missing joule to the wall. Blow-by, crevices, and errors of the compression ratio, the heating value, the air-excess ratio, or the gas properties are hidden in the factor and are not part of its uncertainty. On a manufactured hydrogen cycle, a compression ratio of 13 instead of 12 raises the factor from 1.40 to 1.49 while the balance still closes. The check of the compression line ([Section 16](#16-compression-ratio-from-the-compression-stroke)) runs for every case, but finds only larger errors: on this cycle it reports stated ratios up to 10 and from 16 if the case has an ignition timing, and misses even 18 without one. A ratio of 15, which it misses in both cases, gives a factor of 1.65. The method is verified on manufactured cycles only: how well a fitted factor predicts a measured point that was not used in the fit has not been tested.
+The fit assigns *every* missing joule to the wall. Blow-by, crevices, and errors of the compression ratio, the heating value, the air-excess ratio, or the gas properties are hidden in the factor and are not part of its uncertainty. On a manufactured hydrogen cycle, a compression ratio of 13 instead of 12 raises the factor from 1.40 to 1.49 while the balance still closes. The check of the compression line ([Section 16](#16-compression-ratio-from-the-compression-stroke)) runs for every case, but finds only larger errors: on this cycle it reports stated ratios up to 10 and from 16 if the case has an ignition timing, and misses even 18 without one. A ratio of 15, which it misses in both cases, gives a factor of 1.65. The recovery of a known factor is verified on manufactured cycles.
+
+To see how well the factor predicts a point that it was not fitted to, no second fit is needed. The common factor without point $`i`$ is $`(C - w_i C_i)/(1 - w_i)`$, so, with $`Q_g`$ linear in $`C`$, the residual of the point with that factor is
+
+```math
+s_i\left(C_i - \frac{C - w_i C_i}{1 - w_i}\right) = \frac{r_i}{1 - w_i}
+```
+
+The report lists $`r_i`$ and $`w_i`$. On [two measured engines](validation.md#does-a-calibrated-wall-loss-predict-other-points) this residual is 1.5 to 5.0 % of the fuel energy (RMS). A factor fitted at another load or with another fuel can predict worse than the published constants.
 
 ## 5. Cycle metrics
 

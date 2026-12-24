@@ -6,6 +6,7 @@ The measured data are excerpts of two open data sets (CC BY 4.0, see
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -23,6 +24,7 @@ from combusta import (
     PreChamberGeometry,
     SliderCrankGeometry,
     WallHeatTransfer,
+    calibrate_wall_heat_transfer,
     closed_cycle_energy_residual,
     compute_cycle_metrics,
     estimate_pressure_offset,
@@ -67,6 +69,29 @@ def _analyze(data, point: str, model: WallHeatTransfer | None) -> tuple[dict[str
     return values, row, efficiency
 
 
+@pytest.fixture(scope="module")
+def diesel() -> list[EngineCase]:
+    """The five TNO points in the order of the load, with the uncalibrated Hohenberg correlation."""
+    folder = DATA.parent / "tno_diesel"
+    traces, published = pd.read_csv(folder / "pressure.csv"), pd.read_csv(folder / "published.csv")
+    geometry = SliderCrankGeometry(bore_m=0.170, stroke_m=0.180, conrod_m=0.3397, compression_ratio=14.0)
+    return [EngineCase(
+        name=f"{row['torque_nm']:.0f} Nm", source="test_bench", geometry=geometry, wall_heat_transfer=WallHeatTransfer("hohenberg"),
+        operating_point=OperatingPoint(
+            rpm=row["rpm"], fuel=DIESEL_SURROGATE, lambda_air=row["lambda_air"],
+            fuel_mass_per_cycle_kg=row["fuel_kg_per_cycle"] * 42.7e6 / DIESEL_SURROGATE.lhv_j_per_kg,  # energy of the real fuel
+            trapped_mass_kg=1.03 * (row["fuel_kg_per_cycle"] + row["air_kg_per_cycle"]), wall_temperature_k=450.0,
+            intake_valve_closing_deg=-140.0, exhaust_valve_opening_deg=130.0),
+        trace=CycleTrace(traces["Crank Angle [deg]"].to_numpy(), traces[f"{row['torque_nm']:.0f} Nm [bar]"].to_numpy() * 1e5),
+        scalars={"combustion_efficiency": row["combustion_efficiency"]}) for _, row in published.iterrows()]
+
+
+def _open_balance(case: EngineCase, model: WallHeatTransfer | None = None) -> float:
+    """Converted minus released energy as a fraction of the fuel energy."""
+    values = compute_cycle_metrics(replace(case, wall_heat_transfer=model or case.wall_heat_transfer), combustion_window_deg=(-25.0, 125.0)).values
+    return case.scalars["combustion_efficiency"] - values["q_gross"] / case.operating_point.fuel_energy_per_cycle_j
+
+
 @pytest.mark.strict_audit
 class TestMeasuredEnergyBalance:
     """RWTH single-cylinder engine; fuel, air, and emissions were measured together with the pressure."""
@@ -92,25 +117,11 @@ class TestMeasuredEnergyBalance:
         assert 0.12 < efficiency - without["heat_release_fraction"] < 0.24
         assert 0.0 < efficiency - loss["heat_release_fraction"] < tolerance
 
-    def test_second_engine_and_load(self) -> None:
+    def test_second_engine_and_load(self, diesel) -> None:
         """TNO heavy-duty diesel engine, 2.8 to 14.9 bar: the uncalibrated correlation misses 490 to 590 J at every load."""
-        folder = DATA.parent / "tno_diesel"
-        traces, published = pd.read_csv(folder / "pressure.csv"), pd.read_csv(folder / "published.csv")
-        geometry = SliderCrankGeometry(bore_m=0.170, stroke_m=0.180, conrod_m=0.3397, compression_ratio=14.0)
-        missing = []
-        for _, row in published.iterrows():
-            case = EngineCase(
-                name=f"{row['torque_nm']:.0f} Nm", source="test_bench", geometry=geometry, wall_heat_transfer=WallHeatTransfer("hohenberg"),
-                operating_point=OperatingPoint(
-                    rpm=row["rpm"], fuel=DIESEL_SURROGATE, lambda_air=row["lambda_air"], fuel_mass_per_cycle_kg=row["fuel_kg_per_cycle"],
-                    trapped_mass_kg=1.03 * (row["fuel_kg_per_cycle"] + row["air_kg_per_cycle"]), wall_temperature_k=450.0,
-                    intake_valve_closing_deg=-140.0, exhaust_valve_opening_deg=130.0),
-                trace=CycleTrace(traces["Crank Angle [deg]"].to_numpy(), traces[f"{row['torque_nm']:.0f} Nm [bar]"].to_numpy() * 1e5))
-            released = compute_cycle_metrics(case, combustion_window_deg=(-25.0, 125.0)).values["q_gross"]
-            missing.append(row["combustion_efficiency"] * row["fuel_kg_per_cycle"] * 42.7e6 - released)
-        assert all(430.0 < m < 650.0 for m in missing)
-        assert missing[0] / (published["fuel_kg_per_cycle"].iloc[0] * 42.7e6) > 0.15
-        assert missing[-1] / (published["fuel_kg_per_cycle"].iloc[-1] * 42.7e6) < 0.05
+        shares = np.array([_open_balance(case) for case in diesel])
+        assert all(430.0 < m < 650.0 for m in shares * [case.operating_point.fuel_energy_per_cycle_j for case in diesel])
+        assert shares[0] > 0.15 and shares[-1] < 0.05
 
     def test_orifice_model_during_compression(self, measured) -> None:
         """One discharge coefficient describes the pressure difference of up to 4.4 bar."""
@@ -125,6 +136,30 @@ class TestMeasuredEnergyBalance:
         coefficients = [f.effective_discharge_coefficient for f in found]
         assert np.ptp(coefficients) < 0.01 and 0.53 < np.mean(coefficients) < 0.57
         assert max(f.residual_rms_pa for f in found) < 3.0e3
+
+
+@pytest.mark.strict_audit
+class TestPredictionOfAnUnusedPoint:
+    """The factor on the wall loss is fitted without the point that it then has to predict (docs/validation.md)."""
+
+    def test_diesel_load_sweep(self, diesel) -> None:
+        """The residuals are half as large as without a calibration, but follow the load from +8 to -5 %."""
+        together = calibrate_wall_heat_transfer(diesel, combustion_window_deg=(-25.0, 125.0))
+        predicted = []
+        for i, case in enumerate(diesel):
+            fit = calibrate_wall_heat_transfer([*diesel[:i], *diesel[i + 1:]], combustion_window_deg=(-25.0, 125.0))
+            predicted.append(_open_balance(case, fit.wall_heat_transfer()))
+        np.testing.assert_allclose(100.0 * np.array(predicted), [7.9, 2.6, -2.2, -4.6, -5.2], atol=0.1)
+        uncalibrated = np.linalg.norm([_open_balance(case) for case in diesel])
+        assert 0.4 < np.linalg.norm(predicted) / uncalibrated < 0.5
+        # Without a second fit: the residual of the common fit over 1 minus the weight of the point.
+        np.testing.assert_allclose(predicted, [p.residual / (1.0 - p.weight) for p in together.points], atol=1e-4)
+
+    def test_extrapolation_from_the_lowest_load(self, diesel) -> None:
+        """Fitted at 2.8 bar only, the factor is worse at 14.9 bar than no calibration."""
+        fit = calibrate_wall_heat_transfer(diesel[0], combustion_window_deg=(-25.0, 125.0))
+        predicted = _open_balance(diesel[-1], fit.wall_heat_transfer(accept_implausible=True))
+        assert predicted < -0.07 and abs(predicted) > 1.5 * abs(_open_balance(diesel[-1]))
 
 
 class TestMotoredCycle:

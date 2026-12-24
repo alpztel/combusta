@@ -78,6 +78,27 @@ At the RWTH points, the net efficiency computed from pressure and fuel flow agre
 
 Limits: the wall temperature (450 K) and the residual gas (3 %) are assumed. The combustion efficiency of the alcohol points depends on corrections. A flame ionization detector underrates unburned alcohol; for the TNO engine the response factor of its authors (0.63) is used. For ethanol only HC is published; the loss is taken as 1.92 times its energy, the ratio found in a [third data set](https://doi.org/10.5281/zenodo.10911963) of the same engine, which states both (1.88 to 1.97 at λ 1.6 to 1.8). Blow-by is not included. The RWTH pressure files do not name their operating point. It was identified from the intake pressure (ethanol) and from the published maximum pressure difference, which matches one point to four digits (methanol).
 
+### Does a calibrated wall loss predict other points?
+
+`combusta calibrate` closes the energy balance of the points it was fitted to ([Section 4](theory.md#4-wall-heat-transfer)). The test here is stricter: one factor on the Hohenberg correlation is fitted without a point, a load, a sweep, or a fuel, and then has to predict the energy balance of what was left out. The residual is the converted minus the released energy, in percent of the fuel energy.
+
+| Engine and fuel | Left out of the fit | Points | Factor of the fit | Residual | RMS | RMS uncalibrated |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| RWTH, ethanol | One point | 6 | 1.24–1.32 | −3.3 to +3.0 | 2.6 | 4.3 |
+| RWTH, ethanol | One of two loads | 6 | 1.11 and 1.42 | −4.7 to +4.8 | 4.2 | 4.3 |
+| RWTH, ethanol and methanol | One fuel | 8 | 1.25 and 1.28 | −2.5 to +2.9 | 1.9 | 4.2 |
+| TNO, diesel | One point | 5 | 1.66–1.88 | −5.2 to +7.9 | 5.0 | 11.2 |
+| TNO, methanol and diesel | One point | 41 | 0.82–0.84 | −3.8 to +3.7 | 1.5 | 2.2 |
+| TNO, methanol and diesel | One of four sweeps | 41 | 0.77–0.89 | −4.3 to +4.1 | 1.8 | 2.2 |
+| TNO, both fuel sets | One fuel set | 46 | 0.83 and 1.81 | −12.2 to +20.8 | 9.8 | 4.2 |
+
+- **For a single unused point, the factor is better than no calibration on average.** The RMS residual falls by 30 to 55 %, and 1.5 to 5.0 % of the fuel energy remain. Single points can get worse, such as two of the three ethanol points at 15 bar.
+- **One factor does not carry over to another load.** For diesel the residual falls steadily from +7.9 % at 2.8 bar to −5.2 % at 14.9 bar. With ethanol, the factor of the 6 bar points (1.42) is worse at 15 bar than the published constants (−4.7 to −3.2 % against +0.7 to +2.2 %), and the factor of the 15 bar points (1.11) removes only a quarter of the residual at 6 bar.
+- **It can be worse than no calibration for another fuel.** On the TNO engine, the factor of the diesel points (1.81) leaves −12.2 to −7.3 % open in the methanol points, and their factor (0.83) leaves +6.2 to +20.8 % open in the diesel points. The two fuels of the RWTH engine need similar factors, but there are only two methanol points, at one load.
+- **How significant the residuals are depends on the input errors.** If the assumed errors are common to all points, as for one transducer and one fuel meter, the residuals of all 11 ethanol and diesel points and of 17 of the 41 methanol/diesel points exceed twice their standard uncertainty when one point is left out. If they are independent from point to point, none does. The failure between the fuels of the TNO engine exceeds it in both cases, at all 46 points.
+
+The residual does not say what is wrong. A wall loss that depends differently on load and fuel than the correlation, or an error of the combustion efficiency of the alcohol points, which depends on the detector correction described above, gives the same picture. Many methanol/diesel points are neighbours in a sweep, so leaving out one of them is the easier test. Both engines ran at one speed; prediction at another speed was not tested.
+
 ## Flow into the pre-chamber
 
 During compression, the pre-chamber pressure lags behind the main chamber by up to 7 bar in the methanol recordings. With one discharge coefficient, the orifice model reproduces this difference over the whole compression (right part of the figure). The coefficient is 0.54 to 0.55 for both recordings and for five different fit windows, with residuals of 10 to 28 mbar. The orifices (6 × 0.85 mm) and the volume (1080 mm³) are published with the data.
@@ -155,4 +176,4 @@ python examples/open_engine_data.py --data open_engine_data --download       # a
 python examples/open_energy_balance.py --data open_engine_data --download    # about 315 MB
 ```
 
-The scripts check the checksums. The first repeats the comparison of IMEP, scatter, and burn angles and writes `results.csv` and its figure. The second repeats the energy balance and the pre-chamber flow. On Linux and macOS, unpacking the CNR and TNO archives needs `bsdtar`. Small excerpts of seven data sets are part of the test suite (`tests/test_43_measured_engine_data.py` to `tests/test_45_energy_balance.py`).
+The scripts check the checksums. The first repeats the comparison of IMEP, scatter, and burn angles and writes `results.csv` and its figure. The second repeats the energy balance, the prediction of unused points, and the pre-chamber flow. On Linux and macOS, unpacking the CNR and TNO archives needs `bsdtar`. Small excerpts of seven data sets are part of the test suite (`tests/test_43_measured_engine_data.py` to `tests/test_45_energy_balance.py`).
