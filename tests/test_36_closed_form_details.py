@@ -104,8 +104,9 @@ def test_entropy_constants_of_the_species() -> None:
     def entropy(c: tuple[float, ...], t: float) -> float:
         return 8.314462618 * (c[0] * math.log(t) + c[1] * t + c[2] * t**2 / 2 + c[3] * t**3 / 3 + c[4] * t**4 / 4 + c[6])
 
-    assert set(reference) == set(SPECIES_DB)
-    for name, s in reference.items():
-        gas = SPECIES_DB[name]
-        assert entropy(gas.low_coeffs, 298.15) == pytest.approx(s, rel=1e-3), name
+    # NIST-JANAF has no methanol; its heat capacity and enthalpy are checked in test_58.
+    assert set(SPECIES_DB) - set(reference) == {"CH3OH"}
+    for name, gas in SPECIES_DB.items():
+        if name in reference:
+            assert entropy(gas.low_coeffs, 298.15) == pytest.approx(reference[name], rel=1e-3), name
         assert entropy(gas.low_coeffs, 1000.0) == pytest.approx(entropy(gas.high_coeffs, 1000.0), rel=2e-4), name

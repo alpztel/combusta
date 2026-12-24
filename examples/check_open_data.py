@@ -31,6 +31,7 @@ TABLES: dict[str, tuple[tuple[str, ...], str | None]] = {
     "energy": (("series", "point"), None),
     "prediction": (("left out", "point"), None),
     "orifice": (("jet fuel", "window start [deg]"), None),
+    "jet_fuel": (("jet fuel", "own fuel", "offset [mbar]"), None),
 }
 
 

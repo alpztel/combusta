@@ -51,3 +51,12 @@ orifice,discharge coefficient,,0.001
 orifice,offset [mbar],,0.1
 orifice,residual [mbar],,0.1
 orifice,largest difference [mbar],,0.1
+jet_fuel,"lambda, main charge",,0.001
+jet_fuel,10 % burned [deg],,0.01
+jet_fuel,"lambda, pre-chamber",,0.001
+jet_fuel,"lambda, pre-chamber at -19 deg",,0.001
+jet_fuel,published lambda,,0.001
+jet_fuel,mass [mg],,0.01
+jet_fuel,fuel energy [J],,0.1
+jet_fuel,released before -20 deg [J],,0.1
+jet_fuel,released before -5 deg [J],,0.1

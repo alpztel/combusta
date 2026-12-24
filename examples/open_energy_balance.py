@@ -1,7 +1,7 @@
 """Energy balance and pre-chamber flow of measured engines with known fuel, air, and emissions.
 
     python examples/open_energy_balance.py --data DIR --download   # about 315 MB, checksums verified
-    python examples/open_energy_balance.py --data DIR              # energy.csv, prediction.csv, orifice.csv, figure
+    python examples/open_energy_balance.py --data DIR              # four CSV tables, the status of the data, and the figure
 
 Three data sets of two engines (CC BY 4.0) are used; ``docs/validation.md`` cites them and
 discusses the results. The heavy-duty set is a RAR archive (needs bsdtar on Linux and macOS).
@@ -13,7 +13,7 @@ import argparse
 from collections.abc import Callable
 import csv
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 
@@ -27,7 +27,7 @@ from open_data import (  # pyrefly: ignore[missing-import]
     write_status,
 )
 import pandas as pd
-from scipy.integrate import solve_ivp
+from scipy.integrate import cumulative_trapezoid, solve_ivp
 from scipy.io import loadmat
 
 from combusta import (
@@ -39,14 +39,19 @@ from combusta import (
     Fuel,
     NASAGasMixture,
     OperatingPoint,
+    PreChamberFuelling,
     PreChamberGeometry,
     PressureMeasurementUncertainty,
     SliderCrankGeometry,
     WallHeatTransfer,
+    analyze_fuelled_pre_chamber,
+    analyze_pre_chamber,
     blend_fuels,
     calibrate_wall_heat_transfer,
     compute_cycle_metrics,
     estimate_pressure_offset,
+    main_charge_lambda,
+    make_product_mixture,
     make_reactant_mixture,
     orifice_mass_flow,
 )
@@ -68,6 +73,14 @@ ETHANOL_LOSS_TO_HC = 1.92
 METHANOL_FID_RESPONSE = 0.63
 EXHAUST_MOLAR_MASS = 28.5  # kg/kmol, lean exhaust gas with water
 CHAMBER = PreChamberGeometry(volume_m3=1.08e-6, orifice_count=6, orifice_diameter_m=0.85e-3, discharge_coefficient=0.7)
+# Fuel injected into the pre-chamber. The data state neither its temperature (assumed) nor a pressure offset.
+JET_FUEL_TEMPERATURE_K = 363.0
+JET_DISCHARGE_COEFFICIENT, JET_OFFSETS_PA = 0.55, (-2.0e3, 0.0, 2.0e3)  # coefficient of the compression stroke; assumed offsets
+PREMIXED_METHANOL = replace(METHANOL, vapor_species="CH3OH")  # the main charge holds its vapour
+# Enthalpy of vaporization: 35.2 kJ/mol (Majer & Svoboda, 1985) and 35.7 kJ/mol (Mansson, 1969), NIST Chemistry WebBook.
+JET_FUELS = {"Methanol": (PREMIXED_METHANOL, 1.10e6),
+             "Diethoxymethane": (Fuel(name="diethoxymethane", carbon_atoms=5.0, hydrogen_atoms=12.0, oxygen_atoms=2.0,
+                                      lhv_j_per_kg=DIETHOXYMETHANE_LHV), 3.4e5)}
 # Standard uncertainties assumed for the balance; the data sets state none.
 UNBURNED_UNCERTAINTY = 0.15  # relative uncertainty of the combustion loss
 VARIATIONS = {"fuel flow 1 %": {"fuel": 1.01}, "trapped mass 5 %": {"mass": 1.05}, "pressure gain 1 %": {"gain": 1.01},
@@ -332,6 +345,41 @@ def orifice_table(chambers: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, 
     return pd.DataFrame(rows)
 
 
+def jet_fuel_row(job: tuple[str, float, bool], root: Path, chambers: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, float]],
+                 lambdas: dict[str, float]) -> dict[str, float | str]:
+    """Pre-chamber heat release with its own fuel (``fuelled``) or with one charge for both volumes."""
+    name, offset, fuelled = job
+    theta, pre, main, mass = chambers[name]
+    part = (theta >= -180.0) & (theta <= 130.0)
+    theta, pre, main = theta[part], pre[part] - offset, main[part]
+    published = _table(root / AUTOIGNITION / "Figure_6_AFRvar_PCfueling.csv", name.lower())
+    row = published[int(np.argmin(np.abs(published[:, 0] - lambdas[name])))]
+    fuel, latent_heat = JET_FUELS[name]
+    fuelling = PreChamberFuelling(fuel, row[3] * 1e-6, -row[1], row[1] - row[2], JET_FUEL_TEMPERATURE_K, latent_heat)
+    chamber = replace(CHAMBER, discharge_coefficient=JET_DISCHARGE_COEFFICIENT)
+    volume, residual = _geometry(17.6).evaluate(theta).volume_m3 - CHAMBER.volume_m3, 0.03 / 1.03
+    lam = main_charge_lambda(lambdas[name], mass, PREMIXED_METHANOL, fuelling, burned_gas_mass_fraction=residual) if fuelled else lambdas[name]
+    unburned, burned = make_reactant_mixture(PREMIXED_METHANOL, lam, burned_gas_mass_fraction=residual), make_product_mixture(PREMIXED_METHANOL, lam)
+    if fuelled:
+        result = analyze_fuelled_pre_chamber(theta, pre, main, volume, chamber, fuelling, rpm=2000.0, main_unburned=unburned,
+                                             main_burned=burned, main_fuel=PREMIXED_METHANOL, main_lambda_air=lam, trapped_mass_kg=mass)
+    else:
+        result = analyze_pre_chamber(theta, pre, main, volume, chamber, rpm=2000.0, mixture_pc=unburned, mixture_mc=unburned,
+                                     burned_mixture=burned, trapped_mass_kg=mass)
+    released = cumulative_trapezoid(result.dq_pc_gross_j_per_deg, theta, initial=0)
+    start = int(np.argmax(released > 0.1 * float(np.interp(-5.0, theta, released))))  # 10 % of the heat until 5 deg before TDC
+    extra = 0.0 if result.pre_chamber_fuel_fraction is None else float(result.pre_chamber_fuel_fraction[start])
+    heating_value = (1.0 - extra) * PREMIXED_METHANOL.lhv_j_per_kg / (1.0 + lam * PREMIXED_METHANOL.stoichiometric_afr) + extra * fuel.lhv_j_per_kg
+    return {"jet fuel": name, "own fuel": "yes" if fuelled else "no", "offset [mbar]": offset / 100.0,
+            "lambda, main charge": lam, "10 % burned [deg]": float(theta[start]),
+            "lambda, pre-chamber": lam if result.pre_chamber_lambda is None else float(result.pre_chamber_lambda[start]),
+            "lambda, pre-chamber at -19 deg": lam if result.pre_chamber_lambda is None else float(np.interp(-19.0, theta, result.pre_chamber_lambda)),
+            "published lambda": row[5], "mass [mg]": 1e6 * float(result.pre_chamber_mass_kg[start]),
+            "fuel energy [J]": heating_value * float(result.pre_chamber_mass_kg[start]),
+            "released before -20 deg [J]": float(np.interp(-20.0, theta, released)),
+            "released before -5 deg [J]": float(np.interp(-5.0, theta, released))}
+
+
 def filled_pressure(theta: np.ndarray, main: np.ndarray, volume: np.ndarray, mass: float, gas: NASAGasMixture, cd: float) -> np.ndarray:
     """Pressure of the rigid, adiabatic pre-chamber that fills through the orifices [Pa]."""
     r, temperature = gas.specific_gas_constant, main * (volume + CHAMBER.volume_m3) / (mass * gas.specific_gas_constant)
@@ -397,12 +445,17 @@ def main() -> int:
     rows = [(name, point) for name, part in points.items() for point in part]
     if not rows:
         return DATA_MISSING
+    jet = pd.DataFrame()
     with ProcessPoolExecutor() as pool:
         everything = [point for _, point in rows]
         table = pd.DataFrame(list(pool.map(energy_row, everything)))
         fits = dict(zip((p.name for p in everything), pool.map(calibration_point, everything)))
         jobs = [job for job in left_out(everything) if not missing.keys() & set(prediction_data_sets(job[0]))]
         prediction = pd.DataFrame(list(pool.map(partial(prediction_row, fits=fits), jobs)))
+        if chambers:
+            lambdas = {name: p.lambda_air for name, p in zip(chambers, points[AUTOIGNITION])}
+            cases = [(name, offset, own) for name in chambers for own in (True, False) for offset in JET_OFFSETS_PA]
+            jet = pd.DataFrame(list(pool.map(partial(jet_fuel_row, root=args.data, chambers=chambers, lambdas=lambdas), cases)))
     table.insert(0, "data_set", [name for name, _ in rows])
     table.to_csv(args.out / "energy.csv", index=False)
     with pd.option_context("display.width", 250, "display.max_columns", None):
@@ -416,6 +469,9 @@ def main() -> int:
         orifice.insert(0, "data_set", AUTOIGNITION)
         orifice.to_csv(args.out / "orifice.csv", index=False)
         print(orifice.drop(columns="data_set").to_string(index=False, float_format="{:.3g}".format))
+        jet.insert(0, "data_set", AUTOIGNITION)
+        jet.to_csv(args.out / "jet_fuel.csv", index=False)
+        print(jet.drop(columns="data_set").to_string(index=False, float_format="{:.3g}".format))
         plot(table, chambers, args.out / "open_energy_balance.png")
     return DATA_MISSING if missing else 0
 

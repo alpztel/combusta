@@ -62,6 +62,8 @@ combusta prechamber prechamber_case --out pc_report
 
 If the case has no zone temperatures, add `--reference-window -140 -30` (a part of the compression stroke before ignition) to estimate and remove the offset between the two pressure traces, and `--offset-uncertainty 100` to see how much the results depend on it.
 
+If the pre-chamber has its own injector, add a [`[pre_chamber.injection]`](case-file.md#fuel-injected-into-the-pre-chamber) table with the fuel and its mass; each volume then gets its own mixture.
+
 The report gives the pressure difference across the orifices, jet start and end, the mass leaving the pre-chamber, the heat release of each volume and the pre-chamber share, and, when zone temperatures or masses are exported, the effective discharge coefficient fitted to the exported mass exchange.
 
 ## Estimate the uncertainty from the pressure measurement

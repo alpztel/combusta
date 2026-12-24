@@ -394,6 +394,7 @@ def element_moles(species_moles: Mapping[str, float], fuel: Fuel | None = None) 
         "H2O": {"H": 2.0, "O": 1.0},
         "H2": {"H": 2.0},
         "CH4": {"C": 1.0, "H": 4.0},
+        "CH3OH": {"C": 1.0, "H": 4.0, "O": 1.0},
     }
     totals = {"C": 0.0, "H": 0.0, "O": 0.0, "N": 0.0, "AR": 0.0}
     for species, n in species_moles.items():

@@ -105,7 +105,28 @@ The residual does not say what is wrong. A wall loss that depends differently on
 
 During compression, the pre-chamber pressure lags behind the main chamber by up to 7 bar in the methanol recordings. With one discharge coefficient, the orifice model reproduces this difference over the whole compression (right part of the figure). The coefficient is 0.54 to 0.55 for both recordings and for five different fit windows, with residuals of 10 to 28 mbar. The orifices (6 × 0.85 mm) and the volume (1080 mm³) are published with the data.
 
-The analysis of the heat release inside the pre-chamber was not validated: its charge is richer than that of the main chamber, which the model does not cover.
+The fit windows contain the injection of fuel into the pre-chamber, which the fit ignores. On manufactured cycles with the same injections, the coefficient stays within 4 % of the true one, but the fit reports an offset of −65 to −210 mbar that is not there. The offsets fitted here (+1 to −71 mbar) are therefore not used.
+
+## Heat release in the pre-chamber
+
+The same two recordings are analysed with the fuel that was injected into the pre-chamber ([Section 10](theory.md#10-pre-chamber-two-volume-analysis)): 1.17 mg of methanol (spark ignition) and 0.68 mg of diethoxymethane (autoignition), both with a methanol main charge at an exhaust-gas λ of 2.90. For comparison, the second column of each pair treats both volumes as one charge, as Combusta did before.
+
+| Quantity | Methanol, own fuel | Methanol, one charge | Diethoxymethane, own fuel | Diethoxymethane, one charge |
+| :--- | ---: | ---: | ---: | ---: |
+| λ in the pre-chamber at −19° | 1.51–1.56 | 2.90 | 1.65–1.69 | 2.90 |
+| λ when 10 % are burned | 1.61–1.66 | 2.90 | 1.66–1.71 | 2.90 |
+| λ published | 1.71 | | 1.76 | |
+| Fuel energy in the pre-chamber when 10 % are burned | 51–53 J | 29–31 J | 45–47 J | 25–27 J |
+| Heat released in the pre-chamber until −5° | 32–34 J | 30–32 J | 27–29 J | 26–28 J |
+| Released share of that fuel energy | 61–67 % | 98–110 % | 58–64 % | 97–109 % |
+
+The ranges cover an assumed offset between the two pressure traces of ±20 mbar.
+
+- **One charge for both volumes cannot explain the pressure.** The pre-chamber would have to burn all of its fuel or more, although gas leaves it through the orifices at the same time. With its own fuel, about 60 to 65 % suffice.
+- **The heat release itself changes little**, by +7 % (methanol) and +4 % (diethoxymethane). It follows mainly from the pressure. The composition decides how it is to be read.
+- **λ is 4 to 12 % below the published value at −19°, and 3 to 6 % when 10 % are burned.** The published value is no measurement: it can be reproduced from the λ of the main charge and the published share of the main fuel in the pre-chamber, which was calculated. The data do not state the crank angle or the gas temperature behind it. Combusta finds less gas in the pre-chamber.
+
+This is a check of plausibility, not a validation: the heat release of a pre-chamber was not measured independently in any of the data sets. The wall heat loss of the pre-chamber is not included, so the true heat release is larger. After −5° the two chambers exchange burning gas, and the result depends more strongly on the assumptions. The temperature of the injected fuel (90 °C) is assumed. An error of 50 K changes the heat release by less than 1 %; without the latent heat it would be 1 % (diethoxymethane) to 4 % (methanol) lower.
 
 ## Motored cycles: wall heat flux and loss angle
 
@@ -178,7 +199,7 @@ The manufactured cycles used so far cover the closed part of the cycle and have 
 
 - No data set has a documented uncertainty of its pressure referencing and TDC position.
 - The excess-air ratio of the AVL recordings is unclear (the record states λ ≈ 5.5), so their burn angles were not compared.
-- The heat release inside the pre-chamber was not tested. All open recordings are from pre-chambers with a separate fuel supply, which the model does not cover.
+- The heat release inside the pre-chamber could only be checked for [plausibility](#heat-release-in-the-pre-chamber) at two operating points. No independent measurement of it was found, and the wall heat loss of the pre-chamber is not included.
 - The energy balance was tested at one speed per engine (1500 and 2000 rev/min), and not with hydrogen.
 - A diesel and natural-gas data set ([doi:10.17632/2yvx7f9yfm](https://doi.org/10.17632/2yvx7f9yfm.1)) was examined and not used: with a wall heat-loss correlation, the heat release exceeded the fuel energy at all 36 points, and its fuel flows appear to be calculated from the air flow.
 - No open motored pressure trace with an independently determined TDC was found. The TDC check was tested for its scatter on measured data; the loss angle was compared with published values only.
@@ -193,10 +214,10 @@ python examples/open_energy_balance.py --data open_engine_data --download    # a
 python examples/check_open_data.py open_data_validation open_energy_balance
 ```
 
-The scripts check every file against the checksums in `examples/open_data_files.csv`. The first repeats the comparison of IMEP, scatter, and burn angles, evaluates the knock of three fired CFR recordings and the motored one, and writes `results.csv` and its figure. The second repeats the energy balance, the prediction of unused points, and the pre-chamber flow. On Linux and macOS, unpacking the CNR and TNO archives needs `bsdtar`. The third compares the results with the committed ones in `examples/open_data_expected/`, from which the tables under [Results](#results), [Energy balance](#energy-balance), and [Does a calibrated wall loss predict other points?](#does-a-calibrated-wall-loss-predict-other-points) are taken. The tolerance of every column is a tenth of the last digit reported there, or less.
+The scripts check every file against the checksums in `examples/open_data_files.csv`. The first repeats the comparison of IMEP, scatter, and burn angles, evaluates the knock of three fired CFR recordings and the motored one, and writes `results.csv` and its figure. The second repeats the energy balance, the prediction of unused points, the pre-chamber flow, and the heat release in the pre-chamber. On Linux and macOS, unpacking the CNR and TNO archives needs `bsdtar`. The third compares the results with the committed ones in `examples/open_data_expected/`, from which the tables under [Results](#results), [Energy balance](#energy-balance), [Does a calibrated wall loss predict other points?](#does-a-calibrated-wall-loss-predict-other-points), and [Heat release in the pre-chamber](#heat-release-in-the-pre-chamber) are taken. The tolerance of every column is a tenth of the last digit reported there, or less.
 
 The workflow *Comparison with measured engines* runs the three scripts on GitHub. It is started by hand before every release, and for a change that could move the results. If a data repository does not answer, the run says so and still compares the other data sets.
 
-The check covers these three tables, the pre-chamber flow, the burn-angle counts of the CNR and CFR cycles, the compression line of the CFR engine, and the knock of one recording of each fuel and the motored one. It does not cover the simulated [motored cycles](#motored-cycles-wall-heat-flux-and-loss-angle), the table of correlated cycles, the 12 CFR recordings that are not in the results table (their knock included), the acoustic spectra, and the ranges of the compression ratio for other windows and errors; these were calculated separately.
+The check covers these four tables, the pre-chamber flow, the burn-angle counts of the CNR and CFR cycles, the compression line of the CFR engine, and the knock of one recording of each fuel and the motored one. It does not cover the simulated [motored cycles](#motored-cycles-wall-heat-flux-and-loss-angle), the table of correlated cycles, the 12 CFR recordings that are not in the results table (their knock included), the acoustic spectra, and the ranges of the compression ratio for other windows and errors; these were calculated separately.
 
 Small excerpts of seven data sets are part of the test suite (`tests/test_43_measured_engine_data.py` to `tests/test_45_energy_balance.py`).

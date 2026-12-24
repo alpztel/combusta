@@ -83,7 +83,7 @@ def test_the_committed_results_agree_with_themselves(committed: Tables, check) -
     outcome = check(committed)
     assert checker.exit_code(outcome) == 0
     values = sum(int(t.select_dtypes("number").size) for t in committed.values())
-    assert sum(r.compared for r in outcome.values()) == values - len(committed["orifice"])  # its window start names the row
+    assert sum(r.compared for r in outcome.values()) == values - len(committed["orifice"]) - len(committed["jet_fuel"])  # one number names the row
     assert "All results agree" in checker.report(outcome)
 
 
@@ -365,6 +365,24 @@ def test_the_prediction_table_of_the_page_is_the_committed_one(committed: Tables
         for cell, values, digits in zip(cells, own, (2, 1, 1, 1), strict=True):
             stated = [float(x) for x in re.findall(r"(?<![\d.])[+-]?\d+\.\d+", cell)]
             assert stated == [round(v, digits) for v in values], (engine, left_out, cell)
+
+
+def test_the_table_of_the_pre_chamber_is_the_committed_one(committed: Tables) -> None:
+    jet = committed["jet_fuel"].copy()
+    jet["share"] = 100.0 * jet["released before -5 deg [J]"] / jet["fuel energy [J]"]
+    quantities = {"λ in the pre-chamber at -19°": ("lambda, pre-chamber at -19 deg", 2), "λ when 10 % are burned": ("lambda, pre-chamber", 2),
+                  "λ published": ("published lambda", 2), "Fuel energy in the pre-chamber when 10 % are burned": ("fuel energy [J]", 0),
+                  "Heat released in the pre-chamber until -5°": ("released before -5 deg [J]", 0), "Released share of that fuel energy": ("share", 0)}
+    page = _page_table("Heat release in the pre-chamber")
+    assert {row[0] for row in page} == set(quantities)
+    for quantity, *cells in page:
+        column, digits = quantities[quantity]
+        for cell, (fuel, own) in zip(cells, [(f, o) for f in ("Methanol", "Diethoxymethane") for o in ("yes", "no")], strict=True):
+            values = jet.loc[(jet["jet fuel"] == fuel) & (jet["own fuel"] == own), column]
+            stated = [float(x) for x in re.findall(r"[\d.]+", cell)]
+            if stated or own == "yes":
+                assert stated in ([round(values.min(), digits), round(values.max(), digits)], [round(values.mean(), digits)]), (quantity, cell)
+                assert len(stated) == 2 or values.max() - values.min() < 0.5 * 10.0**-digits, (quantity, cell)
 
 
 def test_a_result_that_needs_two_data_sets_is_skipped_if_one_is_missing(committed: Tables, check) -> None:
