@@ -42,6 +42,7 @@ from combusta import (
     SliderCrankGeometry,
     WallHeatTransfer,
     analyze_cycles,
+    analyze_knock,
     compute_cycle_metrics,
     estimate_compression,
     extract_burn_fractions,
@@ -339,7 +340,7 @@ def cfr_recording(args: tuple[Path, str]) -> dict[str, Any]:
     n, motored = len(pressure), name == CFR_MOTORED
     # The files hold every table twice.
     published = {k: channels[f"/'Cycle Based'/'Cylinder 1 {k}'"][:n].astype(float) / 100.0 for k in ("IMEP", "NMEP")}
-    trace, results = MultiCycleTrace(CFR_ANGLE, pressure), {}
+    trace, results, knock = MultiCycleTrace(CFR_ANGLE, pressure), {}, {}
     for ratio in (6.8, 8.4):
         case = EngineCase(
             name=name, source="test_bench", geometry=cfr_geometry(ratio),
@@ -347,10 +348,12 @@ def cfr_recording(args: tuple[Path, str]) -> dict[str, Any]:
                                            intake_valve_closing_deg=-146.0, exhaust_valve_opening_deg=140.0),
             trace=CycleTrace(CFR_ANGLE, trace.mean_pressure()))
         results[ratio] = analyze_cycles(case, trace, combustion_window_deg=(-13.0, 90.0)).values
+        knock[ratio] = analyze_knock(case, trace, band_hz="auto", threshold_pa=1.0e5, window_deg=(-13.0, 90.0))
     own = results[6.8]
     return {"gross": own["imep_gross"] / 1e5 - published["IMEP"], "net": own["imep_net"] / 1e5 - published["NMEP"],
             # The published pumping work treats the volume as zero after the last sample.
             "end_error": pressure[:, -1] / (2.0 * 5.8) / 1e5, "motored": motored,
+            "name": name, "knock": knock[6.8],
             **{f"ca50_{ratio}": r["ca50"] for ratio, r in results.items()}}
 
 
@@ -426,6 +429,11 @@ def compare(root: Path) -> tuple[pd.DataFrame, dict[str, Any]]:
         fired, idle = (np.concatenate([c[f"ca50_{ratio}"] for c in cfr if c["motored"] == m]) for m in (False, True))
         print(f"CFR, compression ratio {ratio}: burn angles in {np.isfinite(fired).sum()} of {fired.size} fired and "
               f"{np.isfinite(idle).sum()} of {idle.size} motored cycles, mean CA50 {np.nanmean(fired):.1f} deg")
+    for c in cfr:
+        k = c["knock"]
+        print(f"{c['name']}, MAPO between {k.band.low_hz * 1e-3:.1f} and {k.band.high_hz * 1e-3:.1f} kHz: median "
+              f"{k.percentile(50.0) / 1e5:.2f} bar, 95th percentile {k.percentile(95.0) / 1e5:.2f} bar, above 1 bar in "
+              f"{100.0 * k.share:.1f} % of the cycles")
     print("CFR, motored:", ", ".join(f"{k} {v:.3g}" for k, v in cfr_motored(root).items()))
     detected = sum(c["with_burn_angles"] for c in cnr)
     print(f"CNR cycles with burn angles: {detected} of {100 * len(cnr)}")

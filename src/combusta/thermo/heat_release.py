@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal
+import math
+from typing import Final, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -23,7 +24,6 @@ from combusta.signal.filtering import (
 )
 from combusta.thermo.fuels import blend_burned_unburned
 from combusta.thermo.nasa_polynomials import (
-    DIESEL_BURNED_PRODUCTS,
     DRY_AIR,
     GAS_TEMPERATURE_RANGE_K,
     NASAGasMixture,
@@ -221,11 +221,10 @@ class KnockMetrics:
         Peak cylinder pressure-rise rate $(dP/d\\theta)_{\\max}$ [$\\text{Pa/deg}$].
     knock_pressure_pa : NDArray[np.float64] | None
         Zero-phase bandpass-isolated acoustic pressure oscillation trace [Pa],
-        or ``None`` when ``use_prr_correlation=True`` or Nyquist-limited.
+        or ``None`` when ``use_prr_correlation=True``.
     method : str
         How ``mapo_pa`` was obtained: ``"bandpass"`` (measured oscillation) or
-        ``"pressure_rise_correlation"`` (Eng's estimate from the pressure-rise rate, also
-        used when the trace is sampled too coarsely or unevenly for the band-pass filter).
+        ``"pressure_rise_correlation"`` (Eng's estimate from the pressure-rise rate).
     """
 
     mapo_pa: float
@@ -631,34 +630,105 @@ def compute_imep(
     )
 
 
+GRID_TOLERANCE: Final[float] = 0.01
+"""Largest distance of a sample from an even crank-angle grid, as a fraction of the step (rounded angles pass)."""
+
+
+def sampling_frequency(crank_angle_deg: FloatArray, rpm: float) -> float:
+    """Sampling frequency [Hz] of an evenly spaced crank-angle trace at constant engine speed.
+
+    Raises
+    ------
+    ValueError
+        Uneven grid. A band-pass filter needs even steps, and interpolating would change the oscillation.
+    """
+    if not (math.isfinite(rpm) and rpm > 0.0):
+        raise PhysicalBoundsError("Engine speed rpm must be > 0.")
+    theta = np.asarray(crank_angle_deg, dtype=np.float64)
+    if theta.ndim != 1 or theta.size < 5 or not theta[-1] > theta[0]:
+        raise ValueError("crank_angle_deg must be increasing with at least 5 samples.")
+    step = float(theta[-1] - theta[0]) / (theta.size - 1)
+    if float(np.max(np.abs(theta - np.linspace(theta[0], theta[-1], theta.size)))) > GRID_TOLERANCE * step:
+        raise ValueError("The crank-angle grid is uneven; the band-pass filter for knock needs equal steps.")
+    return 6.0 * rpm / step
+
+
+def knock_oscillation(pressure_pa: FloatArray, sampling_hz: float, band_hz: tuple[float, float]) -> FloatArray:
+    """Pressure oscillation [Pa] within ``band_hz``: zero-phase Butterworth filter, 4th order in each direction.
+
+    Raises
+    ------
+    ValueError
+        Band that is not below half the sampling frequency. The limits are never changed.
+    """
+    low, high = band_hz
+    if not (math.isfinite(high) and 0.0 < low < high):
+        raise ValueError(f"The knock band needs 0 < low < high, got {low:g} to {high:g} Hz.")
+    if high >= 0.5 * sampling_hz:
+        raise ValueError(
+            f"The knock band ends at {high * 1e-3:.4g} kHz, but a trace sampled at {sampling_hz * 1e-3:.4g} kHz holds no "
+            f"frequencies above {sampling_hz * 0.5e-3:.4g} kHz. Record in finer crank-angle steps or choose a lower limit.")
+    return butterworth_zero_phase(pressure_pa, fs=sampling_hz, cutoff=(low, high), btype="bandpass")
+
+
+def ringing_intensity(amplitude_pa: FloatArray, peak_pressure_pa: FloatArray, gamma: float,
+                      speed_of_sound_m_s: float) -> FloatArray:
+    """Eng's (2002) ringing intensity [W/m²] $\\Delta P^2 c / (2 \\gamma P_{\\max})$ of pressure waves of an amplitude [Pa]."""
+    return np.asarray(np.square(amplitude_pa) * speed_of_sound_m_s / (2.0 * gamma * np.asarray(peak_pressure_pa)),
+                      dtype=np.float64)
+
+
 def compute_knock_metrics(
     crank_angle_deg: FloatArray,
     pressure_pa: FloatArray,
     temperature_k: FloatArray,
     rpm: float,
     *,
-    band_hz: tuple[float, float] = (4_000.0, 20_000.0),
-    mixture: NASAGasMixture = DIESEL_BURNED_PRODUCTS,
+    mixture: NASAGasMixture,
+    band_hz: tuple[float, float] | None = None,
     use_prr_correlation: bool = False,
     beta_s: float = 5.0e-5,
 ) -> KnockMetrics:
-    """Compute MAPO [Pa] and Eng (2002) Ringing Intensity $RI$ [$\\text{W/m}^2$].
+    """Compute MAPO [Pa] and Eng (2002) Ringing Intensity $RI$ [$\\text{W/m}^2$] of one cycle.
 
     Implements Eng (2002, SAE Paper 2002-01-2859, Eq. 5 & Eq. 7):
 
     $$RI = \\frac{\\Delta P_{\\max}^2}{2 \\gamma_{\\max} P_{\\max}} \\sqrt{\\gamma_{\\max} R_{\\text{spec}} T_{\\max}}$$
 
-    Isolates acoustic oscillations $\\Delta P_{\\text{knock}}$ via zero-phase Butterworth
-    bandpass filtering when Nyquist sampling permits ($f_s > 2 f_{\\text{high}}$),
-    or applies Eng's pressure-rise correlation $\\Delta P_{\\max} = \\beta (dP/dt)_{\\max}$
-    ($\\beta = 0.05\\,\\text{ms}$) when ``use_prr_correlation=True`` or sampling is coarse.
-    ``KnockMetrics.method`` states which of the two was used.
+    $\\Delta P_{\\max}$ is the MAPO of the zero-phase band-pass filtered pressure, or, with
+    ``use_prr_correlation=True``, Eng's estimate $\\beta (dP/dt)_{\\max}$ ($\\beta = 0.05\\,\\text{ms}$).
+    The function never replaces one by the other. :func:`combusta.knock.analyze_knock` evaluates many cycles.
 
-    Scope: MAPO needs a *local* pressure signal (a transducer or a CFD monitor point).
+    Parameters
+    ----------
+    crank_angle_deg, pressure_pa, temperature_k : NDArray[np.float64]
+        Trace of one cycle [deg], [Pa], [K].
+    rpm : float
+        Engine speed [rev/min].
+    mixture : NASAGasMixture
+        Burned gas of the case, for example from :func:`combusta.thermo.fuels.make_product_mixture`.
+    band_hz : tuple[float, float] | None
+        Limits of the band [Hz]; needed without ``use_prr_correlation``, not used with it. They depend on
+        the bore and the gas temperature (:func:`combusta.knock.derive_knock_band`).
+    use_prr_correlation : bool, default=False
+        Estimate the amplitude from the pressure-rise rate instead of measuring it.
+    beta_s : float, default=5e-5
+        $\\beta$ [s] of that estimate.
+
+    Raises
+    ------
+    ValueError
+        No band, a band that the sampling does not resolve, or an uneven crank-angle grid.
+
+    Notes
+    -----
+    MAPO needs a *local* pressure signal (a transducer or a CFD monitor point).
     A spatially averaged CFD cylinder pressure, such as the one in ANSYS Forte
     ``thermo.csv``, averages out the acoustic modes, so its MAPO and bandpass-based
     ringing intensity are not meaningful.
     """
+    if use_prr_correlation == (band_hz is not None):
+        raise ValueError("Give band_hz for the measured oscillation or use_prr_correlation=True for the estimate, not both.")
     if rpm <= 0.0:
         raise PhysicalBoundsError("Engine speed rpm must be > 0.")
     if beta_s < 0.0:
@@ -675,24 +745,18 @@ def compute_knock_metrics(
     dp_dtheta = compute_derivative(theta, p_pa)
     max_dp_dtheta = float(np.max(dp_dtheta))
 
-    dtheta = np.diff(theta)
-    is_uniform = theta.size >= 5 and np.allclose(dtheta, dtheta[0], rtol=1e-4, atol=1e-9)
-    dtheta_mean = float(np.mean(dtheta))
-    fs_hz = 6.0 * rpm / dtheta_mean
-
     knock_trace: FloatArray | None = None
-    if not use_prr_correlation and is_uniform and fs_hz > 2.0 * band_hz[1]:
-        knock_trace = butterworth_zero_phase(p_pa, fs=fs_hz, cutoff=band_hz, btype="bandpass")
+    if band_hz is not None:
+        knock_trace = knock_oscillation(p_pa, sampling_frequency(theta, rpm), band_hz)
         mapo_pa = float(np.max(np.abs(knock_trace)))
     else:
-        max_dp_dt = 6.0 * rpm * max_dp_dtheta
-        mapo_pa = beta_s * max(max_dp_dt, 0.0)
+        mapo_pa = beta_s * max(6.0 * rpm * max_dp_dtheta, 0.0)
 
     p_max = float(np.max(p_pa))
     t_max = float(np.max(t_k))
     gamma_max = float(mixture.gamma(np.array([t_max], dtype=np.float64))[0])
     speed_of_sound = float(np.sqrt(gamma_max * mixture.specific_gas_constant * t_max))
-    ri_w_m2 = ((mapo_pa**2) / (2.0 * gamma_max * p_max)) * speed_of_sound
+    ri_w_m2 = float(ringing_intensity(np.array(mapo_pa), np.array(p_max), gamma_max, speed_of_sound))
 
     return KnockMetrics(
         mapo_pa=mapo_pa,
