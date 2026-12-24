@@ -35,7 +35,13 @@ between the published bounds and centred on zero. Metrics not proportional to th
 indicated work (net IMEP, heat release, burn angles, peak pressure) receive no
 thermal-shock contribution because the correlation does not describe them.
 
-Not modelled: crank-angle encoder resolution and errors of the volume or geometry.
+The uncertainties of the other inputs of the heat-release analysis (compression ratio, wall heat
+loss, wall temperature, trapped mass, air-excess ratio;
+:class:`combusta.input_uncertainty.AnalysisInputUncertainty`) are propagated in the same way, as
+further systematic sources. They act on the heat release, the burn angles, and the wall heat loss
+only, and are normally distributed; draws that leave no positive value are repeated.
+
+Not modelled: crank-angle encoder resolution and errors of bore, stroke, and connecting rod.
 Noise is added to the pressure before the analysis; if real data are filtered, pass the
 same filter as ``noise_filter`` so that its effect on the noise is reproduced.
 """
@@ -54,6 +60,15 @@ from scipy.interpolate import CubicSpline
 from combusta.case import EngineCase
 from combusta.compare import EMISSION_INDEX_PREFIX, METRIC_SPECS, SPECIFIC_EMISSION_PREFIX, compute_cycle_metrics
 from combusta.exceptions import PhysicalBoundsError
+from combusta.input_uncertainty import (
+    INPUT_METRICS,
+    INPUT_SOURCE_LABELS,
+    AnalysisInputUncertainty,
+    InputSource,
+    perturb_input,
+    smallest_lambda_change,
+    unstated_inputs_note,
+)
 from combusta.thermal_shock import ThermalShockImepCorrelation
 
 FloatArray: TypeAlias = NDArray[np.float64]
@@ -73,6 +88,10 @@ SOURCE_LABELS: Final[Mapping[str, str]] = {
     "gain": "Transducer gain",
     "thermal_shock": "Thermal shock (residual)",
 }
+"""Systematic error sources of the pressure measurement and their display names."""
+
+ALL_SOURCE_LABELS: Final[Mapping[str, str]] = {**SOURCE_LABELS, **INPUT_SOURCE_LABELS}
+"""Display names of the errors of the pressure measurement and of the other analysis inputs."""
 
 CORRECTION_NOT_APPLIED: Final[str] = "(not applied to the nominal values)"
 """Wording of the notes on the thermal-shock correction, replaced where the correction is applied."""
@@ -229,6 +248,8 @@ class MeasurementUncertaintyResult:
     corrections : Mapping[str, float]
         Thermal-shock correction to add to the nominal metric [SI]; empty without a
         thermal-shock correlation.
+    analysis_inputs : AnalysisInputUncertainty | None
+        Standard uncertainties of the other inputs of the heat-release analysis, if propagated.
     """
 
     case_name: str
@@ -238,6 +259,12 @@ class MeasurementUncertaintyResult:
     seed: int | None
     notes: tuple[str, ...] = ()
     corrections: Mapping[str, float] = field(default_factory=dict)
+    analysis_inputs: AnalysisInputUncertainty | None = None
+
+    def sources(self) -> list[str]:
+        """Sources with a column in the uncertainty budget."""
+        stated = {} if self.analysis_inputs is None else self.analysis_inputs.stated()
+        return [*self.inputs.budget_sources(), *stated]
 
     def uncertainties(self) -> dict[str, float]:
         """Standard uncertainty per metric [SI], e.g. as ``u_D`` for :func:`combusta.vv.validate`."""
@@ -246,11 +273,11 @@ class MeasurementUncertaintyResult:
 
     def to_markdown(self, *, digits: int = 3) -> str:
         """Uncertainty budget in display units."""
-        sources = self.inputs.budget_sources()
+        sources = self.sources()
         header = ["Metric", "Unit", "Nominal"]
         if self.corrections:
             header += ["Thermal-shock correction"]
-        header += [SOURCE_LABELS[s] for s in sources] + ["u (linear)"]
+        header += [ALL_SOURCE_LABELS[s] for s in sources] + ["u (linear)"]
         if self.n_samples:
             header += [f"u (Monte Carlo, M = {self.n_samples})"]
         lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
@@ -299,6 +326,19 @@ def _evaluate(case: EngineCase, keys: Sequence[str], metric_kwargs: Mapping[str,
     return {k: float(values.get(k, math.nan)) for k in keys}
 
 
+def _draw_inputs(case: EngineCase, inputs: Mapping[InputSource, float], rng: np.random.Generator) -> EngineCase:
+    """``case`` with one normally distributed error of every input; draws that are not physical are repeated."""
+    for source, u in inputs.items():
+        lowest = smallest_lambda_change(case) if source == "lambda_air" else -math.inf
+        while True:
+            try:
+                case = perturb_input(case, source, max(float(rng.normal(0.0, u)), lowest))
+                break
+            except PhysicalBoundsError:
+                continue
+    return case
+
+
 def pressure_measurement_uncertainty(
     case: EngineCase,
     inputs: PressureMeasurementUncertainty,
@@ -307,9 +347,10 @@ def pressure_measurement_uncertainty(
     seed: int | None = 0,
     metrics: Sequence[str] = DEFAULT_METRICS,
     noise_filter: NoiseFilter | None = None,
+    analysis_inputs: AnalysisInputUncertainty | None = None,
     **metric_kwargs: object,
 ) -> MeasurementUncertaintyResult:
-    """Propagate pressure-measurement errors into the cycle metrics of ``case``.
+    """Propagate errors of the pressure and of the other analysis inputs into the metrics of ``case``.
 
     Parameters
     ----------
@@ -326,12 +367,15 @@ def pressure_measurement_uncertainty(
     noise_filter : callable, optional
         ``f(theta, p) -> p`` applied to every perturbed trace (and to the nominal one),
         e.g. the zero-phase filter used for the real data.
+    analysis_inputs : AnalysisInputUncertainty | None
+        Standard uncertainties of compression ratio, wall heat loss, wall temperature, trapped
+        mass, and air-excess ratio.
     **metric_kwargs
         Forwarded to :func:`combusta.compare.compute_cycle_metrics`.
 
     Notes
     -----
-    A traced gas temperature cannot follow a perturbed pressure. When the operating
+    A traced gas temperature cannot follow a perturbed pressure or volume. When the operating
     point has a trapped mass, the temperature is dropped and reconstructed from the
     perturbed pressure; otherwise the traced temperature is kept, which understates the
     effect of the pressure errors on the gas properties (stated in ``notes``).
@@ -348,7 +392,10 @@ def pressure_measurement_uncertainty(
     systematic = inputs.systematic()
     shock = inputs.thermal_shock
     trace_perturbed = bool(systematic) or inputs.noise_pa > 0.0
-    if not trace_perturbed and shock is None:
+    stated = {} if analysis_inputs is None else analysis_inputs.stated()
+    if analysis_inputs is not None:
+        analysis_inputs.check(case)
+    if not trace_perturbed and shock is None and not stated:
         raise ValueError("All standard uncertainties are zero; nothing to propagate.")
     if inputs.noise_pa > 0.0 and n_samples == 0:
         raise ValueError("Noise is propagated by Monte Carlo only; set n_samples >= 2.")
@@ -359,19 +406,19 @@ def pressure_measurement_uncertainty(
     notes: list[str] = []
     drop_temperature = case.trace.temperature_k is not None and case.operating_point.trapped_mass_kg is not None
     if drop_temperature:
-        notes.append("Traced temperature replaced by the ideal-gas reconstruction from the perturbed pressure.")
+        notes.append("Traced temperature replaced by the ideal-gas reconstruction from the perturbed inputs.")
     elif case.trace.temperature_k is not None:
-        notes.append("Traced temperature kept (no trapped mass); gas-property effects of pressure errors are "
+        notes.append("Traced temperature kept (no trapped mass); gas-property effects of the errors are "
                      "not propagated.")
     if noise_filter is not None:
         notes.append("Noise filter applied to every trace, including the nominal one.")
 
     def run(tdc: float = 0.0, offset: float = 0.0, gain: float = 0.0,
-            noise: FloatArray | None = None) -> dict[str, float]:
+            noise: FloatArray | None = None, varied: EngineCase = case) -> dict[str, float]:
         p = perturb_pressure(theta, p_nominal, tdc_shift_deg=tdc, offset_pa=offset, gain=gain, noise_pa=noise)
         if noise_filter is not None:
             p = np.asarray(noise_filter(theta, p), dtype=np.float64)
-        return _evaluate(_perturbed_case(case, p, drop_temperature), eval_keys, metric_kwargs)
+        return _evaluate(_perturbed_case(varied, p, drop_temperature), eval_keys, metric_kwargs)
 
     nominal = run()
     signed: dict[str, dict[str, float]] = {k: {} for k in metrics}
@@ -409,17 +456,33 @@ def pressure_measurement_uncertainty(
         for k in metrics:
             signed[k][source] = (plus[k] - minus[k]) / 2.0
 
+    input_keys = [k for k in metrics if k in INPUT_METRICS and k not in case.scalars]
+    for name, u in stated.items():
+        if u == 0.0:
+            for k in input_keys:
+                signed[k][name] = 0.0 if math.isfinite(nominal[k]) else math.nan
+            continue
+        below = max(-u, smallest_lambda_change(case)) if name == "lambda_air" else -u
+        plus, minus = (run(varied=perturb_input(case, name, change)) for change in (u, below))
+        for k in input_keys:
+            signed[k][name] = (plus[k] - minus[k]) * u / (u - below)
+        if below > -u:
+            notes.append("Air-excess ratio: rich mixtures of this fuel are not supported, so the sensitivity comes from "
+                         "lambda >= 1, and Monte Carlo draws below 1 are evaluated at 1.")
+    drawn = {name: u for name, u in stated.items() if u > 0.0}
+
     samples: dict[str, list[float]] = {k: [] for k in metrics}
     if n_samples:
         rng = np.random.default_rng(seed)
         for _ in range(n_samples):
-            if trace_perturbed:
+            if trace_perturbed or drawn:
                 noise = rng.normal(0.0, inputs.noise_pa, theta.size) if inputs.noise_pa > 0.0 else None
                 values = run(
                     tdc=float(rng.normal(0.0, inputs.tdc_offset_deg)) if inputs.tdc_offset_deg else 0.0,
                     offset=float(rng.normal(0.0, inputs.pegging_offset_pa)) if inputs.pegging_offset_pa else 0.0,
                     gain=float(rng.normal(0.0, inputs.gain_relative)) if inputs.gain_relative else 0.0,
                     noise=noise,
+                    varied=_draw_inputs(case, drawn, rng),
                 )
             else:
                 values = dict(nominal)
@@ -436,7 +499,7 @@ def pressure_measurement_uncertainty(
         u_lin = math.sqrt(sum(v**2 for v in contrib.values())) if contrib else math.nan
         arr = np.array(samples[k], dtype=np.float64)
         valid = arr[np.isfinite(arr)]
-        if valid.size >= 2:
+        if valid.size >= 2 and (contrib or trace_perturbed):
             std = float(np.std(valid, ddof=1))
             mean = float(np.mean(valid))
             se = std / math.sqrt(2.0 * (valid.size - 1))
@@ -448,7 +511,7 @@ def pressure_measurement_uncertainty(
         )
     return MeasurementUncertaintyResult(
         case_name=case.name, inputs=inputs, metrics=result, n_samples=n_samples, seed=seed, notes=tuple(notes),
-        corrections=corrections,
+        corrections=corrections, analysis_inputs=analysis_inputs,
     )
 
 
@@ -465,56 +528,76 @@ class MeasurementContributions:
     values : Mapping[str, Mapping[str, float]]
         Per metric and source the standard uncertainty with the sign of the sensitivity
         [SI]. The source ``"noise"`` is a Monte Carlo standard deviation and has no sign.
-        Metrics that do not depend on the pressure are left out; an effect of 0 is kept.
+        Metrics on which none of the stated errors acts are left out; an effect of 0 is kept.
     notes : tuple[str, ...]
         Assumptions applied.
+    analysis_inputs : AnalysisInputUncertainty | None
+        Standard uncertainties of the other inputs of the heat-release analysis, if stated.
     """
 
     case_name: str
     inputs: PressureMeasurementUncertainty
     values: Mapping[str, Mapping[str, float]]
     notes: tuple[str, ...] = ()
+    analysis_inputs: AnalysisInputUncertainty | None = None
 
 
 def measurement_contributions(
     case: EngineCase,
-    inputs: PressureMeasurementUncertainty,
+    inputs: PressureMeasurementUncertainty | None = None,
     *,
+    analysis_inputs: AnalysisInputUncertainty | None = None,
     noise_samples: int = 200,
     seed: int | None = 0,
     **metric_kwargs: object,
 ) -> MeasurementContributions:
     """Standard uncertainty of every metric of ``case``, resolved by error source.
 
-    The systematic sources are propagated linearly (two analyses each), noise alone by
-    ``noise_samples`` Monte Carlo trials. Keeping the sources apart allows a comparison to
-    treat an error that two cases share, such as the gain of one transducer, as the same
+    The systematic sources, those of the pressure (``inputs``) and those of the other analysis
+    inputs, are propagated linearly (two analyses each), noise alone by ``noise_samples`` Monte
+    Carlo trials. Keeping the sources apart allows a comparison to treat an error that two cases
+    share, such as the gain of one transducer or the compression ratio of one engine, as the same
     error in both. ``metric_kwargs`` are the settings of
     :func:`combusta.compare.compute_cycle_metrics` and must be those of the comparison.
+
+    Without ``inputs``, only the metrics that depend on the analysis inputs get an uncertainty.
     """
+    pressure = PressureMeasurementUncertainty() if inputs is None else inputs
     values = compute_cycle_metrics(case, **metric_kwargs).values  # type: ignore[arg-type]
-    keys = [k for k, v in values.items()
-            if k not in case.scalars and math.isfinite(v) and depends_on_pressure(k, case)]
-    sources: dict[str, dict[str, float]] = {k: {} for k in keys}
+    known = [k for k, v in values.items() if k not in case.scalars and math.isfinite(v)]
+    keys = [k for k in known if depends_on_pressure(k, case)]
+    varied = [k for k in known if k in INPUT_METRICS]
+    sources: dict[str, dict[str, float]] = {k: {} for k in known}
     notes: list[str] = []
-    if inputs.budget_sources():
-        linear = pressure_measurement_uncertainty(case, replace(inputs, noise_pa=0.0), n_samples=0, metrics=keys,
-                                                  **metric_kwargs)  # type: ignore[arg-type]
-        notes += linear.notes
-        for k in keys:
-            sources[k].update(linear.metrics[k].signed_contributions)
-    if inputs.noise_pa > 0.0:
-        noise = pressure_measurement_uncertainty(case, PressureMeasurementUncertainty(noise_pa=inputs.noise_pa),
+
+    def add(result: MeasurementUncertaintyResult) -> None:
+        notes.extend(n for n in result.notes if n not in notes)
+        for k, metric in result.metrics.items():
+            sources[k].update(metric.signed_contributions)
+
+    if pressure.budget_sources():
+        add(pressure_measurement_uncertainty(case, replace(pressure, noise_pa=0.0), n_samples=0, metrics=keys,
+                                             **metric_kwargs))  # type: ignore[arg-type]
+    if analysis_inputs is not None and analysis_inputs.stated():
+        add(pressure_measurement_uncertainty(case, PressureMeasurementUncertainty(), n_samples=0, metrics=varied,
+                                             analysis_inputs=analysis_inputs, **metric_kwargs))  # type: ignore[arg-type]
+    if pressure.noise_pa > 0.0:
+        noise = pressure_measurement_uncertainty(case, PressureMeasurementUncertainty(noise_pa=pressure.noise_pa),
                                                  n_samples=noise_samples, seed=seed, metrics=keys,
                                                  **metric_kwargs)  # type: ignore[arg-type]
         notes += [n for n in noise.notes if n not in notes]
         notes.append(f"Noise propagated by {noise_samples} Monte Carlo trials without a filter.")
         for k in keys:
             sources[k]["noise"] = noise.metrics[k].mc_std
+    if inputs is None:
+        notes.append("No uncertainty of the pressure measurement stated ([measurement]); it is not part of the result.")
+    unstated = unstated_inputs_note(case, analysis_inputs)
+    if unstated is not None:
+        notes.append(unstated)
     undefined = [k for k, s in sources.items() if not all(math.isfinite(v) for v in s.values())]
     if undefined:
-        notes.append(f"Not defined for every perturbed trace, no measurement uncertainty given: {', '.join(undefined)}.")
+        notes.append(f"Not defined for every perturbed input, no measurement uncertainty given: {', '.join(undefined)}.")
     return MeasurementContributions(
-        case_name=case.name, inputs=inputs, notes=tuple(notes),
+        case_name=case.name, inputs=pressure, notes=tuple(notes), analysis_inputs=analysis_inputs,
         values={k: s for k, s in sources.items() if k not in undefined and s},
     )

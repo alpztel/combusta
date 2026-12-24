@@ -39,8 +39,9 @@ from combusta.plotting.publication_plots import (
     plot_pre_chamber,
     plot_sweep_overview,
 )
+from combusta.input_uncertainty import INPUT_SOURCE_LABELS, AnalysisInputUncertainty, unstated_inputs
 from combusta.measurement import (
-    SOURCE_LABELS,
+    ALL_SOURCE_LABELS,
     FloatArray,
     MeasurementContributions,
     MeasurementUncertaintyResult,
@@ -176,11 +177,14 @@ def _data_checks(
     if scatter:
         warnings.append(f"The [experiment] uncertainty of {', '.join(scatter)} is not part of the significance "
                         "test; only 'combusta validate' uses it.")
-    unused = [item.case.name for item in loaded if item.measurement is not None]
-    if unused and not measurement:
-        hint = "matched reports do not support it" if measurement is None else "add --measurement to include it"
-        warnings.append(f"The [measurement] uncertainty of {', '.join(unused)} is not part of the significance "
-                        f"test; {hint}.")
+    for table, unused in (
+        ("measurement", [item.case.name for item in loaded if item.measurement is not None]),
+        ("input_uncertainty", [item.case.name for item in loaded if item.input_uncertainty is not None]),
+    ):
+        if unused and not measurement:
+            hint = "matched reports do not support it" if measurement is None else "add --measurement to include it"
+            warnings.append(f"The [{table}] uncertainty of {', '.join(unused)} is not part of the significance "
+                            f"test; {hint}.")
     if not measurement and not any(item.uncertainties for item in loaded):
         warnings.append(
             "No numerical uncertainties given: differences cannot be tested for significance."
@@ -239,12 +243,12 @@ def _measurement_section(
     comparison: CaseComparison, contributions: Mapping[str, MeasurementContributions]
 ) -> list[str]:
     """Report section on the combined uncertainty of the differences."""
-    shared = [SOURCE_LABELS[s] for s in comparison.shared_errors]
+    shared = [ALL_SOURCE_LABELS[s] for s in comparison.shared_errors]
     k = comparison.coverage_factor
     lines = [
         "## Uncertainty of the differences", "",
-        f"Numerical uncertainties as declared; measurement uncertainties from the [measurement] tables, expanded with "
-        f"k = {k:g}. Both are combined in quadrature.",
+        f"Numerical uncertainties as declared; measurement uncertainties from the [measurement] and "
+        f"[input_uncertainty] tables, expanded with k = {k:g}. Both are combined in quadrature.",
         ("Treated as one error common to all measured cases: " + ", ".join(shared) + "." if shared
          else "All measurement errors are treated as independent between the cases.") + " Noise is always independent.",
         "", *_difference_uncertainty_table(comparison), "",
@@ -340,7 +344,8 @@ def write_comparison_report(
     figure_format : {"png", "pdf", "svg"}, default="png"
         Figure file format; PDF and SVG are vector formats.
     measurement : bool, default=False
-        Include the ``[measurement]`` tables of the cases in the significance test.
+        Include the ``[measurement]`` and ``[input_uncertainty]`` tables of the cases in the
+        significance test.
     shared_errors, coverage_factor
         See :func:`combusta.compare.compare_cases`; used with ``measurement``.
     noise_samples : int, default=200
@@ -360,16 +365,16 @@ def write_comparison_report(
     if measurement:
         contributions = {
             item.case.name: measurement_contributions(
-                item.case, item.measurement, noise_samples=noise_samples,
+                item.case, item.measurement, analysis_inputs=item.input_uncertainty, noise_samples=noise_samples,
                 combustion_window_deg=combustion_window_deg,
                 gross_window_deg=gross_window_deg,
                 revolutions_per_cycle=revolutions_per_cycle,
                 variable_composition=variable_composition,
             )
-            for item in loaded if item.measurement is not None
+            for item in loaded if item.measurement is not None or item.input_uncertainty is not None
         }
         if not contributions:
-            raise ValueError("No case has a [measurement] table; there is no measurement uncertainty to include.")
+            raise ValueError("No case has a [measurement] or [input_uncertainty] table; there is no measurement uncertainty to include.")
     comparison = compare_cases(
         [item.case for item in loaded],
         baseline=baseline,
@@ -919,6 +924,7 @@ def write_measurement_report(
     out_dir: str | Path,
     *,
     inputs: PressureMeasurementUncertainty | None = None,
+    analysis_inputs: AnalysisInputUncertainty | None = None,
     n_samples: int = 500,
     seed: int | None = 0,
     savgol_window: int | None = None,
@@ -926,16 +932,19 @@ def write_measurement_report(
     gross_window_deg: tuple[float, float] = (-180.0, 180.0),
     revolutions_per_cycle: int = 2,
 ) -> MeasurementReport:
-    """Propagate pressure-measurement errors for a case file and write the uncertainty budget.
+    """Propagate errors of the pressure and of the other analysis inputs for a case file and write the budget.
 
-    ``inputs`` overrides the case file's ``[measurement]`` table. ``savgol_window``
+    ``inputs`` overrides the case file's ``[measurement]`` table, and ``analysis_inputs`` its
+    ``[input_uncertainty]`` table. ``savgol_window``
     applies a zero-phase Savitzky-Golay filter (cubic) of that odd window length to
     every trace, as in the processing of real data.
     """
     loaded = load_case(case_path)
     meas = inputs or loaded.measurement
-    if meas is None:
-        raise ValueError(f"{loaded.case.name}: no measurement uncertainties given ([measurement] or options).")
+    stated = analysis_inputs or loaded.input_uncertainty
+    if meas is None and stated is None:
+        raise ValueError(f"{loaded.case.name}: no measurement uncertainties given ([measurement], [input_uncertainty], or "
+                         "options).")
     noise_filter: NoiseFilter | None = None
     if savgol_window is not None:
         window = savgol_window
@@ -944,7 +953,8 @@ def write_measurement_report(
             return savgol_zero_phase(p, window, 3)
 
     result = pressure_measurement_uncertainty(
-        loaded.case, meas, n_samples=n_samples, seed=seed, noise_filter=noise_filter,
+        loaded.case, meas or PressureMeasurementUncertainty(), n_samples=n_samples, seed=seed, noise_filter=noise_filter,
+        analysis_inputs=stated,
         combustion_window_deg=combustion_window_deg, gross_window_deg=gross_window_deg,
         revolutions_per_cycle=revolutions_per_cycle,
     )
@@ -952,22 +962,28 @@ def write_measurement_report(
     from combusta import __version__
 
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    lines = ["# Pressure-measurement uncertainty", "", f"Generated by Combusta {__version__} on {stamp}.", ""]
+    lines = ["# Uncertainty of the cycle metrics", "", f"Generated by Combusta {__version__} on {stamp}.", ""]
     if loaded.case.is_synthetic:
         lines += ["> [!WARNING]",
                   "> This case contains **synthetic verification data**. The numbers are not engineering results.", ""]
     lines += ["## Case", "", *_provenance_table([loaded]), ""]
-    lines += ["## Inputs (standard uncertainties, normal, independent)", "",
-              f"- TDC phasing: {meas.tdc_offset_deg:g} deg",
-              f"- Pegging offset: {meas.pegging_offset_pa * 1e-5:g} bar",
-              f"- Transducer gain: {meas.gain_relative * 100:g} %",
-              f"- Sample noise: {meas.noise_pa * 1e-5:g} bar"
-              + (f" (filtered with a {savgol_window}-point zero-phase Savitzky-Golay filter)" if savgol_window else ""),
-              "- Thermal shock: " + (f"{meas.thermal_shock.name}, residual rectangular between "
-                                     f"{meas.thermal_shock.residual_low * 100:+g} % and "
-                                     f"{meas.thermal_shock.residual_high * 100:+g} % of gross IMEP"
-                                     if meas.thermal_shock else "not given"),
-              ""]
+    lines += ["## Inputs (standard uncertainties, normal, independent)", ""]
+    if meas is None:
+        lines += ["- Pressure measurement: not given"]
+    else:
+        lines += [f"- TDC phasing: {meas.tdc_offset_deg:g} deg",
+                  f"- Pegging offset: {meas.pegging_offset_pa * 1e-5:g} bar",
+                  f"- Transducer gain: {meas.gain_relative * 100:g} %",
+                  f"- Sample noise: {meas.noise_pa * 1e-5:g} bar"
+                  + (f" (filtered with a {savgol_window}-point zero-phase Savitzky-Golay filter)" if savgol_window else ""),
+                  "- Thermal shock: " + (f"{meas.thermal_shock.name}, residual rectangular between "
+                                         f"{meas.thermal_shock.residual_low * 100:+g} % and "
+                                         f"{meas.thermal_shock.residual_high * 100:+g} % of gross IMEP"
+                                         if meas.thermal_shock else "not given")]
+    for source, u in ({} if stated is None else stated.stated()).items():
+        amount = {"compression_ratio": f"{u:g}", "wall_temperature": f"{u:g} K"}.get(source, f"{u * 100:g} %")
+        lines += [f"- {INPUT_SOURCE_LABELS[source]}: {amount}"]
+    lines += [""]
     lines += ["## Uncertainty budget", "", result.to_markdown(), ""]
     if result.corrections:
         lines += ["The thermal-shock correction is the estimated systematic error of the measured gross-work "
@@ -980,10 +996,12 @@ def write_measurement_report(
         lines += ["## Notes", ""] + [f"- {n}" for n in result.notes] + [""]
     lines += ["## Not included", "",
               ("- Thermal shock of the transducer (an intra-cycle, load-dependent error)."
-               if meas.thermal_shock is None else
+               if meas is None or meas.thermal_shock is None else
                "- Thermal shock in metrics other than gross work (net IMEP, heat release, burn angles, "
                "peak pressure): the correlation describes gross IMEP only."),
-              "- Crank-angle encoder resolution and errors of the declared geometry or volume.",
+              *([f"- Analysis inputs without a stated uncertainty, taken as exact: {', '.join(missing).lower()} "
+                 "([input_uncertainty])."] if (missing := unstated_inputs(loaded.case, stated)) else []),
+              "- Crank-angle encoder resolution and errors of bore, stroke, and connecting rod.",
               "- Cycle-to-cycle variation: combine with the Type A uncertainty of the cycle mean "
               "(`combusta.vv.experimental_uncertainty`).", ""]
     markdown = "\n".join(lines)
@@ -1081,7 +1099,8 @@ def _validation_checks(simulation: LoadedCase, experiment: LoadedCase) -> list[s
                       "experiment; use [measurement] and [experiment].")
     if simulation.pegging is not None:
         checks.append(f"{s.name}: S is evaluated from the mean of {simulation.pegging.trace.n_cycles} cycles.")
-    for name, table in (("measurement", simulation.measurement), ("experiment", simulation.experiment)):
+    for name, table in (("measurement", simulation.measurement), ("input_uncertainty", simulation.input_uncertainty),
+                        ("experiment", simulation.experiment)):
         if table is not None:
             checks.append(f"{s.name}: the [{name}] table is not used for the simulation.")
     return checks
@@ -1102,7 +1121,7 @@ def write_validation_report(
     """Validate a simulation case file against an experiment case file and write the report.
 
     The numerical uncertainty comes from ``[uncertainty]`` of the simulation, the
-    experimental uncertainty from ``[measurement]`` and ``[experiment]`` of the experiment;
+    experimental uncertainty from ``[measurement]``, ``[input_uncertainty]``, and ``[experiment]`` of the experiment;
     see :func:`combusta.case_validation.validate_cases`. Writes ``validation_report.md``
     and ``validation.csv`` to ``out_dir``.
     """
@@ -1118,6 +1137,7 @@ def write_validation_report(
         cycles=recorded,
         numerical_uncertainties=simulation.uncertainties,
         measurement=experiment.measurement,
+        analysis_inputs=experiment.input_uncertainty,
         experiment_uncertainty=experiment.experiment,
         coverage_factor=coverage_factor,
         numerical_coverage_factor=numerical_coverage_factor,
@@ -1378,6 +1398,14 @@ class CalibrationReport:
     table_path: Path | None
 
 
+def _case_uncertainty(item: LoadedCase, common: CalibrationUncertainty) -> CalibrationUncertainty:
+    """``common`` with the values that the case file states itself."""
+    stated = {} if item.input_uncertainty is None else item.input_uncertainty.stated()
+    return replace(common, pressure=item.measurement or common.pressure,
+                   trapped_mass_relative=stated.get("trapped_mass", common.trapped_mass_relative),
+                   wall_temperature_k=stated.get("wall_temperature", common.wall_temperature_k))
+
+
 def write_calibration_report(
     case_paths: Sequence[str | Path],
     out_dir: str | Path,
@@ -1392,14 +1420,14 @@ def write_calibration_report(
 
     The correlation comes from the ``[wall_heat_transfer]`` tables. ``uncertainty`` holds the
     standard uncertainties for all cases; the ``[measurement]`` table of a case, if it has
-    one, replaces the pressure part. The factor is
-    written to ``wall_heat_transfer.toml`` with its origin; the case files are not changed. An
+    one, replaces the pressure part, and its ``[input_uncertainty]`` table the trapped mass and
+    the wall temperature as far as it states them. The factor is written to ``wall_heat_transfer.toml`` with its origin; the case files are not changed. An
     implausible factor is reported but not written unless ``accept_implausible`` is set; a
     table of an earlier run in ``out_dir`` is then removed.
     """
     loaded = tuple(load_case(p) for p in case_paths)
     common = uncertainty or CalibrationUncertainty()
-    inputs = [replace(common, pressure=item.measurement or common.pressure) for item in loaded]
+    inputs = [_case_uncertainty(item, common) for item in loaded]
     result = calibrate_wall_heat_transfer(
         [item.case for item in loaded], uncertainty=inputs, shared_errors=shared_errors,
         combustion_window_deg=combustion_window_deg, gross_window_deg=gross_window_deg)

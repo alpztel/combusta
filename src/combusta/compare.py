@@ -17,14 +17,15 @@ independent numerical errors; when both designs share the same meshing strategy 
 errors are usually positively correlated, which makes this test conservative.
 
 Cases with a measured pressure trace can bring the contributions $s_{i}$ of its error
-sources (:func:`combusta.measurement.measurement_contributions`, standard uncertainties with
+sources and of the other inputs of the analysis, such as the compression ratio and the wall
+heat loss (:func:`combusta.measurement.measurement_contributions`, standard uncertainties with
 the sign of the sensitivity). With the coverage factor $k$,
 
 $$U_\\Delta^2 = U_a^2 + U_b^2 + k^2 \\Big[\\sum_{i\\,\\mathrm{shared}} (s_{a,i} - s_{b,i})^2
   + \\sum_{i\\,\\mathrm{independent}} (s_{a,i}^2 + s_{b,i}^2)\\Big] .$$
 
 A shared source is one error that acts on both cases, such as the gain of the same
-transducer (fully correlated inputs, JCGM 100:2008, Sec. 5.2); noise is always independent.
+transducer or the compression ratio of the same engine (fully correlated inputs, JCGM 100:2008, Sec. 5.2); noise is always independent.
 """
 
 from __future__ import annotations
@@ -48,6 +49,7 @@ from combusta.emissions import (
     specific_emission,
 )
 from combusta.exceptions import PhysicalBoundsError
+from combusta.input_uncertainty import INPUT_FIELDS
 from combusta.signal.filtering import compute_derivative
 from combusta.thermo.heat_release import (
     BurnFractionMetrics,
@@ -873,19 +875,29 @@ def _measurement_of_difference(
 SHAREABLE_ERRORS: Final[Mapping[str, str]] = {
     "tdc": "tdc_offset_deg", "offset": "pegging_offset_pa", "gain": "gain_relative", "thermal_shock": "thermal_shock",
 }
-"""Measurement error sources that several cases can share, and their input."""
+"""Error sources of the pressure measurement that several cases can share, and their input."""
+
+SHARED_ERROR_SOURCES: Final[tuple[str, ...]] = (*SHAREABLE_ERRORS, *INPUT_FIELDS)
+"""All error sources that several cases can share: pressure measurement and other analysis inputs."""
 
 
 def _check_shared_errors(shared: Collection[str], measurement: Mapping[str, MeasurementContributions]) -> None:
-    unknown = sorted(set(shared) - set(SHAREABLE_ERRORS))
+    unknown = sorted(set(shared) - set(SHARED_ERROR_SOURCES))
     if unknown:
-        raise ValueError(f"Error sources {unknown} cannot be shared; choose from {sorted(SHAREABLE_ERRORS)}. "
+        raise ValueError(f"Error sources {unknown} cannot be shared; choose from {sorted(SHARED_ERROR_SOURCES)}. "
                          "Noise differs between recordings.")
     for source in shared:
-        inputs = {name: getattr(m.inputs, SHAREABLE_ERRORS[source]) for name, m in measurement.items()}
+        if source in INPUT_FIELDS:
+            inputs = {name: None if m.analysis_inputs is None else getattr(m.analysis_inputs, INPUT_FIELDS[source])
+                      for name, m in measurement.items()}
+            if inputs and all(v is None for v in inputs.values()):
+                raise ValueError(f"A shared '{source}' error needs its standard uncertainty ({INPUT_FIELDS[source]}), but no "
+                                 "case states one.")
+        else:
+            inputs = {name: getattr(m.inputs, SHAREABLE_ERRORS[source]) for name, m in measurement.items()}
         if len(set(inputs.values())) > 1:
             raise ValueError(f"A shared '{source}' error needs the same standard uncertainty in every case, got "
-                             + ", ".join(f"{n}: {v}" for n, v in inputs.items()) + ".")
+                             + ", ".join(f"{n}: {'not stated' if v is None else v}" for n, v in inputs.items()) + ".")
 
 
 def compare_cases(
@@ -922,9 +934,13 @@ def compare_cases(
         settings. A case may have a numerical uncertainty, a measurement uncertainty, or
         both; a metric is tested when both cases of a difference have at least one.
     shared_errors : Collection[str]
-        Sources among ``"tdc"``, ``"offset"``, ``"gain"``, and ``"thermal_shock"`` that are one
-        and the same error in all cases with a measurement uncertainty. Share a source only
-        if the instrument and its setting did not change between the recordings.
+        Sources of :data:`SHARED_ERROR_SOURCES` that are one and the same error in all cases with
+        a measurement uncertainty: ``"tdc"``, ``"offset"``, ``"gain"``, ``"thermal_shock"``, and the
+        analysis inputs ``"compression_ratio"``, ``"wall_heat_loss"``, ``"wall_temperature"``,
+        ``"trapped_mass"``, and ``"lambda_air"``. Share a pressure error only if the instrument
+        and its setting did not change between the recordings, and an analysis input only if its
+        error is the same in all cases: the compression ratio of one engine, for example, but not
+        that of two pistons.
     coverage_factor : float, default=2.0
         Factor $k$ from standard to expanded measurement uncertainty (2 corresponds to about
         95 % for a normal distribution, as the numerical uncertainties intend).
