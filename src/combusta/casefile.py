@@ -530,8 +530,12 @@ def _wall_heat_transfer(data: Mapping[str, Any], where: str) -> WallHeatTransfer
     w_where = f"{where} [wall_heat_transfer]"
     if "model" not in table:
         raise CaseFileError(f"{w_where}: 'model' is required (\"woschni\" or \"hohenberg\").")
-    model = table.pop("model")
-    return _build(WallHeatTransfer, {"model": model, **_numbers(table, w_where)}, w_where)
+    text = {"model": table.pop("model")}
+    if "origin" in table:
+        text["origin"] = table.pop("origin")
+        if not isinstance(text["origin"], str):
+            raise CaseFileError(f"{w_where}: 'origin' must be a string.")
+    return _build(WallHeatTransfer, {**text, **_numbers(table, w_where)}, w_where)
 
 
 def _measurement(data: Mapping[str, Any], where: str) -> PressureMeasurementUncertainty | None:

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Calibration of the wall heat loss from the fuel energy: `calibrate_wall_heat_transfer` and `combusta calibrate` find the factor on the Woschni or Hohenberg correlation that closes the energy balance of one or more operating points, with its standard uncertainty from fuel mass, combustion efficiency, trapped mass, pressure level, gain, TDC position, and wall temperature, the scatter of the single factors, and the residual of every point. Factors outside 0.5 to 2 are reported and not applied by default. Verified on manufactured cycles; the test on measured engines is open. Part of #75.
+- `origin` of `WallHeatTransfer` and of `[wall_heat_transfer]`: where the multiplier comes from, printed in notes and reports.
+
 ### Documentation
 - Roadmap for version 0.7.0 with 18 issues in five groups; the contribution guide explains the issue labels.
 - Documentation site: new start page with the results of the comparison with measured engines, including the load range in which the energy balance does not close; own colours; new pages for installation, the command line, Python examples, verification, assumptions and limitations, the altitude example, and third-party notices. The contribution guide, code of conduct, security policy, and accessibility statement are now pages of the site, generated from the files in the repository.

@@ -118,7 +118,29 @@ h = 130\,V^{-0.06} P^{0.8} T^{-0.4} \left(\bar S_p + 1.4\right)^{0.8}
 
 A traced wall heat loss is always preferred. Without one, a case can name a correlation (`WallHeatTransfer`, or `[wall_heat_transfer]` in the case file), which is evaluated at the gas temperature of the heat-release analysis. When that temperature is reconstructed from the trapped mass, it depends on $`x_b`$, so the loss is updated in the same fixed-point iteration. For Woschni, $`P_m = P_r (V_r/V)^n`$ with a required exponent $`n`$ and the reference state at a given crank angle, by default the start of the closed cycle.
 
-The constants were fitted to other engines. A multiplier scales $`h`$; its default of 1 means *not calibrated*, and the reports say so. As an indication, on two ANSYS Forte runs of an open-chamber hydrogen engine ($`\lambda = 2`$, 1500 rpm) both correlations gave 25–50 % less wall heat loss than the solver, for wall temperatures of 400–500 K. The gross heat release was then 5–13 % below the value with the solver's own loss, against 19–27 % when the loss was left out. Do not fit the multiplier to the energy balance unless every other loss is known, because the fit then hides them.
+The constants were fitted to other engines. A multiplier scales $`h`$; its default of 1 means *not calibrated*, and the reports say so. As an indication, on two ANSYS Forte runs of an open-chamber hydrogen engine ($`\lambda = 2`$, 1500 rpm) both correlations gave 25–50 % less wall heat loss than the solver, for wall temperatures of 400–500 K. The gross heat release was then 5–13 % below the value with the solver's own loss, against 19–27 % when the loss was left out.
+
+**Calibration from the fuel energy.** The heat-transfer sub-model of a one-zone analysis is calibrated for the engine at hand (Cheung & Heywood, 1993). `calibrate_wall_heat_transfer` uses the First Law of the closed cycle for this: the factor $`C_i`$ of operating point $`i`$ makes the gross heat release equal to the fuel energy that was converted, with the combustion efficiency $`\eta_c`$ from the exhaust gas,
+
+```math
+Q_{g,i}(C_i) = \eta_{c,i}\,E_i, \qquad E_i = m_{f,i}\,Q_\mathrm{LHV}
+```
+
+Over several points, one common factor minimizes the sum of the squared residuals $`r_i(C) = \eta_{c,i} - Q_{g,i}(C)/E_i`$. Because $`Q_g`$ is almost linear in $`C`$, this is a weighted mean,
+
+```math
+C = \sum_i w_i\,C_i, \qquad w_i = \frac{s_i^2}{\sum_j s_j^2}, \qquad s_i = \frac{1}{E_i}\frac{\partial Q_{g,i}}{\partial C}
+```
+
+An input error that changes the converted fuel energy by $`\delta_E`$ and the heat release at a fixed factor by $`\delta_Q`$ changes the factor by $`c = (\delta_E - \delta_Q)/(\partial Q_g/\partial C)`$ (JCGM 100:2008, Sec. 5). Fuel mass, combustion efficiency, trapped mass, pressure level, gain, TDC position, and wall temperature are propagated. An error shared by all points, such as the gain of one transducer, does not average out:
+
+```math
+u^2(C) = \sum_{k\,\mathrm{shared}} \Big(\sum_i w_i c_{i,k}\Big)^2 + \sum_{k\,\mathrm{independent}} \sum_i (w_i c_{i,k})^2
+```
+
+All sources are shared by default. The standard deviation of the single factors is reported separately. Le Guen et al. (2018) found that simple correlations cannot cover a whole engine map with one set of constants when they are calibrated on the compression stroke, and the [measured points](validation.md#energy-balance) need factors from 0.4 to 2.2. A common factor therefore holds at most for the load range of its data. Factors outside 0.5 to 2 (a Combusta heuristic) are reported and not applied by default.
+
+The fit assigns *every* missing joule to the wall. Blow-by, crevices, and errors of the compression ratio, the heating value, or the gas properties are hidden in the factor and are not part of its uncertainty. On a manufactured hydrogen cycle, a compression ratio of 13 instead of 12 raises the factor from 1.40 to 1.49 while the balance still closes. The method is verified on manufactured cycles only: how well a fitted factor predicts a measured point that was not used in the fit has not been tested.
 
 ## 5. Cycle metrics
 
@@ -575,77 +597,79 @@ A cycle can be classified by its gross heat release relative to the median cycle
 3. Brunt, M. F. J., Rai, H., & Emtage, A. L. (1998). The calculation of heat release energy from engine cylinder pressure data. *SAE Technical Paper* 981052. https://doi.org/10.4271/981052
 4. Woschni, G. (1967). A universally applicable equation for the instantaneous heat transfer coefficient in the internal combustion engine. *SAE Technical Paper* 670931. https://doi.org/10.4271/670931
 5. Hohenberg, G. F. (1979). Advanced approaches for heat transfer calculations. *SAE Technical Paper* 790825. https://doi.org/10.4271/790825
-6. Pipitone, E., Beccari, A., & Beccari, S. (2008). Reliable TDC position determination: a comparison of different thermodynamic methods through experimental data and simulations. *SAE Technical Paper* 2008-36-0059. https://doi.org/10.4271/2008-36-0059
-7. Eng, J. A. (2002). Characterization of pressure waves in HCCI combustion. *SAE Technical Paper* 2002-01-2859. https://doi.org/10.4271/2002-01-2859
-8. Turns, S. R. (2012). *An Introduction to Combustion: Concepts and Applications* (3rd ed.). McGraw-Hill.
-9. Toulson, E., Schock, H., & Attard, W. (2010). A review of pre-chamber initiated jet ignition combustion systems. *SAE Technical Paper* 2010-01-2263. https://doi.org/10.4271/2010-01-2263
-10. Brunt, M. F. J., & Emtage, A. L. (1996). Evaluation of IMEP routines and analysis errors. *SAE Technical Paper* 960609. https://doi.org/10.4271/960609
-11. Randolph, A. L. (1990). Methods of processing cylinder-pressure transducer signals to maximize data accuracy. *SAE Technical Paper* 900170. https://doi.org/10.4271/900170
-12. Rai, H. S., Brunt, M. F. J., & Loader, C. P. (1999). Quantification and reduction of IMEP errors resulting from pressure transducer thermal shock in an S.I. engine. *SAE Technical Paper* 1999-01-1329. https://doi.org/10.4271/1999-01-1329
-13. Lee, S., Bae, C., Prucka, R., Fernandes, G., Filipi, Z. S., & Assanis, D. N. (2005). Quantification of thermal shock in a piezoelectric pressure transducer. *SAE Technical Paper* 2005-01-2092. https://doi.org/10.4271/2005-01-2092
-14. da Silva, M. J., de Oliveira, A., & Sodré, J. R. (2019). Analysis of processing methods for combustion pressure measurement in a diesel engine. *Journal of the Brazilian Society of Mechanical Sciences and Engineering*, 41, 282. https://doi.org/10.1007/s40430-019-1785-9
-15. Zhang, Y., & Shen, T. (2017). In-cylinder pressure pegging algorithm based on cyclic polytropic coefficient learning. *International Journal of Automotive Engineering*, 8(2), 79–86. https://doi.org/10.20485/jsaeijae.8.2_79
-16. Žvar Baškovič, U., Vihar, R., Mele, I., & Katrašnik, T. (2017). A new method for simultaneous determination of the TDC offset and the pressure offset in fired cylinders of an internal combustion engine. *Energies*, 10(1), 143. https://doi.org/10.3390/en10010143
+6. Cheung, H. M., & Heywood, J. B. (1993). Evaluation of a one-zone burn-rate analysis procedure using production SI engine pressure data. *SAE Technical Paper* 932749. https://doi.org/10.4271/932749
+7. Le Guen, S., Maiboom, A., Bougrine, S., & Tauzia, X. (2018). Analysis of systematic calibration of heat transfer models on a turbocharged GDI engine operating map. *SAE Technical Paper* 2018-01-0787. https://doi.org/10.4271/2018-01-0787
+8. Pipitone, E., Beccari, A., & Beccari, S. (2008). Reliable TDC position determination: a comparison of different thermodynamic methods through experimental data and simulations. *SAE Technical Paper* 2008-36-0059. https://doi.org/10.4271/2008-36-0059
+9. Eng, J. A. (2002). Characterization of pressure waves in HCCI combustion. *SAE Technical Paper* 2002-01-2859. https://doi.org/10.4271/2002-01-2859
+10. Turns, S. R. (2012). *An Introduction to Combustion: Concepts and Applications* (3rd ed.). McGraw-Hill.
+11. Toulson, E., Schock, H., & Attard, W. (2010). A review of pre-chamber initiated jet ignition combustion systems. *SAE Technical Paper* 2010-01-2263. https://doi.org/10.4271/2010-01-2263
+12. Brunt, M. F. J., & Emtage, A. L. (1996). Evaluation of IMEP routines and analysis errors. *SAE Technical Paper* 960609. https://doi.org/10.4271/960609
+13. Randolph, A. L. (1990). Methods of processing cylinder-pressure transducer signals to maximize data accuracy. *SAE Technical Paper* 900170. https://doi.org/10.4271/900170
+14. Rai, H. S., Brunt, M. F. J., & Loader, C. P. (1999). Quantification and reduction of IMEP errors resulting from pressure transducer thermal shock in an S.I. engine. *SAE Technical Paper* 1999-01-1329. https://doi.org/10.4271/1999-01-1329
+15. Lee, S., Bae, C., Prucka, R., Fernandes, G., Filipi, Z. S., & Assanis, D. N. (2005). Quantification of thermal shock in a piezoelectric pressure transducer. *SAE Technical Paper* 2005-01-2092. https://doi.org/10.4271/2005-01-2092
+16. da Silva, M. J., de Oliveira, A., & Sodré, J. R. (2019). Analysis of processing methods for combustion pressure measurement in a diesel engine. *Journal of the Brazilian Society of Mechanical Sciences and Engineering*, 41, 282. https://doi.org/10.1007/s40430-019-1785-9
+17. Zhang, Y., & Shen, T. (2017). In-cylinder pressure pegging algorithm based on cyclic polytropic coefficient learning. *International Journal of Automotive Engineering*, 8(2), 79–86. https://doi.org/10.20485/jsaeijae.8.2_79
+18. Žvar Baškovič, U., Vihar, R., Mele, I., & Katrašnik, T. (2017). A new method for simultaneous determination of the TDC offset and the pressure offset in fired cylinders of an internal combustion engine. *Energies*, 10(1), 143. https://doi.org/10.3390/en10010143
 
 **Thermochemical data**
 
-17. Gordon, S., & McBride, B. J. (1994). *Computer Program for Calculation of Complex Chemical Equilibrium Compositions and Applications. I. Analysis*. NASA Reference Publication 1311.
-18. McBride, B. J., Zehe, M. J., & Gordon, S. (2002). *NASA Glenn Coefficients for Calculating Thermodynamic Properties of Individual Species*. NASA/TP-2002-211556.
-19. Smith, G. P., Golden, D. M., Frenklach, M., Moriarty, N. W., Eiteneer, B., Goldenberg, M., Bowman, C. T., Hanson, R. K., Song, S., Gardiner, W. C., Lissianski, V. V., & Qin, Z. *GRI-Mech 3.0*. http://combustion.berkeley.edu/gri-mech/
-20. Chase, M. W. (1998). *NIST-JANAF Thermochemical Tables* (4th ed.). Journal of Physical and Chemical Reference Data, Monograph 9.
-21. Ruscic, B., & Bross, D. H. *Active Thermochemical Tables (ATcT)*. Argonne National Laboratory. https://atct.anl.gov
-22. Wieser, M. E., & Berglund, M. (2009). Atomic weights of the elements 2007 (IUPAC Technical Report). *Pure and Applied Chemistry*, 81(11), 2131–2156.
+19. Gordon, S., & McBride, B. J. (1994). *Computer Program for Calculation of Complex Chemical Equilibrium Compositions and Applications. I. Analysis*. NASA Reference Publication 1311.
+20. McBride, B. J., Zehe, M. J., & Gordon, S. (2002). *NASA Glenn Coefficients for Calculating Thermodynamic Properties of Individual Species*. NASA/TP-2002-211556.
+21. Smith, G. P., Golden, D. M., Frenklach, M., Moriarty, N. W., Eiteneer, B., Goldenberg, M., Bowman, C. T., Hanson, R. K., Song, S., Gardiner, W. C., Lissianski, V. V., & Qin, Z. *GRI-Mech 3.0*. http://combustion.berkeley.edu/gri-mech/
+22. Chase, M. W. (1998). *NIST-JANAF Thermochemical Tables* (4th ed.). Journal of Physical and Chemical Reference Data, Monograph 9.
+23. Ruscic, B., & Bross, D. H. *Active Thermochemical Tables (ATcT)*. Argonne National Laboratory. https://atct.anl.gov
+24. Wieser, M. E., & Berglund, M. (2009). Atomic weights of the elements 2007 (IUPAC Technical Report). *Pure and Applied Chemistry*, 81(11), 2131–2156.
 
 **Auto-ignition**
 
-23. Wolfer, H. H. (1938). Der Zündverzug im Dieselmotor. *VDI-Forschungsheft* 392.
-24. Livengood, J. C., & Wu, P. C. (1955). Correlation of autoignition phenomena in internal combustion engines and rapid compression machines. *Fifth Symposium (International) on Combustion*, 347–356. https://doi.org/10.1016/S0082-0784(55)80047-1
-25. Hardenberg, H. O., & Hase, F. W. (1979). An empirical formula for computing the pressure rise delay of a fuel from its cetane number and from the relevant parameters of direct-injection diesel engines. *SAE Technical Paper* 790493. https://doi.org/10.4271/790493
-26. Assanis, D. N., Filipi, Z. S., Fiveland, S. B., & Syrimis, M. (2003). A predictive ignition delay correlation under steady-state and transient operation of a direct injection diesel engine. *Journal of Engineering for Gas Turbines and Power*, 125(2), 450–457. https://doi.org/10.1115/1.1563238
+25. Wolfer, H. H. (1938). Der Zündverzug im Dieselmotor. *VDI-Forschungsheft* 392.
+26. Livengood, J. C., & Wu, P. C. (1955). Correlation of autoignition phenomena in internal combustion engines and rapid compression machines. *Fifth Symposium (International) on Combustion*, 347–356. https://doi.org/10.1016/S0082-0784(55)80047-1
+27. Hardenberg, H. O., & Hase, F. W. (1979). An empirical formula for computing the pressure rise delay of a fuel from its cetane number and from the relevant parameters of direct-injection diesel engines. *SAE Technical Paper* 790493. https://doi.org/10.4271/790493
+28. Assanis, D. N., Filipi, Z. S., Fiveland, S. B., & Syrimis, M. (2003). A predictive ignition delay correlation under steady-state and transient operation of a direct injection diesel engine. *Journal of Engineering for Gas Turbines and Power*, 125(2), 450–457. https://doi.org/10.1115/1.1563238
 
 **Fuel sprays**
 
-27. Hiroyasu, H., & Arai, M. (1990). Structures of fuel sprays in diesel engines. *SAE Technical Paper* 900475. https://doi.org/10.4271/900475
-28. Naber, J. D., & Siebers, D. L. (1996). Effects of gas density and vaporization on penetration and dispersion of diesel sprays. *SAE Technical Paper* 960034. https://doi.org/10.4271/960034
-29. Siebers, D. L. (1999). Scaling liquid-phase fuel penetration in diesel sprays based on mixing-limited vaporization. *SAE Technical Paper* 1999-01-0528. https://doi.org/10.4271/1999-01-0528
-30. Pickett, L. M., Manin, J., Genzale, C. L., Siebers, D. L., Musculus, M. P. B., & Idicheria, C. A. (2011). Relationship between diesel fuel spray vapor penetration/dispersion and local fuel mixture fraction. *SAE International Journal of Engines*, 4(1), 764–799. https://doi.org/10.4271/2011-01-0686
+29. Hiroyasu, H., & Arai, M. (1990). Structures of fuel sprays in diesel engines. *SAE Technical Paper* 900475. https://doi.org/10.4271/900475
+30. Naber, J. D., & Siebers, D. L. (1996). Effects of gas density and vaporization on penetration and dispersion of diesel sprays. *SAE Technical Paper* 960034. https://doi.org/10.4271/960034
+31. Siebers, D. L. (1999). Scaling liquid-phase fuel penetration in diesel sprays based on mixing-limited vaporization. *SAE Technical Paper* 1999-01-0528. https://doi.org/10.4271/1999-01-0528
+32. Pickett, L. M., Manin, J., Genzale, C. L., Siebers, D. L., Musculus, M. P. B., & Idicheria, C. A. (2011). Relationship between diesel fuel spray vapor penetration/dispersion and local fuel mixture fraction. *SAE International Journal of Engines*, 4(1), 764–799. https://doi.org/10.4271/2011-01-0686
 
 **Second-Law analysis**
 
-31. Kotas, T. J. (1995). *The Exergy Method of Thermal Plant Analysis* (reprint ed.). Krieger Publishing.
-32. Caton, J. A. (2000). A review of investigations using the second law of thermodynamics to study internal-combustion engines. *SAE Technical Paper* 2000-01-1081. https://doi.org/10.4271/2000-01-1081
-33. Rakopoulos, C. D., & Giakoumis, E. G. (2006). Second-law analyses applied to internal combustion engines operation. *Progress in Energy and Combustion Science*, 32(1), 2–47.
+33. Kotas, T. J. (1995). *The Exergy Method of Thermal Plant Analysis* (reprint ed.). Krieger Publishing.
+34. Caton, J. A. (2000). A review of investigations using the second law of thermodynamics to study internal-combustion engines. *SAE Technical Paper* 2000-01-1081. https://doi.org/10.4271/2000-01-1081
+35. Rakopoulos, C. D., & Giakoumis, E. G. (2006). Second-law analyses applied to internal combustion engines operation. *Progress in Energy and Combustion Science*, 32(1), 2–47.
 
 **Verification, validation, and uncertainty**
 
-34. Roache, P. J. (1998). *Verification and Validation in Computational Science and Engineering*. Hermosa Publishers.
-35. Celik, I. B., Ghia, U., Roache, P. J., Freitas, C. J., Coleman, H., & Raad, P. E. (2008). Procedure for estimation and reporting of uncertainty due to discretization in CFD applications. *Journal of Fluids Engineering*, 130(7), 078001. https://doi.org/10.1115/1.2960953
-36. ASME (2009). *V&V 20-2009: Standard for Verification and Validation in Computational Fluid Dynamics and Heat Transfer*. American Society of Mechanical Engineers.
-37. JCGM (2008). *JCGM 100:2008 — Evaluation of measurement data: Guide to the expression of uncertainty in measurement*. Joint Committee for Guides in Metrology.
-38. JCGM (2008). *JCGM 101:2008 — Evaluation of measurement data: Supplement 1 to the "Guide to the expression of uncertainty in measurement" — Propagation of distributions using a Monte Carlo method*. Joint Committee for Guides in Metrology.
-39. National Institute of Standards and Technology (2020). *A Summary of Industrial Verification, Validation, and Uncertainty Quantification Procedures in Computational Fluid Dynamics*. NIST IR 8298. https://doi.org/10.6028/NIST.IR.8298
-40. Eça, L., & Hoekstra, M. (2014). A procedure for the estimation of the numerical uncertainty of CFD calculations based on grid refinement studies. *Journal of Computational Physics*, 262, 104–130. https://doi.org/10.1016/j.jcp.2014.01.006
-41. Celik, I., Klein, M., Freitag, M., & Janicka, J. (2006). Assessment measures for URANS/DES/LES: an overview with applications. *Journal of Turbulence*, 7, N48. https://doi.org/10.1080/14685240600794379
-42. Roy, C. J. (2005). Review of code and solution verification procedures for computational simulation. *Journal of Computational Physics*, 205(1), 131–156. https://doi.org/10.1016/j.jcp.2004.10.036
-43. Oberkampf, W. L., & Roy, C. J. (2010). *Verification and Validation in Scientific Computing*. Cambridge University Press.
-44. Stern, F., Wilson, R. V., Coleman, H. W., & Paterson, E. G. (2001). Comprehensive approach to verification and validation of CFD simulations—Part 1: Methodology and procedures. *Journal of Fluids Engineering*, 123, 793–802.
-45. Eça, L., Vaz, G., Toxopeus, S. L., & Hoekstra, M. (2019). Numerical errors in unsteady flow simulations. *Journal of Verification, Validation and Uncertainty Quantification*, 4(2), 021001. https://doi.org/10.1115/1.4043975
-46. Roache, P. J. (2009). *Fundamentals of Verification and Validation*. Hermosa Publishers.
+36. Roache, P. J. (1998). *Verification and Validation in Computational Science and Engineering*. Hermosa Publishers.
+37. Celik, I. B., Ghia, U., Roache, P. J., Freitas, C. J., Coleman, H., & Raad, P. E. (2008). Procedure for estimation and reporting of uncertainty due to discretization in CFD applications. *Journal of Fluids Engineering*, 130(7), 078001. https://doi.org/10.1115/1.2960953
+38. ASME (2009). *V&V 20-2009: Standard for Verification and Validation in Computational Fluid Dynamics and Heat Transfer*. American Society of Mechanical Engineers.
+39. JCGM (2008). *JCGM 100:2008 — Evaluation of measurement data: Guide to the expression of uncertainty in measurement*. Joint Committee for Guides in Metrology.
+40. JCGM (2008). *JCGM 101:2008 — Evaluation of measurement data: Supplement 1 to the "Guide to the expression of uncertainty in measurement" — Propagation of distributions using a Monte Carlo method*. Joint Committee for Guides in Metrology.
+41. National Institute of Standards and Technology (2020). *A Summary of Industrial Verification, Validation, and Uncertainty Quantification Procedures in Computational Fluid Dynamics*. NIST IR 8298. https://doi.org/10.6028/NIST.IR.8298
+42. Eça, L., & Hoekstra, M. (2014). A procedure for the estimation of the numerical uncertainty of CFD calculations based on grid refinement studies. *Journal of Computational Physics*, 262, 104–130. https://doi.org/10.1016/j.jcp.2014.01.006
+43. Celik, I., Klein, M., Freitag, M., & Janicka, J. (2006). Assessment measures for URANS/DES/LES: an overview with applications. *Journal of Turbulence*, 7, N48. https://doi.org/10.1080/14685240600794379
+44. Roy, C. J. (2005). Review of code and solution verification procedures for computational simulation. *Journal of Computational Physics*, 205(1), 131–156. https://doi.org/10.1016/j.jcp.2004.10.036
+45. Oberkampf, W. L., & Roy, C. J. (2010). *Verification and Validation in Scientific Computing*. Cambridge University Press.
+46. Stern, F., Wilson, R. V., Coleman, H. W., & Paterson, E. G. (2001). Comprehensive approach to verification and validation of CFD simulations—Part 1: Methodology and procedures. *Journal of Fluids Engineering*, 123, 793–802.
+47. Eça, L., Vaz, G., Toxopeus, S. L., & Hoekstra, M. (2019). Numerical errors in unsteady flow simulations. *Journal of Verification, Validation and Uncertainty Quantification*, 4(2), 021001. https://doi.org/10.1115/1.4043975
+48. Roache, P. J. (2009). *Fundamentals of Verification and Validation*. Hermosa Publishers.
 
 **Signal processing and interpolation**
 
-47. Savitzky, A., & Golay, M. J. E. (1964). Smoothing and differentiation of data by simplified least squares procedures. *Analytical Chemistry*, 36(8), 1627–1639. https://doi.org/10.1021/ac60214a047
-48. Fornberg, B. (1988). Generation of finite difference formulas on arbitrarily spaced grids. *Mathematics of Computation*, 51(184), 699–706. https://doi.org/10.1090/S0025-5718-1988-0935077-0
-49. Fritsch, F. N., & Carlson, R. E. (1980). Monotone piecewise cubic interpolation. *SIAM Journal on Numerical Analysis*, 17(2), 238–246. https://doi.org/10.1137/0717021
+49. Savitzky, A., & Golay, M. J. E. (1964). Smoothing and differentiation of data by simplified least squares procedures. *Analytical Chemistry*, 36(8), 1627–1639. https://doi.org/10.1021/ac60214a047
+50. Fornberg, B. (1988). Generation of finite difference formulas on arbitrarily spaced grids. *Mathematics of Computation*, 51(184), 699–706. https://doi.org/10.1090/S0025-5718-1988-0935077-0
+51. Fritsch, F. N., & Carlson, R. E. (1980). Monotone piecewise cubic interpolation. *SIAM Journal on Numerical Analysis*, 17(2), 238–246. https://doi.org/10.1137/0717021
 
 **Standards and data sources**
 
-50. ISO 2533:1975. *Standard Atmosphere*. International Organization for Standardization.
-51. ISO 8178-1. *Reciprocating internal combustion engines — Exhaust emission measurement — Part 1: Test-bed measurement systems of gaseous and particulate emissions*. International Organization for Standardization.
-52. U.S. Code of Federal Regulations, Title 40, Part 1065. *Engine-Testing Procedures*.
-53. Thompson, A., & Taylor, B. N. (2008). *Guide for the Use of the International System of Units (SI)*. NIST Special Publication 811.
-54. Engine Combustion Network. Sandia National Laboratories. https://ecn.sandia.gov
-55. Golc, D., Chu, H., Brand, B., Esposito, S., Lehmann, T., Howarth, T., Beeckmann, J., & Pitsch, H. (2026). *Characterization of thermodiffusive instabilities across various hydrogen engine conditions based on numerical and experimental investigations* [Data set]. Zenodo. https://doi.org/10.5281/zenodo.23660663
-56. Burkardt, P., Günther, M., Villforth, J., & Pischinger, S. *Dataset for the publication: Jet-Induced Compression Ignition (JICI)* [Data set]. Zenodo. https://doi.org/10.5281/zenodo.14732518
-57. De Simio, L. (2019). *Dataset for comparison between single and double pilot injection in diesel-natural gas dual fuel engine* [Data set]. Mendeley Data. https://doi.org/10.17632/d8fhndxmtx.1
-58. Lisboa, F. (2026). *Experimental dataset and processing scripts for ultra-lean methane and biogas combustion in an optically accessible single-cylinder engine* [Data set]. Mendeley Data. https://doi.org/10.17632/rg4tyrxv2j.1
+52. ISO 2533:1975. *Standard Atmosphere*. International Organization for Standardization.
+53. ISO 8178-1. *Reciprocating internal combustion engines — Exhaust emission measurement — Part 1: Test-bed measurement systems of gaseous and particulate emissions*. International Organization for Standardization.
+54. U.S. Code of Federal Regulations, Title 40, Part 1065. *Engine-Testing Procedures*.
+55. Thompson, A., & Taylor, B. N. (2008). *Guide for the Use of the International System of Units (SI)*. NIST Special Publication 811.
+56. Engine Combustion Network. Sandia National Laboratories. https://ecn.sandia.gov
+57. Golc, D., Chu, H., Brand, B., Esposito, S., Lehmann, T., Howarth, T., Beeckmann, J., & Pitsch, H. (2026). *Characterization of thermodiffusive instabilities across various hydrogen engine conditions based on numerical and experimental investigations* [Data set]. Zenodo. https://doi.org/10.5281/zenodo.23660663
+58. Burkardt, P., Günther, M., Villforth, J., & Pischinger, S. *Dataset for the publication: Jet-Induced Compression Ignition (JICI)* [Data set]. Zenodo. https://doi.org/10.5281/zenodo.14732518
+59. De Simio, L. (2019). *Dataset for comparison between single and double pilot injection in diesel-natural gas dual fuel engine* [Data set]. Mendeley Data. https://doi.org/10.17632/d8fhndxmtx.1
+60. Lisboa, F. (2026). *Experimental dataset and processing scripts for ultra-lean methane and biogas combustion in an optically accessible single-cylinder engine* [Data set]. Mendeley Data. https://doi.org/10.17632/rg4tyrxv2j.1

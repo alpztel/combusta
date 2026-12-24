@@ -262,6 +262,12 @@ def _toml_value(value: object) -> str:
     return str(value)
 
 
+def wall_heat_transfer_table(model: WallHeatTransfer) -> list[str]:
+    """Lines of the ``[wall_heat_transfer]`` table of a case file."""
+    settings = ((f.name, getattr(model, f.name)) for f in fields(model))
+    return ["[wall_heat_transfer]"] + [f"{k} = {_toml_value(v)}" for k, v in settings if v is not None]
+
+
 def write_case_directory(
     case: EngineCase,
     directory: str | Path,
@@ -383,8 +389,7 @@ def write_case_directory(
         toml += ["", "[pegging]", f"method = {_toml_value(pegging.method)}"]
         toml += [f"{k} = {list(v) if isinstance(v, tuple) else _toml_value(v)}" for k, v in pegging.settings().items()]
     if case.wall_heat_transfer is not None:
-        settings = ((f.name, getattr(case.wall_heat_transfer, f.name)) for f in fields(case.wall_heat_transfer))
-        toml += ["", "[wall_heat_transfer]"] + [f"{k} = {_toml_value(v)}" for k, v in settings if v is not None]
+        toml += ["", *wall_heat_transfer_table(case.wall_heat_transfer)]
     if case.scalars:
         toml += ["", "[scalars]"] + [f"{_toml_value(k)} = {float(v)!r}" for k, v in case.scalars.items()]
     if case.emissions_kg_per_cycle:
