@@ -40,6 +40,7 @@ from numpy.typing import NDArray
 from scipy.integrate import cumulative_trapezoid, trapezoid
 
 from combusta.case import EngineCase
+from combusta.compression import check_compression_line
 from combusta.emissions import (
     combustion_efficiency,
     emission_index,
@@ -114,6 +115,9 @@ MISSING_WALL_LOSS_NOTE: Final[str] = (
 )
 """Note of an analysis without a wall heat-loss trace."""
 
+DEFAULT_COMBUSTION_WINDOW_DEG: Final[tuple[float, float]] = (-40.0, 90.0)
+"""Default window of the mass fraction burned [deg ATDC]."""
+
 
 def metric_keys(case: EngineCase) -> frozenset[str]:
     """Keys that the metrics of ``case`` can have: standard metrics, its emissions, and its scalars."""
@@ -165,7 +169,7 @@ def _mixtures(case: EngineCase) -> tuple[NASAGasMixture, NASAGasMixture | None, 
 def compute_cycle_metrics(
     case: EngineCase,
     *,
-    combustion_window_deg: tuple[float, float] = (-40.0, 90.0),
+    combustion_window_deg: tuple[float, float] = DEFAULT_COMBUSTION_WINDOW_DEG,
     gross_window_deg: tuple[float, float] = (-180.0, 180.0),
     revolutions_per_cycle: int = 2,
     variable_composition: bool = True,
@@ -351,6 +355,14 @@ def compute_cycle_metrics(
     return CycleMetrics(
         case_name=case.name, values=values, heat_release=hrr, burn=burn, notes=tuple(notes)
     )
+
+
+def with_compression_check(
+    metrics: CycleMetrics, case: EngineCase, combustion_window_deg: tuple[float, float] = DEFAULT_COMBUSTION_WINDOW_DEG
+) -> CycleMetrics:
+    """``metrics`` with the note of :func:`combusta.compression.check_compression_line`, if there is one."""
+    note = check_compression_line(case, combustion_start_deg=combustion_window_deg[0])
+    return metrics if note is None else replace(metrics, notes=(*metrics.notes, note))
 
 
 def _closed_part(theta: FloatArray, window_deg: tuple[float, float]) -> slice:
@@ -891,6 +903,9 @@ def compare_cases(
 ) -> CaseComparison:
     """Compare engine cases metric by metric against a baseline case.
 
+    The notes of a case say if its compression line does not fit its compression ratio
+    (:func:`combusta.compression.check_compression_line`).
+
     Parameters
     ----------
     cases : Sequence[EngineCase]
@@ -939,7 +954,9 @@ def compare_cases(
         raise ValueError("coverage_factor must be finite and > 0.")
     _check_shared_errors(shared_errors, contributions)
 
-    metrics = tuple(compute_cycle_metrics(c, **metric_kwargs) for c in cases)  # type: ignore[arg-type]
+    window: tuple[float, float] = metric_kwargs.get("combustion_window_deg", DEFAULT_COMBUSTION_WINDOW_DEG)  # type: ignore[assignment]
+    metrics = tuple(with_compression_check(compute_cycle_metrics(c, **metric_kwargs), c, window)  # type: ignore[arg-type]
+                    for c in cases)
     rows = build_comparison_rows(
         names,
         [m.values for m in metrics],

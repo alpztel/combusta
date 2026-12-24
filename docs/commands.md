@@ -102,5 +102,5 @@ reference_pressure_pa = 1.013e5
 combusta multicycle bench_case --misfire-fraction 0.1 --partial-burn-fraction 0.8 --out cycles
 ```
 
-The report gives the pegging offsets, the statistics of every metric, the numbers of the misfiring and partially burning cycles, and the number of cycles from which the COV of IMEP stays within 3 % of its final value ([Section 15](theory.md#15-multi-cycle-analysis)). The thresholds in the example are illustrative; without thresholds the cycles are not classified. All other commands use the mean cycle of such a case. The [case file reference](case-file.md#pegging) describes the layouts and pegging methods.
+The report gives the pegging offsets, the statistics of every metric, the numbers of the misfiring and partially burning cycles, and the number of cycles from which the COV of IMEP stays within 3 % of its final value ([Section 15](theory.md#15-multi-cycle-analysis)). The thresholds in the example are illustrative; without thresholds the cycles are not classified. A note says if the compression line does not fit the compression ratio of the case ([Section 16](theory.md#16-compression-ratio-from-the-compression-stroke)). All other commands use the mean cycle of such a case. The [case file reference](case-file.md#pegging) describes the layouts and pegging methods.
 
