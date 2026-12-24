@@ -180,6 +180,7 @@ from combusta.prechamber import (
     PreChamberGeometry,
     PreChamberMetrics,
     PreChamberResult,
+    PreChamberWallLoss,
     analyze_pre_chamber,
     critical_pressure_ratio,
     PressureOffsetEstimate,
@@ -187,6 +188,7 @@ from combusta.prechamber import (
     estimate_pressure_offset,
     orifice_mass_flow,
     pre_chamber_metrics,
+    solve_wall_losses,
 )
 from combusta.prechamber_fuelling import (
     PreChamberFuelling,

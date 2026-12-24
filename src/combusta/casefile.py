@@ -64,7 +64,7 @@ from combusta.input_uncertainty import AnalysisInputUncertainty
 from combusta.measurement import PressureMeasurementUncertainty
 from combusta.multicycle import MultiCycleTrace, PeggingResult, PeggingSettings, peg_recording
 from combusta.thermal_shock import THERMAL_SHOCK_CORRELATIONS
-from combusta.prechamber import PreChamberGeometry
+from combusta.prechamber import PreChamberGeometry, PreChamberWallLoss
 from combusta.prechamber_fuelling import PreChamberFuelling
 from combusta.thermo.fuels import (
     DIESEL_SURROGATE,
@@ -113,7 +113,7 @@ _TOP_LEVEL_KEYS: Final[frozenset[str]] = frozenset({
 _TRACE_KEYS: Final[frozenset[str]] = frozenset({"file", "format", "wall_heat_loss_sign", "columns", "cycle"})
 _PRE_CHAMBER_KEYS: Final[frozenset[str]] = frozenset({
     "volume_m3", "orifice_count", "orifice_diameter_m", "discharge_coefficient", "file", "columns",
-    "reference_window_deg", "pressure_offset_uncertainty_pa", "injection",
+    "reference_window_deg", "pressure_offset_uncertainty_pa", "wall_heat_loss_fraction", "wall_temperature_k", "injection",
 })
 
 
@@ -140,6 +140,11 @@ class PreChamberInput:
         traces is estimated and removed; ``None`` leaves the traces unchanged.
     pressure_offset_uncertainty_pa : float | None
         Offset uncertainty [Pa] for which the report gives the change of the results.
+    wall_heat_loss_fraction : float | None
+        Wall heat loss of the pre-chamber divided by its gross heat release [-], if stated instead
+        of a trace (:class:`~combusta.prechamber.PreChamberWallLoss`).
+    wall_temperature_k : float | None
+        Wall temperature of the pre-chamber [K] for that loss.
     injection : PreChamberFuelling | None
         Fuel injected into the pre-chamber; ``None`` if both volumes share one charge.
     """
@@ -152,6 +157,8 @@ class PreChamberInput:
     sha256: str
     reference_window_deg: tuple[float, float] | None = None
     pressure_offset_uncertainty_pa: float | None = None
+    wall_heat_loss_fraction: float | None = None
+    wall_temperature_k: float | None = None
     injection: PreChamberFuelling | None = None
 
 
@@ -493,7 +500,7 @@ def load_case(path: str | Path) -> LoadedCase:
 
     _check_keys(uncertainties, metric_keys(case), f"{where} [uncertainty]")
 
-    pre_chamber = _pre_chamber(data, where, case_file, trace_file, theta, sign)
+    pre_chamber = _pre_chamber(data, where, case_file, trace_file, theta, sign, operating_point.wall_temperature_k)
     if pre_chamber is not None:
         if pre_chamber.injection is not None:
             _check_injection(pre_chamber.injection, operating_point, theta, from_flows, f"{where} [pre_chamber.injection]")
@@ -675,6 +682,7 @@ def _pre_chamber(
     trace_file: Path,
     theta: FloatArray,
     sign: float,
+    cylinder_wall_temperature_k: float | None,
 ) -> PreChamberInput | None:
     """Read the optional ``[pre_chamber]`` table and its signals onto the case grid."""
     table = _table(data, "pre_chamber", where, required=False)
@@ -690,10 +698,19 @@ def _pre_chamber(
     window = table.get("reference_window_deg")
     if window is not None:
         window = _window(window, "reference_window_deg", pc_where)
-    offset_u = _numbers({k: v for k, v in table.items() if k == "pressure_offset_uncertainty_pa"},
-                        pc_where).get("pressure_offset_uncertainty_pa")
+    numbers = _numbers({k: v for k, v in table.items() if k in (
+        "pressure_offset_uncertainty_pa", "wall_heat_loss_fraction", "wall_temperature_k")}, pc_where)
+    offset_u = numbers.get("pressure_offset_uncertainty_pa")
     if offset_u is not None and offset_u < 0.0:
         raise CaseFileError(f"{pc_where}: 'pressure_offset_uncertainty_pa' must be >= 0.")
+    fraction, t_wall = numbers.get("wall_heat_loss_fraction"), numbers.get("wall_temperature_k")
+    if fraction is None and t_wall is not None:
+        raise CaseFileError(f"{pc_where}: 'wall_temperature_k' is used only with 'wall_heat_loss_fraction'.")
+    if fraction is not None:
+        t_wall = cylinder_wall_temperature_k if t_wall is None else t_wall
+        if t_wall is None:
+            raise CaseFileError(f"{pc_where}: 'wall_heat_loss_fraction' needs 'wall_temperature_k' here or in [operating_point].")
+        _build(PreChamberWallLoss, {"fraction": fraction, "wall_temperature_k": t_wall}, pc_where)
     rel = table.get("file")
     pc_file = trace_file if rel is None else (case_file.parent / str(rel)).resolve()
     if not pc_file.is_file():
@@ -722,6 +739,8 @@ def _pre_chamber(
     pressure = on_grid(signals.pressure_pa)
     assert pressure is not None
     wall = on_grid(signals.wall_heat_loss_j_per_deg)
+    if wall is not None and fraction is not None:
+        raise CaseFileError(f"{pc_where}: give the wall heat loss as a column or as 'wall_heat_loss_fraction', not both.")
     return PreChamberInput(
         geometry=geometry,
         pressure_pa=pressure,
@@ -731,6 +750,8 @@ def _pre_chamber(
         sha256=_sha256(pc_file),
         reference_window_deg=window,
         pressure_offset_uncertainty_pa=offset_u,
+        wall_heat_loss_fraction=fraction,
+        wall_temperature_k=t_wall,
         injection=_pre_chamber_injection(table, pc_where),
     )
 
