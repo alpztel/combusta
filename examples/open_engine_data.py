@@ -383,7 +383,7 @@ def compare(root: Path, data_sets: Collection[str] = DATA_SETS) -> tuple[pd.Data
                 at = f"compression ratio {ratio}"
                 values += [_value(CFR, f"fired cycles with burn angles, of {fired.size}, {at}", "cycles", np.isfinite(fired).sum()),
                            _value(CFR, f"motored cycles with burn angles, of {idle.size}, {at}", "cycles", np.isfinite(idle).sum()),
-                           _value(CFR, f"mean CA50 of the fired cycles, {at}", "deg", np.nanmean(fired))]
+                           _value(CFR, f"mean CA50 of the fired cycles, {at}", "deg", float(np.nanmean(fired)))]
             values += cfr_motored(root)
     return pd.DataFrame(rows), pd.DataFrame(values, columns=["data_set", "quantity", "unit", "value"]), arrays
 

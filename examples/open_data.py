@@ -73,7 +73,10 @@ def _get(url: str) -> bytes:
                 return response.read()
         # HTTPError, URLError, and time limits are OSErrors; HTTPException is an answer that breaks off.
         except (OSError, http.client.HTTPException) as error:
-            final = isinstance(error, urllib.error.HTTPError) and error.code < 500 and error.code not in (408, 429)
+            final = False
+            if isinstance(error, urllib.error.HTTPError):
+                error.close()  # it holds the open answer of the server
+                final = error.code < 500 and error.code not in (408, 429)
             if wait is None or final:
                 raise DataNotAvailable(f"{url} cannot be read: {error}") from error
             time.sleep(wait)

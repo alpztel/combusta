@@ -9,6 +9,7 @@ committed results.
 from __future__ import annotations
 
 from collections.abc import Callable
+from email.message import Message
 import hashlib
 import io
 from pathlib import Path
@@ -215,7 +216,7 @@ class _Server:
         self.requests.append(request.full_url)
         answer = self.files[request.full_url]
         if isinstance(answer, int):
-            raise urllib.error.HTTPError(request.full_url, answer, "no", None, None)  # type: ignore[arg-type]
+            raise urllib.error.HTTPError(request.full_url, answer, "no", Message(), io.BytesIO())
         return io.BytesIO(answer)
 
 
