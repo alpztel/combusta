@@ -250,13 +250,36 @@ combusta measurement bench_case --samples 500 --savgol 21 --out meas
 
 The report gives the contribution of each systematic source (linear propagation) and the Monte Carlo standard deviation of all sources including noise. Use `--savgol WINDOW` when the real data are filtered, so that the noise is filtered the same way. The result is the measurement part of the experimental uncertainty; `combusta validate` combines it with the cycle-to-cycle scatter of the [`[experiment]`](#experiment) table.
 
-`combusta compare --measurement` includes this table in the significance test. By default the errors of the cases are independent; `--shared-errors tdc offset gain thermal_shock` names the ones that are the same error in all measured cases, which needs equal values in their tables. `--coverage-factor` (default 2) expands the standard uncertainties, and `--noise-samples` sets the Monte Carlo trials for the noise. The report lists the numerical part, the measurement part, and the uncertainty of every difference. Without `--measurement` the report says that the table was not used.
+`combusta compare --measurement` includes this table in the significance test. By default the errors of the cases are independent; `--shared-errors` names the ones that are the same error in all measured cases, which needs equal values in their tables: `tdc`, `offset`, `gain`, and `thermal_shock` of the pressure measurement, and `compression_ratio`, `wall_heat_loss`, `wall_temperature`, `trapped_mass`, and `lambda_air` of [`[input_uncertainty]`](#input_uncertainty). `--coverage-factor` (default 2) expands the standard uncertainties, and `--noise-samples` sets the Monte Carlo trials for the noise. The report lists the numerical part, the measurement part, and the uncertainty of every difference. Without `--measurement` the report says that the table was not used.
 
 With `thermal_shock`, the report adds the estimated thermal-shock correction of the gross-work metrics (gross IMEP, gross indicated power and efficiency, ISFC) and the residual of the corrected IMEP as a further source, rectangular between the bounds Rai et al. report after correction (Kistler 6123: −1.5 % to +1.4 %; Kistler 6125A: −0.4 % to +0.8 %). The correction is not applied to the nominal values. The correlations were calibrated on one spark-ignition engine at 1000–5000 rpm with flush-mounted transducers and 300-cycle averages; the report notes when a case lies outside that range. For another engine or transducer, calibrate a `ThermalShockImepCorrelation` against a water-cooled reference transducer, as Rai et al. did, and pass it from Python.
 
+### `[input_uncertainty]`
+
+Standard uncertainties of the inputs that the heat-release analysis needs besides the pressure, used by `combusta measurement`, `combusta compare --measurement`, and `combusta validate`. All keys are optional and have no default. A key that is left out means *not stated*: the input is taken as exact, and the reports say so. State an input that is known exactly as 0.
+
+| Key | Unit | Meaning |
+| :--- | :--- | :--- |
+| `compression_ratio` | – | Uncertainty of the compression ratio (0.2 for 12 ± 0.2) |
+| `wall_heat_loss_relative` | – | Relative uncertainty of the wall heat loss: of the multiplier in `[wall_heat_transfer]`, or of the traced loss (0.3 = 30 %) |
+| `wall_temperature_k` | K | Uncertainty of the wall temperature; needs a wall heat-transfer correlation |
+| `trapped_mass_relative` | – | Relative uncertainty of the trapped mass |
+| `lambda_air_relative` | – | Relative uncertainty of $`\lambda`$ in the gas properties |
+
+```toml
+[input_uncertainty]
+compression_ratio = 0.1
+wall_heat_loss_relative = 0.3
+wall_temperature_k = 20.0
+trapped_mass_relative = 0.03
+lambda_air_relative = 0.02
+```
+
+The values are illustrative. Relative uncertainties must be below 0.5, and an uncertainty of an input that the case does not have is an error. They change CA10, CA50, CA90, the combustion duration, the heat release, and the wall heat loss; peak pressure, IMEP, and efficiency do not depend on these inputs ([Section 8](theory.md#8-validation-asme-vv-20)). `combusta calibrate` gives the uncertainty of a calibrated multiplier. The effect of $`\lambda`$ on emissions converted from ppm is not included; it belongs in `[experiment.systematic_uncertainty]`, as does the uncertainty of the fuel mass.
+
 ### `[experiment]`
 
-Uncertainties of the measured values that do not come from the pressure transducer, used by `combusta validate`.
+Uncertainties of the measured values that neither `[measurement]` nor `[input_uncertainty]` contains, used by `combusta validate`.
 
 | Key | Unit | Meaning |
 | :--- | :--- | :--- |

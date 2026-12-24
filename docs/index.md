@@ -39,7 +39,7 @@ python -m pip install combusta
 | Which configuration is better, and is the difference real? | [`combusta compare`](commands.md#inspect-an-export-and-compare-cases) |
 | Is the comparison fair, at the same CA50 or each at its own MBT timing? | [`combusta matched`](commands.md#compare-configurations-at-matched-combustion-phasing) |
 | What does the pre-chamber do? | [`combusta prechamber`](commands.md#analyze-a-pre-chamber-case) |
-| How much does the pressure measurement matter? | [`combusta measurement`](commands.md#estimate-the-uncertainty-from-the-pressure-measurement) |
+| How much do the errors of the pressure, compression ratio, wall loss, and trapped mass matter? | [`combusta measurement`](commands.md#estimate-the-uncertainty-from-the-pressure-measurement) |
 | Does the simulation agree with the experiment (ASME V&V 20)? | [`combusta validate`](commands.md#validate-a-simulation-against-an-experiment) |
 | How repeatable is the engine over many cycles? | [`combusta multicycle`](commands.md#analyze-a-recording-of-many-cycles) |
 | How large is the grid or time-step error? | [Python API](python.md#attach-numerical-uncertainty-from-a-grid-study) |

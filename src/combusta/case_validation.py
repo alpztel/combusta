@@ -9,7 +9,9 @@ $$u_{val}^2 = \\Big(\\frac{U_{num}}{k_{num}}\\Big)^2 + \\sum_i (c_i u_i)^2 + u_B
 * $U_{num}$ is the expanded numerical uncertainty of the simulation (GCI or least squares) and
   $k_{num}$ the factor that turns it into a standard uncertainty.
 * $c_i u_i$ are the systematic errors of the cylinder-pressure measurement
-  (:func:`combusta.measurement.pressure_measurement_uncertainty`).
+  (:func:`combusta.measurement.pressure_measurement_uncertainty`) and of the other inputs of the
+  heat-release analysis of the experiment, such as the compression ratio and the wall heat loss
+  (:class:`combusta.input_uncertainty.AnalysisInputUncertainty`).
 * $u_B$ is a further systematic standard uncertainty of the measured metric, such as the effect
   of the fuel-flow or exhaust-gas measurement.
 * $u(\\bar x)$ is the Type A uncertainty of the mean of the measured cycles. For recorded cycles it is
@@ -33,7 +35,8 @@ single-cycle ratios: they follow from the mean work, and the relative uncertaint
 **Missing information.** A part of $u_{val}$ that was not stated makes $u_{val}$ too small, and the
 test would then report a model error that may not exist. Such metrics are listed with the missing
 part and get no verdict. A part that is negligible has to be stated as 0. Within the
-pressure-measurement uncertainty, error sources left at 0 are named in the notes.
+pressure-measurement uncertainty, error sources left at 0 are named in the notes, and so are the
+inputs of the heat-release analysis without a stated uncertainty: they are taken as exact.
 
 The uncertainty of the simulation inputs is not evaluated ($u_{input} = 0$). The interval
 $E \\pm k\\,u_{val}$ therefore contains the model error together with the effect of input errors.
@@ -49,7 +52,9 @@ from typing import Final
 from combusta.case import EngineCase
 from combusta.compare import METRIC_SPECS, CycleMetrics, compute_cycle_metrics, metric_spec
 from combusta.exceptions import PhysicalBoundsError
+from combusta.input_uncertainty import INPUT_METRICS, AnalysisInputUncertainty, unstated_inputs_note
 from combusta.measurement import (
+    ALL_SOURCE_LABELS,
     CORRECTION_NOT_APPLIED,
     SOURCE_LABELS,
     PressureMeasurementUncertainty,
@@ -74,7 +79,7 @@ fuel mass, the exhaust-gas analysis, or another instrument."""
 
 CONTRIBUTION_LABELS: Final[Mapping[str, str]] = {
     "numerical": "Numerical (simulation)",
-    **SOURCE_LABELS,
+    **ALL_SOURCE_LABELS,
     "systematic": "Other systematic errors",
     "cycle_scatter": "Cycle-to-cycle scatter",
 }
@@ -95,8 +100,8 @@ class ExperimentUncertainty:
     standard_deviation : Mapping[str, float]
         Cycle-to-cycle standard deviation $s$ per metric [SI]; needs ``averaged_cycles``.
     systematic_uncertainty : Mapping[str, float]
-        Systematic standard uncertainty $u_B$ per metric [SI] from sources that the
-        pressure-measurement uncertainty does not contain.
+        Systematic standard uncertainty $u_B$ per metric [SI] from sources that neither the
+        pressure-measurement uncertainty nor the uncertainty of the analysis inputs contains.
     """
 
     averaged_cycles: int | None = None
@@ -304,12 +309,27 @@ def _pressure_part(
     return {k: m.signed_contributions for k, m in budget.metrics.items()}, budget.corrections, notes
 
 
+def _input_part(
+    case: EngineCase, values: Mapping[str, float], inputs: AnalysisInputUncertainty | None, metric_kwargs: Mapping[str, object],
+) -> tuple[dict[str, Mapping[str, float]], list[str]]:
+    """Signed contributions of the analysis inputs other than the pressure, and notes."""
+    unstated = unstated_inputs_note(case, inputs)
+    notes = [] if unstated is None else [unstated]
+    keys = [k for k, v in values.items() if k in INPUT_METRICS and k not in case.scalars and math.isfinite(v)]
+    if inputs is None or not inputs.stated() or not keys:
+        return {}, notes
+    budget = pressure_measurement_uncertainty(case, PressureMeasurementUncertainty(), n_samples=0, metrics=keys,
+                                              analysis_inputs=inputs, **metric_kwargs)  # type: ignore[arg-type]
+    return {k: m.signed_contributions for k, m in budget.metrics.items()}, [*budget.notes, *notes]
+
+
 def validate_cases(
     simulation: EngineCase,
     experiment: EngineCase,
     *,
     numerical_uncertainties: Mapping[str, float] | None = None,
     measurement: PressureMeasurementUncertainty | None = None,
+    analysis_inputs: AnalysisInputUncertainty | None = None,
     experiment_uncertainty: ExperimentUncertainty | None = None,
     cycles: MultiCycleResult | None = None,
     coverage_factor: float = DEFAULT_VALIDATION_COVERAGE_FACTOR,
@@ -328,6 +348,9 @@ def validate_cases(
         :func:`combusta.compare.uncertainty_from_gci` gives it.
     measurement : PressureMeasurementUncertainty | None
         Standard uncertainties of the pressure measurement of the experiment.
+    analysis_inputs : AnalysisInputUncertainty | None
+        Standard uncertainties of the other inputs of the heat-release analysis of the
+        experiment: compression ratio, wall heat loss, wall temperature, trapped mass, lambda.
     experiment_uncertainty : ExperimentUncertainty | None
         Cycle-to-cycle scatter and further systematic uncertainties of the experiment.
         Without ``measurement``, the systematic values must contain the pressure errors too.
@@ -355,6 +378,8 @@ def validate_cases(
     s_metrics = compute_cycle_metrics(simulation, **metric_kwargs)  # type: ignore[arg-type]
     d_metrics = compute_cycle_metrics(experiment, **metric_kwargs)  # type: ignore[arg-type]
     pressure, corrections, notes = _pressure_part(experiment, d_metrics.values, measurement, metric_kwargs)
+    analysis, input_notes = _input_part(experiment, d_metrics.values, analysis_inputs, metric_kwargs)
+    notes += [n for n in input_notes if n not in notes]
     u_num = numerical_uncertainties or {}
     extra = experiment_uncertainty or ExperimentUncertainty()
     u_mean = {k: s / math.sqrt(extra.averaged_cycles or 1) for k, s in extra.standard_deviation.items()}
@@ -388,11 +413,12 @@ def validate_cases(
         spec = metric_spec(key)
         correction = corrections.get(key, 0.0)
         d = value + correction
-        sources = pressure.get(key, {})
+        measured_pressure = pressure.get(key, {})
+        sources = {**measured_pressure, **analysis.get(key, {})}
         missing = [f"no value from the {name}" for name, v in (("simulation", s), ("experiment", d))
                    if not math.isfinite(v)]
         if not missing:
-            missing = _missing_parts(key, u_num, sources, extra, key in u_mean)
+            missing = _missing_parts(key, u_num, sources, bool(measured_pressure), extra, key in u_mean)
         if missing:
             incomplete.append(IncompleteMetric(key, spec.label, spec.display_unit, spec.si_to_display, s, d,
                                                tuple(missing)))
@@ -420,19 +446,19 @@ def validate_cases(
 
 
 def _missing_parts(
-    key: str, u_num: Mapping[str, float], sources: Mapping[str, float], extra: ExperimentUncertainty,
-    scatter_known: bool,
+    key: str, u_num: Mapping[str, float], sources: Mapping[str, float], pressure_known: bool,
+    extra: ExperimentUncertainty, scatter_known: bool,
 ) -> list[str]:
     """The parts of $u_{val}$ that were not stated for metric ``key``."""
     missing = []
     if key not in u_num:
         missing.append("numerical uncertainty ([uncertainty])")
     if not all(math.isfinite(v) for v in sources.values()):
-        missing.append("metric not defined for every disturbed pressure trace")
+        missing.append("metric not defined for every disturbed input")
     if key not in extra.systematic_uncertainty:
         if key not in PRESSURE_METRICS:
             missing.append("systematic errors other than the pressure ([experiment.systematic_uncertainty])")
-        elif not sources:
+        elif not pressure_known:
             missing.append("systematic errors of the pressure ([measurement])")
     if not scatter_known:
         missing.append("cycle scatter ([experiment.standard_deviation])")
