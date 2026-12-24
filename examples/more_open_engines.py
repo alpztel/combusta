@@ -13,12 +13,12 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
-import json
 from pathlib import Path
 
 import numpy as np
 from numpy.typing import NDArray
-from open_engine_data import _get, _store, read_xlsx  # pyrefly: ignore[missing-import]
+from open_data import DataFile, _provide  # pyrefly: ignore[missing-import]
+from open_engine_data import read_xlsx  # pyrefly: ignore[missing-import]
 import pandas as pd
 
 from combusta import (
@@ -39,12 +39,19 @@ from combusta import (
 )
 
 DEERE, SIGMA, MOTORED, KANSAS = "pmc_PMC7711216", "mendeley_zkhcbbgnz8", "mendeley_zbvxn7dpc7", "github_depcik"
-SOURCES = {
-    DEERE: ("https://pmc-oa-opendata.s3.amazonaws.com/PMC7711216.1/", "md5",
-            {"mmc1.xlsx": "407ba75b24519164951ae0e505830f08", "mmc2.xlsx": "9019b894e8b0697e14440ff1066e42fd"}),
-    KANSAS: ("https://raw.githubusercontent.com/depcik/heat-release/036d71c00581c7d82a8174386f4b54023409dae7/", "sha256",
-             {"18.0NM_DME_ULSD_18ESRRaw.txt": "bdf180f4fce17b5c6930f3b6f043b0a2ead9b0c553ffa1d22fa462f22fc61881", "YanmarL100vMotoringv2014.txt": "f0d17ef2953dbb34ecbcb3795d9ed671c4299f6a15706762a2277063198eaa5c"}),
-}
+_PMC = "https://pmc-oa-opendata.s3.amazonaws.com/PMC7711216.1/"
+_MENDELEY = "https://data.mendeley.com/public-files/datasets/"
+_GITHUB = "https://raw.githubusercontent.com/depcik/heat-release/036d71c00581c7d82a8174386f4b54023409dae7/"
+FILES = (
+    DataFile(DEERE, "mmc1.xlsx", 1008113, "426d2ba2cdf4c30bf6691291f7ae7db33b1eee7ca1b79d15cdb4c6c4e37b037b", _PMC + "mmc1.xlsx"),
+    DataFile(DEERE, "mmc2.xlsx", 4097073, "82cf4d385f38c2ff6fd0d6b0aeb527a081963ae4a43c8aeac2f65fabf317f20c", _PMC + "mmc2.xlsx"),
+    DataFile(SIGMA, "Research Data.xlsx", 1535435, "17e6eb65c150da806e2160023886e29a12afc033073d9a9e4d17d841c90ab560",
+             _MENDELEY + "zkhcbbgnz8/files/b3f3d348-9c1c-4dd7-8d92-e90b6d14070b/file_downloaded"),
+    DataFile(MOTORED, "P.xlsx", 421301, "cee83ca3e324ddfd1819a4d0e9fa99284942ebf0c11612a5f10aa65687dd5e0f",
+             _MENDELEY + "zbvxn7dpc7/files/81b625d5-4666-4cf9-8af1-b42e89222974/file_downloaded"),
+    DataFile(KANSAS, "18.0NM_DME_ULSD_18ESRRaw.txt", 2018221, "bdf180f4fce17b5c6930f3b6f043b0a2ead9b0c553ffa1d22fa462f22fc61881", _GITHUB + "18.0NM_DME_ULSD_18ESRRaw.txt"),
+    DataFile(KANSAS, "YanmarL100vMotoringv2014.txt", 1793526, "f0d17ef2953dbb34ecbcb3795d9ed671c4299f6a15706762a2277063198eaa5c", _GITHUB + "YanmarL100vMotoringv2014.txt"),
+)
 MENDELEY_FILES = {SIGMA: "Research Data.xlsx", MOTORED: "P.xlsx"}
 
 DEERE_GEOMETRY = SliderCrankGeometry(bore_m=0.106, stroke_m=0.127, conrod_m=0.203, compression_ratio=17.0)
@@ -66,18 +73,13 @@ VARIATIONS = {"fuel flow 2 %": {"fuel": 1.02}, "trapped mass 10 %": {"mass": 1.1
               "polytropic exponent 0.02": {"exponent": 0.02}, "TDC 0.2 deg": {"tdc": 0.2}, "wall temperature 50 K": {"wall": 50.0}}
 
 
-def download(root: Path) -> None:
-    """Fetch the files from PubMed Central, Mendeley Data, and GitHub."""
-    for record, (address, algorithm, files) in SOURCES.items():
-        (root / record).mkdir(parents=True, exist_ok=True)
-        for name, digest in files.items():
-            print(f"  {_store(root / record / name, address + name, algorithm, digest)}")
-    for record, wanted in MENDELEY_FILES.items():
-        (root / record).mkdir(parents=True, exist_ok=True)
-        for f in json.loads(_get(f"https://data.mendeley.com/public-api/datasets/{record.removeprefix('mendeley_')}"))["files"]:
-            if f["filename"] == wanted:
-                details = f["content_details"]
-                print(f"  {_store(root / record / wanted, details['download_url'], 'sha256', details['sha256_hash'])}")
+def provide(root: Path, *, download: bool) -> None:
+    """Check the files, and if wanted fetch them from PubMed Central, Mendeley Data, and GitHub."""
+    missing: dict[str, str] = {}
+    for file in FILES:
+        _provide(root, file, download, missing)
+    if missing:
+        raise SystemExit("\n".join(f"NOT AVAILABLE: {name}: {reason}" for name, reason in missing.items()))
 
 
 def _numbers(rows: list[dict[int, object]], columns: int) -> np.ndarray:
@@ -264,8 +266,7 @@ def main() -> int:
     parser.add_argument("--download", action="store_true", help="Download the data sets first (about 15 MB).")
     parser.add_argument("--out", type=Path, default=Path("more_open_engines"), help="Output directory.")
     args = parser.parse_args()
-    if args.download:
-        download(args.data)
+    provide(args.data, download=args.download)
     loads = six_cylinder_loads(args.data)
     imep, energy, motored = imep_table(args.data, loads), balance_table(loads), motored_table(args.data)
     yanmar = pd.DataFrame([kansas_point(args.data, shift) for shift in (0.0, 0.4, 2.0)])

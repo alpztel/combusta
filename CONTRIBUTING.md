@@ -107,9 +107,13 @@ Then:
 
 New issues get their type from the form; the maintainer adds the rest. `good first issue` and `help wanted` mark the best places to start.
 
+## Measured engines
+
+The [comparison with measured engines](https://alpztel.github.io/combusta/validation/) needs about 555 MB of data and does not run on pull requests. Start the workflow *Comparison with measured engines* on your branch if a change could move its results (`gh workflow run measured_engines.yml --ref BRANCH`), or run the three scripts named on that page. If the results move for a good reason, accept them with `python examples/check_open_data.py ... --update`, correct the tables of the page, and explain the change in the pull request. `tests/test_56_measured_engine_check.py` checks that the page and the committed results agree.
+
 ## Releases
 
-Combusta follows [Semantic Versioning](https://semver.org/). While the version is 0.x, minor releases may change the public API; such changes are listed in the changelog. A release consists of a version bump in `pyproject.toml`, `src/combusta/__init__.py`, `CITATION.cff`, the README status line and citation, and the supported versions in `SECURITY.md` (`tests/test_31_packaging.py` checks that they agree), a dated changelog section, an annotated `vX.Y.Z` tag, and a GitHub release. Publishing the GitHub release starts the release workflow, which builds and checks the wheel and source distribution, attests their provenance, attaches them to the release, and publishes them to PyPI by trusted publishing (environment `pypi`, no stored token). A version can be uploaded to PyPI only once, so check the release candidate before publishing the release. The PyPI project description is `PYPI_README.md`; keep its links absolute.
+Combusta follows [Semantic Versioning](https://semver.org/). While the version is 0.x, minor releases may change the public API; such changes are listed in the changelog. A release consists of a version bump in `pyproject.toml`, `src/combusta/__init__.py`, `CITATION.cff`, the README status line and citation, and the supported versions in `SECURITY.md` (`tests/test_31_packaging.py` checks that they agree), a dated changelog section, an annotated `vX.Y.Z` tag, and a GitHub release. Publishing the GitHub release starts the release workflow, which builds and checks the wheel and source distribution, attests their provenance, attaches them to the release, and publishes them to PyPI by trusted publishing (environment `pypi`, no stored token). A version can be uploaded to PyPI only once, so check the release candidate before publishing the release. The workflow *Comparison with measured engines* must have passed on the commit that is released (`gh workflow run measured_engines.yml --ref main`); if a data repository did not answer, repeat the run. The PyPI project description is `PYPI_README.md`; keep its links absolute.
 
 ## License
 

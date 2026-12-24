@@ -1,7 +1,7 @@
 """Compare Combusta with published evaluations of five measured engine data sets.
 
     python examples/open_engine_data.py --data DIR --download   # about 250 MB, checksums verified
-    python examples/open_engine_data.py --data DIR              # results.csv and the figure
+    python examples/open_engine_data.py --data DIR              # results.csv, values.csv, and the figure
 
 All data sets are published under CC BY 4.0; ``docs/validation.md`` cites them and discusses the
 results. The published values come from the same pressure traces, so the comparison checks the
@@ -11,22 +11,18 @@ analysis of measured signals, not the pressure measurement.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Iterable
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from collections.abc import Callable, Collection, Iterable
+from concurrent.futures import ProcessPoolExecutor
 import csv
-import hashlib
-import json
 import math
 from pathlib import Path
-import shutil
 import struct
-import subprocess
 from typing import Any
-import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 
 import numpy as np
+from open_data import AVL, CFR, CNR, DATA_MISSING, JICI, RWTH, provide, write_status  # pyrefly: ignore[missing-import]
 import pandas as pd
 
 from combusta import (
@@ -50,65 +46,11 @@ from combusta import (
     verify_tdc_phasing,
 )
 
-RWTH, JICI, CNR, AVL = "zenodo_23660663", "zenodo_14732518", "mendeley_d8fhndxmtx", "mendeley_rg4tyrxv2j"
-CFR = "mendeley_3bgvkdd4t3"
-RWTH_FILES = ("TSN256_operating_points.csv", "IND.zip")
+DATA_SETS = (RWTH, AVL, CNR, JICI, CFR)
 JICI_FILES = ("Figure_3_AFRvar_combustion.csv", "Figure_A1_PressureTraces_RON95E10_AFR2p3.csv",
               "Figure_A1_PressureTraces_RON95E10_AFR2p5.csv")
 CFR_MOTORED = "Dial_250 Motored Trace"
 CFR_FIRED = ("PRF92 RON cycles 001", "PRF95 RON cycles 001", "DIPM85 RON cycles 001")
-CFR_FILES = (f"{CFR_MOTORED}.tdms", *(f"processed{name}.tdms" for name in (CFR_MOTORED, *CFR_FIRED)))
-
-
-# ---------------------------------------------------------------------------- download
-def _get(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": "python-urllib (research data download)"})
-    with urllib.request.urlopen(request, timeout=600) as response:
-        return response.read()
-
-
-def _store(path: Path, url: str, algorithm: str, digest: str) -> str:
-    if not (path.is_file() and hashlib.new(algorithm, path.read_bytes()).hexdigest() == digest):
-        content = _get(url)
-        if hashlib.new(algorithm, content).hexdigest() != digest:
-            raise OSError(f"{path.name}: checksum differs from the one of the repository; try again.")
-        path.write_bytes(content)
-    return path.name
-
-
-def _safe_unzip(archive: Path, target: Path) -> None:
-    with zipfile.ZipFile(archive) as handle:
-        for name in handle.namelist():
-            if not (target / name).resolve().is_relative_to(target.resolve()):
-                raise OSError(f"{archive.name}: unsafe path {name!r}.")
-        handle.extractall(target)
-
-
-def download(root: Path) -> None:
-    """Fetch the data sets from Zenodo and Mendeley Data into ``root`` and unpack them."""
-    jobs: list[tuple[Path, str, str, str]] = []
-    for record, wanted in ((RWTH, RWTH_FILES), (JICI, JICI_FILES)):
-        files = json.loads(_get(f"https://zenodo.org/api/records/{record.removeprefix('zenodo_')}"))["files"]
-        jobs += [(root / record / f["key"], f["links"]["self"], "md5", f["checksum"].removeprefix("md5:"))
-                 for f in files if f["key"] in wanted]
-    for record in (CNR, AVL, CFR):
-        files = json.loads(_get(f"https://data.mendeley.com/public-api/datasets/{record.removeprefix('mendeley_')}"))["files"]
-        jobs += [(root / record / Path(f["filename"]).name, f["content_details"]["download_url"], "sha256",
-                  f["content_details"]["sha256_hash"]) for f in files if f["filename"].endswith((".rar", ".xlsx")) or f["filename"] in CFR_FILES]
-    for path, *_ in jobs:
-        path.parent.mkdir(parents=True, exist_ok=True)
-    with ThreadPoolExecutor(4) as pool:
-        for name in pool.map(lambda job: _store(*job), jobs):
-            print(f"  {name}")
-    _safe_unzip(root / RWTH / "IND.zip", root / RWTH)
-    system_tar = Path("C:/Windows/System32/tar.exe")
-    tar = str(system_tar) if system_tar.is_file() else shutil.which("bsdtar")
-    if tar is None:
-        raise OSError("The CNR archives are RAR files: install bsdtar (libarchive) or unpack them into 'cycles/<name>/'.")
-    for archive in sorted((root / CNR).glob("*.rar")):
-        target = root / CNR / "cycles" / archive.stem
-        target.mkdir(parents=True, exist_ok=True)
-        subprocess.run([tar, "-xf", str(archive), "-C", str(target)], check=True)
 
 
 # ---------------------------------------------------------------------------- readers
@@ -357,7 +299,7 @@ def cfr_recording(args: tuple[Path, str]) -> dict[str, Any]:
             **{f"ca50_{ratio}": r["ca50"] for ratio, r in results.items()}}
 
 
-def cfr_motored(root: Path) -> dict[str, float]:
+def cfr_motored(root: Path) -> list[dict[str, Any]]:
     """Pegging of the raw signal, peak position, and the compression ratio that fits the compression line."""
     properties, channels = read_tdms(root / CFR / f"{CFR_MOTORED}.tdms")
     settings, signal = properties["/'CFR'"], channels["/'CFR'/'Cylinder 1'"].astype(float)
@@ -370,74 +312,91 @@ def cfr_motored(root: Path) -> dict[str, float]:
     reference = np.array([p for key, p in processed.items() if key.startswith("/'Cylinder 1'/")], dtype=float) * 1e3
     mean = pegged.mean_pressure()
     fit = estimate_compression(CFR_ANGLE, mean, cfr_geometry(6.8), window_deg=(-100.0, -15.0))
-    return {"largest pegging difference [Pa]": float(np.abs(pegged.pressure_pa - reference).max()),
-            "peak pressure before TDC [deg]": verify_tdc_phasing(CFR_ANGLE, mean, tolerance_deg=2.0).loss_angle_deg,
-            "compression ratio from the compression line": fit.compression_ratio,
-            "its standard uncertainty for 5 kPa and 0.5 deg": fit.ratio_uncertainty(level_pa=5e3, tdc_deg=0.5),
-            "polytropic exponent": fit.polytropic_exponent}
+    return [_value(CFR, "motored: largest pegging difference", "Pa", float(np.abs(pegged.pressure_pa - reference).max())),
+            _value(CFR, "motored: peak pressure before TDC", "deg", verify_tdc_phasing(CFR_ANGLE, mean, tolerance_deg=2.0).loss_angle_deg),
+            _value(CFR, "motored: compression ratio from the compression line", "-", fit.compression_ratio),
+            _value(CFR, "motored: its standard uncertainty for 5 kPa and 0.5 deg", "-", fit.ratio_uncertainty(level_pa=5e3, tdc_deg=0.5)),
+            _value(CFR, "motored: polytropic exponent", "-", fit.polytropic_exponent)]
 
 
 # ---------------------------------------------------------------------------- comparison
-def _row(engine: str, quantity: str, unit: str, difference: np.ndarray | pd.Series) -> dict[str, Any]:
+def _row(data_set: str, engine: str, quantity: str, unit: str, difference: np.ndarray | pd.Series) -> dict[str, Any]:
     d = np.asarray(difference, dtype=float)
     d = d[np.isfinite(d)]
-    return {"engine": engine, "quantity": quantity, "unit": unit, "n": d.size, "mean_difference": d.mean(),
+    return {"data_set": data_set, "engine": engine, "quantity": quantity, "unit": unit, "n": d.size, "mean_difference": d.mean(),
             "standard_deviation": d.std(ddof=1), "largest_absolute": np.abs(d).max()}
 
 
-def compare(root: Path) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """All differences "Combusta minus published", and the arrays of the figure."""
-    points = pd.read_csv(root / RWTH / "TSN256_operating_points.csv").to_dict("records")
+def _value(data_set: str, quantity: str, unit: str, value: float) -> dict[str, Any]:
+    return {"data_set": data_set, "quantity": quantity, "unit": unit, "value": float(value)}
+
+
+def compare(root: Path, data_sets: Collection[str] = DATA_SETS) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, Any]]:
+    """Differences "Combusta minus published" and single results of the given data sets, and the arrays of the figure."""
     models: dict[str, WallHeatTransfer | None] = {"no wall loss": None, "Hohenberg, uncalibrated": WallHeatTransfer("hohenberg")}
-    rates = cnr_rates(root / CNR / "Maximum pressure rise.xlsx")
-    published = {r[0]: r for r in csv.reader((root / JICI / JICI_FILES[0]).read_text(encoding="latin-1").splitlines()[3:]) if r and r[0]}
     rows: list[dict[str, Any]] = []
+    values: list[dict[str, Any]] = []
+    arrays: dict[str, Any] = {}
     with ProcessPoolExecutor() as pool:
         run: Callable[..., Any] = pool.map
-        rwth = {name: pd.DataFrame(list(run(rwth_point, [(root, p, model, 0.0) for p in points], chunksize=6)))
-                for name, model in models.items()}
-        shifted = {o: pd.DataFrame(list(run(rwth_point, [(root, p, None, o) for p in points], chunksize=6)))
-                   for o in (0.0076, -0.0076)}
-        avl = list(run(avl_sheet, avl_sheets(root / AVL / "Raw_data.xlsx")))
-        cnr = list(run(cnr_condition, [(root / CNR / "cycles" / name, rate) for name, rate in rates.items()]))
-        jici = list(run(jici_point, [root / JICI / name for name in JICI_FILES[1:]]))
-        cfr = list(run(cfr_recording, [(root, name) for name in (CFR_MOTORED, *CFR_FIRED)]))
-    engine = "RWTH hydrogen, 48 points"
-    first = rwth["no wall loss"]
-    rows += [_row(engine, "gross IMEP", "%", first["imep_gross_pct"]), _row(engine, "net IMEP", "%", first["imep_net_pct"])]
-    rows += [_row(engine, f"net IMEP, crank offset {1e3 * o:+.1f} mm", "%", t["imep_net_pct"]) for o, t in shifted.items()]
-    rows.append(_row(engine, "angle of peak pressure", "deg", first["theta_p_max"]))
-    rows += [_row(engine, f"{key.upper()}, {name}", "deg", t[key]) for name, t in rwth.items() for key in ("ca10", "ca50", "ca90")]
-    reference, own = (np.concatenate([sheet[i] for sheet in avl]) for i in (1, 2))
-    rows.append(_row("AVL optical, single cycles", "net IMEP", "mbar", 1e3 * (own - reference)))
-    cov = [100.0 * (o[p > 0.3].std(ddof=1) / o[p > 0.3].mean() - p[p > 0.3].std(ddof=1) / p[p > 0.3].mean()) for _, p, o in avl]
-    rows.append(_row("AVL optical, 7 recordings", "COV of net IMEP, fired cycles", "percentage points", np.array(cov)))
-    engine = "CNR dual fuel, single cycles"
-    rows += [_row(engine, "maximum pressure rise, backward difference", "bar/deg", np.concatenate([c["backward_rate"] for c in cnr])),
-             _row(engine, "CA50 against the published heat release", "deg", np.concatenate([c["ca50"] for c in cnr])),
-             _row("CNR dual fuel, 21 conditions", "maximum pressure rise, Combusta", "%", np.array([c["max_prr_pct"] for c in cnr]))]
-    lines = [next(r for k, r in published.items() if abs(float(k) - lam) < 0.01) for lam in (2.3059, 2.4969)]
-    for key, column, quantity, unit in (("cov", 6, "COV of net IMEP", "percentage points"), ("ca50", 3, "CA50", "deg"),
-                                        ("duration", 5, "burn duration", "deg")):
-        rows.append(_row("RWTH pre-chamber, 2 x 200 cycles", quantity, unit,
-                         np.array([j[key] - float(r[column]) for j, r in zip(jici, lines)])))
-    engine = "CFR, single cycles"
-    gross, net, end = (np.concatenate([c[key] for c in cfr]) for key in ("gross", "net", "end_error"))
-    rows += [_row(engine, "gross IMEP", "mbar", 1e3 * gross), _row(engine, "net IMEP", "mbar", 1e3 * net),
-             _row(engine, "net IMEP, published end error removed", "mbar", 1e3 * (net - end))]
-    for ratio in (6.8, 8.4):
-        fired, idle = (np.concatenate([c[f"ca50_{ratio}"] for c in cfr if c["motored"] == m]) for m in (False, True))
-        print(f"CFR, compression ratio {ratio}: burn angles in {np.isfinite(fired).sum()} of {fired.size} fired and "
-              f"{np.isfinite(idle).sum()} of {idle.size} motored cycles, mean CA50 {np.nanmean(fired):.1f} deg")
-    for c in cfr:
-        k = c["knock"]
-        print(f"{c['name']}, MAPO between {k.band.low_hz * 1e-3:.1f} and {k.band.high_hz * 1e-3:.1f} kHz: median "
-              f"{k.percentile(50.0) / 1e5:.2f} bar, 95th percentile {k.percentile(95.0) / 1e5:.2f} bar, above 1 bar in "
-              f"{100.0 * k.share:.1f} % of the cycles")
-    print("CFR, motored:", ", ".join(f"{k} {v:.3g}" for k, v in cfr_motored(root).items()))
-    detected = sum(c["with_burn_angles"] for c in cnr)
-    print(f"CNR cycles with burn angles: {detected} of {100 * len(cnr)}")
-    return pd.DataFrame(rows), {"rwth": rwth, "avl": (reference, own)}
+        if RWTH in data_sets:
+            points = pd.read_csv(root / RWTH / "TSN256_operating_points.csv").to_dict("records")
+            rwth = {name: pd.DataFrame(list(run(rwth_point, [(root, p, model, 0.0) for p in points], chunksize=6)))
+                    for name, model in models.items()}
+            shifted = {o: pd.DataFrame(list(run(rwth_point, [(root, p, None, o) for p in points], chunksize=6)))
+                       for o in (0.0076, -0.0076)}
+            engine, first = "RWTH hydrogen, 48 points", rwth["no wall loss"]
+            rows += [_row(RWTH, engine, "gross IMEP", "%", first["imep_gross_pct"]), _row(RWTH, engine, "net IMEP", "%", first["imep_net_pct"])]
+            rows += [_row(RWTH, engine, f"net IMEP, crank offset {1e3 * o:+.1f} mm", "%", t["imep_net_pct"]) for o, t in shifted.items()]
+            rows.append(_row(RWTH, engine, "angle of peak pressure", "deg", first["theta_p_max"]))
+            rows += [_row(RWTH, engine, f"{key.upper()}, {name}", "deg", t[key]) for name, t in rwth.items() for key in ("ca10", "ca50", "ca90")]
+            arrays["rwth"] = rwth
+        if AVL in data_sets:
+            avl = list(run(avl_sheet, avl_sheets(root / AVL / "Raw_data.xlsx")))
+            reference, own = (np.concatenate([sheet[i] for sheet in avl]) for i in (1, 2))
+            rows.append(_row(AVL, "AVL optical, single cycles", "net IMEP", "mbar", 1e3 * (own - reference)))
+            cov = [100.0 * (o[p > 0.3].std(ddof=1) / o[p > 0.3].mean() - p[p > 0.3].std(ddof=1) / p[p > 0.3].mean()) for _, p, o in avl]
+            rows.append(_row(AVL, "AVL optical, 7 recordings", "COV of net IMEP, fired cycles", "percentage points", np.array(cov)))
+            arrays["avl"] = reference, own
+        if CNR in data_sets:
+            rates = cnr_rates(root / CNR / "Maximum pressure rise.xlsx")
+            cnr = list(run(cnr_condition, [(root / CNR / "cycles" / name, rate) for name, rate in rates.items()]))
+            engine = "CNR dual fuel, single cycles"
+            rows += [_row(CNR, engine, "maximum pressure rise, backward difference", "bar/deg", np.concatenate([c["backward_rate"] for c in cnr])),
+                     _row(CNR, engine, "CA50 against the published heat release", "deg", np.concatenate([c["ca50"] for c in cnr])),
+                     _row(CNR, "CNR dual fuel, 21 conditions", "maximum pressure rise, Combusta", "%", np.array([c["max_prr_pct"] for c in cnr]))]
+            values.append(_value(CNR, f"cycles with burn angles, of {100 * len(cnr)}", "cycles", sum(c["with_burn_angles"] for c in cnr)))
+        if JICI in data_sets:
+            text = (root / JICI / JICI_FILES[0]).read_text(encoding="latin-1")
+            published = {r[0]: r for r in csv.reader(text.splitlines()[3:]) if r and r[0]}
+            jici = list(run(jici_point, [root / JICI / name for name in JICI_FILES[1:]]))
+            lines = [next(r for k, r in published.items() if abs(float(k) - lam) < 0.01) for lam in (2.3059, 2.4969)]
+            for key, column, quantity, unit in (("cov", 6, "COV of net IMEP", "percentage points"), ("ca50", 3, "CA50", "deg"),
+                                                ("duration", 5, "burn duration", "deg")):
+                rows.append(_row(JICI, "RWTH pre-chamber, 2 x 200 cycles", quantity, unit,
+                                 np.array([j[key] - float(r[column]) for j, r in zip(jici, lines)])))
+        if CFR in data_sets:
+            cfr = list(run(cfr_recording, [(root, name) for name in (CFR_MOTORED, *CFR_FIRED)]))
+            engine = "CFR, single cycles"
+            gross, net, end = (np.concatenate([c[key] for c in cfr]) for key in ("gross", "net", "end_error"))
+            rows += [_row(CFR, engine, "gross IMEP", "mbar", 1e3 * gross), _row(CFR, engine, "net IMEP", "mbar", 1e3 * net),
+                     _row(CFR, engine, "net IMEP, published end error removed", "mbar", 1e3 * (net - end))]
+            for ratio in (6.8, 8.4):
+                fired, idle = (np.concatenate([c[f"ca50_{ratio}"] for c in cfr if c["motored"] == m]) for m in (False, True))
+                at = f"compression ratio {ratio}"
+                values += [_value(CFR, f"fired cycles with burn angles, of {fired.size}, {at}", "cycles", np.isfinite(fired).sum()),
+                           _value(CFR, f"motored cycles with burn angles, of {idle.size}, {at}", "cycles", np.isfinite(idle).sum()),
+                           _value(CFR, f"mean CA50 of the fired cycles, {at}", "deg", float(np.nanmean(fired)))]
+            for c in cfr:
+                k = c["knock"]
+                recording = f"{c['name']}, MAPO"
+                values += [_value(CFR, f"{recording}: lower limit of the band", "kHz", k.band.low_hz / 1e3),
+                           _value(CFR, f"{recording}: upper limit of the band", "kHz", k.band.high_hz / 1e3),
+                           _value(CFR, f"{recording}: median", "bar", k.percentile(50.0) / 1e5),
+                           _value(CFR, f"{recording}: 95th percentile", "bar", k.percentile(95.0) / 1e5),
+                           _value(CFR, f"{recording}: cycles above 1 bar", "%", 100.0 * k.share)]
+            values += cfr_motored(root)
+    return pd.DataFrame(rows), pd.DataFrame(values, columns=["data_set", "quantity", "unit", "value"]), arrays
 
 
 def plot(arrays: dict[str, Any], path: Path) -> None:
@@ -472,14 +431,19 @@ def main() -> int:
     parser.add_argument("--download", action="store_true", help="Download the data sets first (about 250 MB).")
     parser.add_argument("--out", type=Path, default=Path("open_data_validation"), help="Output directory.")
     args = parser.parse_args()
-    if args.download:
-        download(args.data)
-    table, arrays = compare(args.data)
+    missing = provide(args.data, DATA_SETS, download=args.download)
+    available = [name for name in DATA_SETS if name not in missing]
     args.out.mkdir(parents=True, exist_ok=True)
-    table.to_csv(args.out / "results.csv", index=False)
-    plot(arrays, args.out / "open_data_validation.png")
-    print(table.to_string(index=False, float_format=lambda v: f"{v:.3g}" if math.isfinite(v) else "-"))
-    return 0
+    write_status(args.out / "data_sets.csv", DATA_SETS, missing)
+    if available:
+        table, values, arrays = compare(args.data, available)
+        table.to_csv(args.out / "results.csv", index=False)
+        values.to_csv(args.out / "values.csv", index=False)
+        if {"rwth", "avl"} <= arrays.keys():
+            plot(arrays, args.out / "open_data_validation.png")
+        for part in (table, values):
+            print(part.drop(columns="data_set").to_string(index=False, float_format=lambda v: f"{v:.4g}" if math.isfinite(v) else "-"))
+    return DATA_MISSING if missing else 0
 
 
 if __name__ == "__main__":

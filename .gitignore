@@ -63,3 +63,8 @@ benchmarks/*.dat
 
 # MkDocs build output
 site/
+
+# Complete open data sets and results of the comparison with measured engines
+/open_engine_data/
+/open_data_validation/
+/open_energy_balance/

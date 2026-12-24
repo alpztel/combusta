@@ -44,7 +44,17 @@ python examples/make_readme_figures.py
 
 Writes `case_comparison.png`, `matched_sweep.png`, and `prechamber_analysis.png` to `../assets/` with the ordinary report functions, from the example cases, the sweeps of `matched_sweep_demo.py`, and a manufactured pre-chamber cycle. Synthetic data, not engineering results.
 
-## `open_engine_data.py`, `open_energy_balance.py`, `more_open_engines.py`, `marine_gas_engine.py`, and `hydrogen_engine.py` — measured engines
+## `open_engine_data.py`, `open_energy_balance.py`, and `check_open_data.py` — measured engines
+
+```bash
+python examples/open_engine_data.py --data open_engine_data --download       # about 250 MB
+python examples/open_energy_balance.py --data open_engine_data --download    # about 315 MB
+python examples/check_open_data.py open_data_validation open_energy_balance
+```
+
+Compare Combusta with the published evaluations of seven measured engines and check the results against `open_data_expected/`. The page [Comparison with measured engine data](../docs/validation.md) cites the data sets and discusses the results. `open_data.py` downloads the files listed in `open_data_files.csv` and checks them.
+
+## `more_open_engines.py`, `marine_gas_engine.py`, and `hydrogen_engine.py` — further measured engines
 
 ```bash
 python examples/more_open_engines.py --data open_engine_data --download   # about 15 MB
@@ -52,4 +62,4 @@ python examples/marine_gas_engine.py                                      # no d
 python examples/hydrogen_engine.py                                        # no download, excerpt in the repository
 ```
 
-Download open data sets, verify their checksums, and compare Combusta with the published evaluations. [Comparison with measured engine data](../docs/validation.md) cites the sources and discusses the results.
+Compare Combusta with six more engines on the same page. The first downloads its data sets and verifies their checksums. These results are not part of `check_open_data.py`.

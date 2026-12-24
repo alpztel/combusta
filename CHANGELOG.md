@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `estimate_compression` (`CompressionEstimate`): clearance volume and polytropic exponent from the compression stroke, on request also the pressure level and the TDC offset, with standard uncertainties, correlations, and the sensitivity to errors of level and TDC (Klein et al., 2006). The [formulation](docs/theory.md#16-compression-ratio-from-the-compression-stroke) states the bias from wall heat loss and which parameters cannot be determined together. Closes #81.
 - `compare_cases`, `analyze_cycles`, and the reports of `combusta compare` and `combusta multicycle` note when the compression line does not fit the stated compression ratio (`check_compression_line`, a heuristic). No result changes.
 - `combusta matched --measurement` (with `--shared-errors`, `--coverage-factor`, `--noise-samples`) includes the errors of the pressure measurement and of the other analysis inputs in the significance test, with the shift of the matched CA50 or MBT timing that they cause; the report lists the numerical, measurement, and MBT-timing parts. In Python: `build_sweep(measurement=...)`, `compare_matched(shared_errors=..., coverage_factor=...)`, `matched_measurement`. Results without measurement tables are unchanged. Closes #84.
+- Workflow *Comparison with measured engines*, started by hand before a release: it downloads the open data sets, repeats the [comparison with measured engines](docs/validation.md), and checks every result against the committed values in `examples/open_data_expected/`. A data repository that does not answer is reported as such, not as a difference. `examples/check_open_data.py` does the same on your computer.
 
 ### Changed
 - The error for a pressure of 0 Pa or less gives the value and its crank angle and says that a signal without a reference level must be pegged.
@@ -39,8 +40,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `pressure_measurement_uncertainty` gives no Monte Carlo value, instead of 0, for a metric on which none of the stated errors acts.
 - `CycleStatistics` has new required fields; code that creates it directly must be changed.
 - `examples/open_engine_data.py` uses `estimate_compression` instead of its own fit.
+- The two scripts for measured engines check every data file against the checksums in `examples/open_data_files.csv` instead of those the repository states. They go on without a data set that is not available and then end with exit code 3.
 
 ### Fixed
+- [Measured data](docs/validation.md): the largest difference of the net IMEP of the RWTH hydrogen engine is 0.13 %, not 0.14 %; the value had been rounded twice. The result itself has not changed.
 - `compute_gci` judged divergence by R ≥ 1, which holds only for equal refinement ratios. With unequal ratios, converging triplets could be called divergent, so that no uncertainty was given (an exact second-order solution on cell sizes 1, 2, and 2.6), and some diverging triplets were called monotonic and got an uncertainty, or ended in an error about a missing root. The limit is now the R at which the order passes through zero. The order and the GCI values themselves are unchanged. If you used refinement ratios r21 ≠ r32, check the regime again.
 - A metric that is equal in every cycle, such as an input, could be reported as correlated because of the rounding of its mean.
 - [Measured data](docs/validation.md): the range of the CFR compression ratio with plausible errors is 7.1 to 9.6 for the windows that are now stated. The page gave 7.1 to 9.8 without naming the windows.

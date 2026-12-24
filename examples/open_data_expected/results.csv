@@ -1,0 +1,23 @@
+data_set,engine,quantity,unit,n,mean_difference,standard_deviation,largest_absolute
+zenodo_23660663,"RWTH hydrogen, 48 points",gross IMEP,%,48,-0.110895183,0.0229337983,0.171328406
+zenodo_23660663,"RWTH hydrogen, 48 points",net IMEP,%,48,-0.0784815087,0.0224893279,0.134600877
+zenodo_23660663,"RWTH hydrogen, 48 points","net IMEP, crank offset +7.6 mm",%,48,-2.05713683,0.214426214,2.74325011
+zenodo_23660663,"RWTH hydrogen, 48 points","net IMEP, crank offset -7.6 mm",%,48,1.82536224,0.174743135,2.39946731
+zenodo_23660663,"RWTH hydrogen, 48 points",angle of peak pressure,deg,48,0.00709588102,0.0625136574,0.0988227055
+zenodo_23660663,"RWTH hydrogen, 48 points","CA10, no wall loss",deg,48,0.0032517366,0.109972169,0.221808323
+zenodo_23660663,"RWTH hydrogen, 48 points","CA50, no wall loss",deg,48,-0.59443589,0.266620759,1.17568993
+zenodo_23660663,"RWTH hydrogen, 48 points","CA90, no wall loss",deg,48,-7.40736049,1.74233359,10.1900858
+zenodo_23660663,"RWTH hydrogen, 48 points","CA10, Hohenberg, uncalibrated",deg,48,0.228945535,0.118918364,0.445909676
+zenodo_23660663,"RWTH hydrogen, 48 points","CA50, Hohenberg, uncalibrated",deg,48,0.995581805,0.212549402,1.46256139
+zenodo_23660663,"RWTH hydrogen, 48 points","CA90, Hohenberg, uncalibrated",deg,48,2.49890974,0.889438129,5.03936659
+zenodo_14732518,"RWTH pre-chamber, 2 x 200 cycles",COV of net IMEP,percentage points,2,-0.000674588704,0.00529726787,0.00442032274
+zenodo_14732518,"RWTH pre-chamber, 2 x 200 cycles",CA50,deg,2,0.572665872,0.332352493,0.807674573
+zenodo_14732518,"RWTH pre-chamber, 2 x 200 cycles",burn duration,deg,2,-0.962166909,0.0214243102,0.977316184
+mendeley_d8fhndxmtx,"CNR dual fuel, single cycles","maximum pressure rise, backward difference",bar/deg,2100,0.000157619048,0.00622771427,0.019
+mendeley_d8fhndxmtx,"CNR dual fuel, single cycles",CA50 against the published heat release,deg,2100,-1.85687126,0.654081378,4.25750419
+mendeley_d8fhndxmtx,"CNR dual fuel, 21 conditions","maximum pressure rise, Combusta",%,21,-4.59798964,3.3110161,9.43214451
+mendeley_rg4tyrxv2j,"AVL optical, single cycles",net IMEP,mbar,1809,3.500546,2.11507571,9.68030394
+mendeley_rg4tyrxv2j,"AVL optical, 7 recordings","COV of net IMEP, fired cycles",percentage points,7,-0.0451654017,0.0493415336,0.132635293
+mendeley_3bgvkdd4t3,"CFR, single cycles",gross IMEP,mbar,3200,0.00433480515,0.00144044452,0.00734901451
+mendeley_3bgvkdd4t3,"CFR, single cycles",net IMEP,mbar,3200,67.9042046,7.95859886,95.6124367
+mendeley_3bgvkdd4t3,"CFR, single cycles","net IMEP, published end error removed",mbar,3200,0.00468906525,0.00147066921,0.0076902023
