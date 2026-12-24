@@ -108,6 +108,7 @@ from combusta.plotting import (
     plot_case_overlay,
     plot_cycles,
     plot_grid_study,
+    plot_validation_sweep,
     plot_sweep_overview,
     plot_gci_convergence,
     plot_pre_chamber,
@@ -146,6 +147,7 @@ from combusta.case_validation import (
     MetricValidation,
     validate_cases,
 )
+from combusta.validation_sweep import MetricSweep, ValidationPoint, ValidationSweep, validation_sweep
 from combusta.knock import (
     ACOUSTIC_MODES,
     KnockBand,
@@ -204,6 +206,7 @@ from combusta.report import (
     MultiCycleReport,
     PreChamberReport,
     ValidationReport,
+    ValidationSweepReport,
     analyze_case_pre_chamber,
     write_calibration_report,
     write_comparison_report,
@@ -213,6 +216,7 @@ from combusta.report import (
     write_multicycle_report,
     write_pre_chamber_report,
     write_validation_report,
+    write_validation_sweep_report,
 )
 from combusta.signal.filtering import (
     butterworth_zero_phase,
@@ -375,9 +379,16 @@ __all__ = [
     "ValidationReport",
     "validate_cases",
     "write_validation_report",
+    "MetricSweep",
+    "ValidationPoint",
+    "ValidationSweep",
+    "ValidationSweepReport",
+    "validation_sweep",
+    "write_validation_sweep_report",
     "MultiCycleReport",
     "plot_cycles",
     "plot_grid_study",
+    "plot_validation_sweep",
     "write_multicycle_report",
     "AnalysisInputUncertainty",
     "perturb_input",

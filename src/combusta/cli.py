@@ -1,5 +1,5 @@
-"""Command-line interface: ``combusta inspect``, ``compare``, ``matched``, ``prechamber``, ``measurement``, ``validate``, ``multicycle``,
-``calibrate``, ``grid``.
+"""Command-line interface: ``combusta inspect``, ``compare``, ``matched``, ``prechamber``, ``measurement``, ``validate``,
+``validate-sweep``, ``multicycle``, ``calibrate``, ``grid``.
 
 ``combusta inspect FILE`` lists the columns of a CSV export, their units, and the
 canonical fields they are matched to; use it on the first file of a new format and
@@ -26,6 +26,10 @@ of compression ratio, wall heat loss, wall temperature, trapped mass, and air-ex
 ASME V&V 20: comparison error, validation uncertainty with the origin of every part, and the
 metrics for which information is missing (see :mod:`combusta.case_validation`).
 
+``combusta validate-sweep --simulations CASE ... --experiments CASE ...`` does this at several operating
+points, matched by the ``validation_point`` key of the case files, and gives the mean and the slope of the
+comparison error over the varied quantity (see :mod:`combusta.validation_sweep`).
+
 ``combusta multicycle CASE`` analyzes a recording of many cycles: pegging as stated in the case
 file, statistics, misfire classification, and convergence of the COV (see :mod:`combusta.multicycle`),
 on request also knock statistics (see :mod:`combusta.knock`).
@@ -48,6 +52,8 @@ import sys
 
 from combusta.calibration import CALIBRATION_SOURCES, CalibrationUncertainty
 from combusta.exceptions import CombustaError
+from combusta.measurement import ALL_SOURCE_LABELS
+from combusta.validation_sweep import SWEEP_QUANTITIES
 
 
 def _inspect(args: argparse.Namespace) -> int:
@@ -198,6 +204,28 @@ def _validate(args: argparse.Namespace) -> int:
         for w in report.warnings:
             print(f"  - {w}")
     print(f"\nWrote {report.report_path}, {report.metrics_path}")
+    return 0
+
+
+def _validate_sweep(args: argparse.Namespace) -> int:
+    from combusta.report import write_validation_sweep_report
+
+    report = write_validation_sweep_report(
+        args.simulations, args.experiments, args.out,
+        over=args.over, independent_errors=args.independent_errors,
+        coverage_factor=args.coverage_factor, numerical_coverage_factor=args.numerical_coverage_factor,
+        figure=not args.no_figure, figure_format=args.figure_format,
+        combustion_window_deg=(float(args.combustion_window[0]), float(args.combustion_window[1])),
+        gross_window_deg=(float(args.gross_window[0]), float(args.gross_window[1])),
+        revolutions_per_cycle=int(args.revolutions),
+    )
+    print(report.sweep.to_markdown())
+    if report.warnings:
+        print("\nData checks:")
+        for w in report.warnings:
+            print(f"  - {w}")
+    written = [p for p in (report.report_path, report.metrics_path, report.trends_path, report.figure_path) if p is not None]
+    print("\nWrote " + ", ".join(map(str, written)))
     return 0
 
 
@@ -403,6 +431,29 @@ def build_parser() -> argparse.ArgumentParser:
     p_v.add_argument("--revolutions", type=int, choices=(1, 2), default=2)
     p_v.set_defaults(func=_validate)
 
+    p_s = sub.add_parser("validate-sweep", help="Validate a simulation at several operating points.")
+    p_s.add_argument("--simulations", nargs="+", type=Path, required=True, metavar="CASE",
+                     help="case.toml files or directories of the simulation, each with a validation_point.")
+    p_s.add_argument("--experiments", nargs="+", type=Path, required=True, metavar="CASE",
+                     help="case.toml files or directories of the experiment with the same validation_point keys.")
+    p_s.add_argument("--over", choices=(*SWEEP_QUANTITIES, "imep_gross"), metavar="QUANTITY",
+                     help="Varied quantity (default: the only input that differs between the experiments): "
+                          f"{', '.join([*SWEEP_QUANTITIES, 'imep_gross'])}.")
+    p_s.add_argument("--independent-errors", nargs="+", default=[], choices=tuple(ALL_SOURCE_LABELS), metavar="SOURCE",
+                     help="Errors of the experiment that differ from point to point (default: all are common to all "
+                          f"points): {', '.join(ALL_SOURCE_LABELS)}.")
+    p_s.add_argument("--out", type=Path, default=Path("combusta_validation_sweep"), help="Output directory.")
+    p_s.add_argument("--coverage-factor", type=float, default=2.0, metavar="K",
+                     help="Factor k of the model-error interval E +/- k u_val (default 2).")
+    p_s.add_argument("--numerical-coverage-factor", type=float, default=1.15, metavar="K",
+                     help="Factor from the expanded numerical uncertainty to the standard one (default 1.15).")
+    p_s.add_argument("--combustion-window", nargs=2, type=float, default=(-40.0, 90.0), metavar=("START", "END"))
+    p_s.add_argument("--gross-window", nargs=2, type=float, default=(-180.0, 180.0), metavar=("START", "END"))
+    p_s.add_argument("--revolutions", type=int, choices=(1, 2), default=2)
+    p_s.add_argument("--no-figure", action="store_true", help="Do not write the figure.")
+    _add_figure_format(p_s)
+    p_s.set_defaults(func=_validate_sweep)
+
     p_c = sub.add_parser("multicycle", help="Statistics of a recording with many cycles.")
     p_c.add_argument("case", type=Path, help="case.toml with trace format csv_cycles, or its directory.")
     p_c.add_argument("--out", type=Path, default=Path("combusta_multicycle"), help="Output directory.")
@@ -502,6 +553,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.cases = expand_case_patterns(args.cases)
         except FileNotFoundError as exc:
             parser.error(str(exc))
+    if getattr(args, "command", None) == "validate-sweep":
+        try:
+            args.simulations, args.experiments = map(expand_case_patterns, (args.simulations, args.experiments))
+        except FileNotFoundError as exc:
+            parser.error(str(exc))
+        if min(len(args.simulations), len(args.experiments)) < 2:
+            parser.error("validate-sweep needs at least two simulations and two experiments.")
     if getattr(args, "command", None) == "compare" and len(args.cases) < 2:
         parser.error("compare needs at least two cases.")
     if getattr(args, "command", None) == "matched" and len(args.cases) < 4:
