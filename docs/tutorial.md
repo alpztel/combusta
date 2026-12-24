@@ -176,6 +176,10 @@ Before using a number from a report, check four things:
 3. **Provenance** names the trace files you meant, by SHA-256.
 4. The synthetic-data warning is gone once you use real data.
 
+## With measured data
+
+The [second tutorial](tutorial-measured-data.md) works with recordings of two engines: pressure level, valve timings, a geometry that does not fit, and an energy balance that does not close.
+
 ## With real CFD data
 
 Replace step 1 with your exports. Decide on the outputs before the runs ([CFD output checklist](forte-output-checklist.md)), write a `case.toml` per run, and check the column mapping with `inspect`. The remaining steps are the same. Keep solver output out of public repositories; only derived results belong there.

@@ -74,7 +74,7 @@ Combusta is alpha software. The wall heat-loss correlations are not calibrated, 
 
 ## Where to go next
 
-- **New here:** the [tutorial](tutorial.md) runs the whole workflow on synthetic data.
+- **New here:** the [tutorial](tutorial.md) runs the whole workflow on synthetic data; the [second one](tutorial-measured-data.md) takes two measured recordings from the raw table to the energy balance.
 - **You have data:** describe it in a [case file](case-file.md).
 - **You plan a simulation:** the [CFD output checklist](forte-output-checklist.md) lists the outputs the analysis needs.
 - **You want to check an equation:** the [mathematical formulation](theory.md) gives each one with its source.

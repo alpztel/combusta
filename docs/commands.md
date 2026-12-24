@@ -19,7 +19,7 @@ Files of the same name in the output directory are overwritten.
 
 ## Inspect an export and compare cases
 
-The [tutorial](tutorial.md) walks through the whole workflow on manufactured data: generating cases, a grid uncertainty, a comparison, matched-CA50 and MBT sweeps, a pre-chamber case, and the measurement uncertainty. Every command in it is executed by the test suite.
+The [tutorial](tutorial.md) walks through the whole workflow on manufactured data: generating cases, a grid uncertainty, a comparison, matched-CA50 and MBT sweeps, a pre-chamber case, and the measurement uncertainty. Every command in it is executed by the test suite. A [second tutorial](tutorial-measured-data.md) uses measured recordings with `inspect`, `multicycle`, `measurement`, `compare`, and `calibrate`.
 
 Each engine case is a directory with its trace file and a `case.toml` that states geometry, operating point, and how to read the trace ([format reference](case-file.md)). Two manufactured example cases are included:
 

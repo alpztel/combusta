@@ -54,6 +54,7 @@ nav:
   - Guide:
       - Installation: installation.md
       - Tutorial: tutorial.md
+      - "Tutorial: measured recordings": tutorial-measured-data.md
       - Command line: commands.md
       - Python API by example: python.md
       - Case files: case-file.md

@@ -122,6 +122,7 @@ For your own data, follow the [tutorial](docs/tutorial.md) and the [case-file re
 | Topic | Page |
 | :--- | :--- |
 | Whole workflow on synthetic data | [Tutorial](docs/tutorial.md) |
+| Measured recordings, from the raw table to the energy balance | [Tutorial: measured recordings](docs/tutorial-measured-data.md) |
 | Commands and Python examples | [Command line](docs/commands.md), [Python API by example](docs/python.md) |
 | Input format | [Case files](docs/case-file.md), [CFD output checklist](docs/forte-output-checklist.md) |
 | Equations and references | [Mathematical formulation](docs/theory.md) |
