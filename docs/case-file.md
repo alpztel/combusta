@@ -121,7 +121,7 @@ Recirculated and residual gas are burned gas of the same fuel and λ ([Section 2
 | Key | Default | Meaning |
 | :--- | :--- | :--- |
 | `file` | – | Trace file, relative to the case file. |
-| `format` | `forte_thermo` | `forte_thermo`: ANSYS Forte cylinder-average table; crank angle, pressure, and volume are required. `converge_thermo`: CONVERGE `thermo.out` or `thermo_region<n>.out`, see [below](#converge-output). `csv`: generic crank-angle table (test bench, 1D model); only crank angle and pressure are required, volume comes from the geometry when absent. `csv_cycles`: recording of many cycles, see [below](#recordings-of-many-cycles); needs a [`[pegging]`](#pegging) table. |
+| `format` | `forte_thermo` | `forte_thermo`: ANSYS Forte cylinder-average table; crank angle, pressure, and volume are required. `converge_thermo`: CONVERGE `thermo.out` or `thermo_region<n>.out`, see [below](#converge-output). `csv`: generic crank-angle table (test bench, 1D model); only crank angle and pressure are required, volume comes from the geometry when absent; a pressure without a reference level needs a [`[pegging]`](#pegging) table. `csv_cycles`: recording of many cycles, see [below](#recordings-of-many-cycles); needs a [`[pegging]`](#pegging) table. |
 | `wall_heat_loss_sign` | `1.0` | `+1` if the file reports heat leaving the gas as positive, `-1` if as negative. Combusta uses positive = heat leaving the gas. Not used with `csv_cycles` and `converge_thermo`. |
 | `cycle` | – | `converge_thermo` only: engine cycle to read, with firing TDC at 720 × `cycle` deg. Required if the file contains more than one firing TDC. |
 
@@ -182,7 +182,7 @@ The case holds the mean of the pegged cycles, which `compare`, `matched`, and `m
 
 ### `[pegging]`
 
-How the absolute pressure level of every cycle is set ([Section 15](theory.md#15-multi-cycle-analysis)). Required with `csv_cycles`; there is no default method and no default reference.
+How the absolute pressure level of every cycle is set ([Section 15](theory.md#15-multi-cycle-analysis)). Required with `csv_cycles`; there is no default method and no default reference. With `csv`, the table is optional and pegs the single trace of the file, for example a published mean of many cycles. Without it, the pressure counts as absolute.
 
 | `method` | Required keys | Optional keys |
 | :--- | :--- | :--- |
@@ -198,7 +198,7 @@ window_deg = [-100.0, -40.0]
 polytropic_exponent = 1.32
 ```
 
-A key that the method does not use is rejected, and so is a pegged pressure of 0 Pa or less.
+The polytropic method uses the volume of `[geometry]`, so its result depends on the compression ratio. A key that the method does not use is rejected, and so is a pegged pressure of 0 Pa or less.
 
 ### `[scalars]`
 

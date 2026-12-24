@@ -246,7 +246,7 @@ class TestCaseFile:
         ("reference_pressure_pa = 100000.0", "reference_pressure = 1.0", "reference_pressure"),
         ("reference_pressure_pa = 100000.0", 'reference_pressure_pa = "p_im"', "reference_pressure_pa"),
         ("reference_pressure_pa = 100000.0", "reference_pressure_pa = 1000.0\nreference_angle_deg = -120.0", r"<= 0 Pa.*101"),
-        ('format = "csv_cycles"', 'format = "csv"', "csv_cycles"),
+        ('format = "csv_cycles"', 'format = "forte_thermo"', "csv_cycles"),
         ("[pegging]", "[pre_chamber]\nvolume_m3 = 1.0e-6\n\n[pegging]", "pre_chamber"),
         ('format = "csv_cycles"', 'format = "csv_cycles"\nwall_heat_loss_sign = -1.0', "wall_heat_loss_sign"),
     ])

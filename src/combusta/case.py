@@ -219,7 +219,12 @@ class CycleTrace:
             if not np.all(np.isfinite(arr)):
                 raise PhysicalBoundsError(f"{name} contains non-finite values.")
             if positive and np.any(arr <= 0.0):
-                raise PhysicalBoundsError(f"{name} must be strictly positive.")
+                low = int(np.argmin(arr))
+                message = f"{name} must be strictly positive; the smallest value is {arr[low]:.4g} at {theta[low]:g} deg."
+                if name == "pressure_pa":
+                    message += (" An absolute pressure is needed. The signal of a piezoelectric transducer has no reference level: "
+                                "peg it first, with peg_single_trace or the [pegging] table of a case file.")
+                raise PhysicalBoundsError(message)
             return arr
 
         object.__setattr__(self, "pressure_pa", checked(self.pressure_pa, "pressure_pa", positive=True))

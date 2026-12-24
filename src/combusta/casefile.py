@@ -47,7 +47,7 @@ import tomllib
 from typing import Any, Final, TypeAlias
 
 import numpy as np
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 
 from combusta.case import CycleTrace, EngineCase, OperatingPoint
 from combusta.case_validation import ExperimentUncertainty
@@ -62,7 +62,7 @@ from combusta.io.table import ColumnSpec
 from combusta.io.trace_csv import TRACE_FIELDS, parse_trace_csv
 from combusta.input_uncertainty import AnalysisInputUncertainty
 from combusta.measurement import PressureMeasurementUncertainty
-from combusta.multicycle import MultiCycleTrace, PeggingResult, PeggingSettings, peg_recording
+from combusta.multicycle import MultiCycleTrace, PeggedTrace, PeggingResult, PeggingSettings, peg_recording, peg_single_trace
 from combusta.thermal_shock import THERMAL_SHOCK_CORRELATIONS
 from combusta.prechamber import PreChamberGeometry
 from combusta.thermo.fuels import (
@@ -313,7 +313,7 @@ def load_case(path: str | Path) -> LoadedCase:
     The trace file path is resolved relative to the case file. Trace format
     ``"forte_thermo"`` uses :func:`~combusta.io.forte_parser.parse_thermo_csv` (volume
     required), format ``"csv"`` uses :func:`~combusta.io.trace_csv.parse_trace_csv`
-    (volume optional; taken from the geometry when absent), and format ``"converge_thermo"``
+    (volume optional; taken from the geometry when absent; pegged if ``[pegging]`` is given), and format ``"converge_thermo"``
     uses :func:`~combusta.io.converge_out.parse_converge_thermo`. Format ``"csv_cycles"`` uses
     :func:`~combusta.io.cycles_csv.parse_cycles_csv`; the cycles are pegged as ``[pegging]``
     states, and the case holds their mean.
@@ -394,8 +394,8 @@ def load_case(path: str | Path) -> LoadedCase:
 
     pegging: PeggingResult | None = None
     cycle_metadata: dict[str, str] = {}
-    if fmt != "csv_cycles" and "pegging" in data:
-        raise CaseFileError(f"{where}: [pegging] needs trace format \"csv_cycles\".")
+    if fmt not in ("csv", "csv_cycles") and "pegging" in data:
+        raise CaseFileError(f"{where}: [pegging] needs trace format \"csv\" or \"csv_cycles\"; the pressure of a simulation is absolute.")
     if fmt == "csv_cycles":
         if "wall_heat_loss_sign" in trace_table:
             raise CaseFileError(f"{where} [trace]: 'wall_heat_loss_sign' is not used with format \"csv_cycles\".")
@@ -426,9 +426,13 @@ def load_case(path: str | Path) -> LoadedCase:
         theta, pressure, units = parsed.crank_angle_deg, parsed.pressure_pa, parsed.source_units or {}
     else:
         cmap = _column_map(columns_table, TRACE_FIELDS, f"{where} [trace.columns]")
-        table = parse_trace_csv(trace_file, columns=cmap)
+        table = parse_trace_csv(trace_file, columns=cmap, absolute_pressure="pegging" not in data)
         volume, temperature, wall = table.volume_m3, table.temperature_k, table.wall_heat_loss_j_per_deg
         theta, pressure, units = table.crank_angle_deg, table.pressure_pa, table.source_units
+        if "pegging" in data:
+            single = _pegged_single(theta, pressure, _pegging(data, where), geometry, where)
+            pressure = single.trace.pressure_pa
+            cycle_metadata = {"pegging": single.settings.describe(), "pegging_offset_pa": f"{single.offset_pa:.6g}"}
 
     try:
         trace = CycleTrace(
@@ -530,6 +534,14 @@ def _pegged(cycles: CycleTableData, settings: PeggingSettings, geometry: SliderC
     try:
         trace = MultiCycleTrace(cycles.crank_angle_deg, cycles.pressure_pa, cycles.cycle_numbers)
         return peg_recording(trace, settings, geometry)
+    except (ValueError, CombustaError) as exc:
+        raise CaseFileError(f"{where}: {exc}") from exc
+
+
+def _pegged_single(theta: ArrayLike, pressure: ArrayLike, settings: PeggingSettings, geometry: SliderCrankGeometry,
+                   where: str) -> PeggedTrace:
+    try:
+        return peg_single_trace(theta, pressure, settings, geometry)
     except (ValueError, CombustaError) as exc:
         raise CaseFileError(f"{where}: {exc}") from exc
 

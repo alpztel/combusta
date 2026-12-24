@@ -1,0 +1,42 @@
+# Mean trace of 18 recordings (three tests, six cylinders) at full load. The signal has no
+# reference level: before [pegging] it is 10 kPa at bottom dead centre of a turbocharged engine.
+name = "Six-cylinder diesel, full load"
+source = "test_bench"
+
+[geometry]
+bore_m = 0.106
+stroke_m = 0.127
+conrod_m = 0.203
+compression_ratio = 17.0
+
+[operating_point]
+rpm = 1800.0
+lambda_air = 1.867
+fuel_mass_per_cycle_kg = 9.0247e-5
+trapped_mass_kg = 2.639e-3
+residual_mass_fraction = 0.0291
+wall_temperature_k = 450.0
+ignition_timing_deg = -2.78
+intake_valve_closing_deg = -140.0
+exhaust_valve_opening_deg = 130.0
+
+[operating_point.fuel]
+name = "diesel"
+carbon_atoms = 12.0
+hydrogen_atoms = 23.0
+lhv_j_per_kg = 42.5e6
+
+[trace]
+file = "pressure.csv"
+format = "csv"
+
+[trace.columns]
+pressure = { column = "100 % [kPa]", unit = "kPa" }
+
+[wall_heat_transfer]
+model = "hohenberg"
+
+[pegging]
+method = "polytropic"
+window_deg = [-100.0, -30.0]
+polytropic_exponent = 1.35

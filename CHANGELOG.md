@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- [Four more open data sets](docs/validation.md): IMEP of 84 single-cylinder traces of a six-cylinder diesel engine and of 27 mean cycles of a pre-chamber engine, an energy balance at five loads from 2.7 to 14.4 bar IMEP that closes within its uncertainty, and motored cycles of two engines whose TDC the check rejects. `examples/more_open_engines.py` downloads the data and repeats the comparison; excerpts of three sets are part of the tests.
+- Pegging of a single trace, such as a published mean of many cycles: `peg_single_trace` (`PeggedTrace`), and `[pegging]` in case files with trace format `csv`. Reports state the method and the offset. `parse_trace_csv(absolute_pressure=False)` reads such a signal.
+- `compute_cycle_metrics` notes when the gross heat release is more than 105 % of the fuel energy or, with a wall heat loss, less than 80 % (`PLAUSIBLE_RELEASED_FRACTION`, a heuristic). No value changes.
 - Exhaust gas recirculation, residual gas, and intake humidity in the operating point (`egr_mass_fraction`, `residual_mass_fraction`, `intake_humidity_kg_per_kg`). They enter the unburned charge of the single-zone and the pre-chamber analysis, and the humidity the conversion of emissions; on request the trapped mass follows from the flows (`trapped_mass_kg = "from_flows"`). `manufactured_cycle`, `reactant_moles`, `ReactingCharge.from_fuel`, and the emission functions take the same inputs. Closes #78.
 - Fuel blends from mass, energy, or mole shares, for example hydrogen in methane or a pilot fuel: `blend_fuels`, and `components` in the fuel table of a case file.
 - Grid and time-step studies from the command line: `combusta grid` and `grid_study` evaluate runs of one operating point with a `[discretization]` table (cell size or cell count, time step) for every cycle metric, with the GCI for three runs and the least-squares procedure for four or more. The report gives the observed order, the convergence type, and the uncertainty, names oscillating and diverging metrics, and states the limits for adaptive meshes. `uncertainty.toml` holds the `[uncertainty]` table of the finest run. Closes #85.
@@ -19,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `compare_cases`, `analyze_cycles`, and the reports of `combusta compare` and `combusta multicycle` note when the compression line does not fit the stated compression ratio (`check_compression_line`, a heuristic). No result changes.
 
 ### Changed
+- The error for a pressure of 0 Pa or less gives the value and its crank angle and says that a signal without a reference level must be pegged.
 - The notes of an analysis say when no residual gas is stated. `combusta matched` and `combusta validate` report cases that differ in recirculated and residual gas. Results of existing cases do not change.
 - `write_case_directory` writes a fuel that is not in the library as a table, so that the case can be loaded again.
 - `combusta validate` and `CycleStatistics.standard_uncertainty` use the corrected uncertainty of the mean of recorded cycles instead of s/√n, so the validation uncertainty can be larger than in 0.6.0. The report names correlated metrics, drifts, load changes, and records with fewer than 10 effective cycles. `u_mean_type_a` is still s/√n.

@@ -457,6 +457,63 @@ def peg_recording(
 
 
 @dataclass(frozen=True, slots=True)
+class PeggedTrace:
+    """One pegged trace, for example the published mean of many cycles.
+
+    Attributes
+    ----------
+    trace : CycleTrace
+        Crank angle and absolute pressure.
+    offset_pa : float
+        Offset added to the pressure [Pa].
+    settings : PeggingSettings
+        Method and reference.
+    polytropic_exponent : float | None
+        Exponent of the compression line, if it was given or estimated.
+    """
+
+    trace: CycleTrace
+    offset_pa: float
+    settings: PeggingSettings
+    polytropic_exponent: float | None = None
+
+
+def peg_single_trace(
+    crank_angle_deg: ArrayLike, pressure_pa: ArrayLike, settings: PeggingSettings, geometry: SliderCrankGeometry
+) -> PeggedTrace:
+    """Peg one trace, such as the mean of many cycles, with the methods for single cycles.
+
+    Every method determines an offset that is linear in the pressure, so with a reference pressure
+    or a fixed exponent the pegged mean trace equals the mean of the pegged cycles. With an
+    estimated exponent this holds only approximately.
+
+    Parameters
+    ----------
+    crank_angle_deg, pressure_pa : ArrayLike
+        Crank angle [deg ATDC] and pressure [Pa] of one trace; the pressure may be negative.
+    settings : PeggingSettings
+        Method and reference.
+    geometry : SliderCrankGeometry
+        Its volume is used by the polytropic method, so the result then depends on the
+        compression ratio.
+
+    Raises
+    ------
+    PhysicalBoundsError
+        Pegged pressure of 0 Pa or less, which shows a wrong reference or a wrong unit.
+    """
+    row = np.asarray(pressure_pa, dtype=np.float64)
+    if row.ndim != 1:
+        raise ValueError("pressure_pa must be one-dimensional; use peg_recording for many cycles.")
+    # The pegging functions treat every cycle by itself; MultiCycleTrace needs two rows.
+    twice = peg_recording(MultiCycleTrace(np.asarray(crank_angle_deg, dtype=np.float64), np.vstack([row, row])), settings, geometry)
+    given = settings.polytropic_exponent
+    exponent = float(twice.polytropic_exponents[0]) if twice.polytropic_exponents is not None else (
+        None if given is None or isinstance(given, str) else given)
+    return PeggedTrace(CycleTrace(twice.trace.crank_angle_deg, twice.trace.pressure_pa[0]), float(twice.offsets_pa[0]), settings, exponent)
+
+
+@dataclass(frozen=True, slots=True)
 class TrendTest:
     """Test of a cycle sequence for a drift or a change of its level (module docstring).
 
