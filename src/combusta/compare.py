@@ -51,7 +51,6 @@ from combusta.emissions import (
 from combusta.exceptions import PhysicalBoundsError
 from combusta.input_uncertainty import INPUT_FIELDS
 from combusta.signal.filtering import compute_derivative
-from combusta.thermo.fuels import make_product_mixture, make_reactant_mixture
 from combusta.thermo.heat_release import (
     BurnFractionMetrics,
     HeatReleaseResult,
@@ -161,10 +160,9 @@ def _mixtures(case: EngineCase) -> tuple[NASAGasMixture, NASAGasMixture | None, 
     op = case.operating_point
     if op.lambda_air is None:
         return DRY_AIR, None, "lambda_air not given: dry-air properties, frozen composition."
-    unburned = make_reactant_mixture(op.fuel, op.lambda_air)
-    burned = make_product_mixture(op.fuel, op.lambda_air)
-    return unburned, burned, (
-        f"{op.fuel.name} at lambda={op.lambda_air:g}: x_b-weighted unburned/burned properties."
+    residual = " No residual gas is stated; it is neglected." if op.residual_mass_fraction is None else ""
+    return op.unburned_mixture(), op.burned_mixture(), (
+        f"{op.describe_charge()}: x_b-weighted unburned/burned properties.{residual}"
     )
 
 

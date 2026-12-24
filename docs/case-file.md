@@ -58,10 +58,13 @@ Fields of `combusta.case.OperatingPoint`.
 | Key | Unit | Notes |
 | :--- | :--- | :--- |
 | `rpm` | rev/min | required |
-| `fuel` | – | required; a name (below) or a table |
-| `lambda_air` | – | needed for composition-dependent gas properties |
+| `fuel` | – | required; a name, a table, or a [blend](#fuel-blends) |
+| `lambda_air` | – | fresh, dry air; needed for composition-dependent gas properties |
 | `fuel_mass_per_cycle_kg` | kg | needed for efficiency, ISFC, and emission indices |
-| `trapped_mass_kg` | kg | needed when the trace has no temperature |
+| `trapped_mass_kg` | kg | needed when the trace has no temperature; a number, or `"from_flows"` ([below](#recirculated-gas-residual-gas-and-humidity)) |
+| `egr_mass_fraction` | – | optional; recirculated exhaust gas divided by the mass of air, fuel, and recirculated gas |
+| `residual_mass_fraction` | – | optional; residual gas divided by the whole charge |
+| `intake_humidity_kg_per_kg` | kg/kg | optional; water per kg of **dry** air, 0.010 for 10 g/kg |
 | `ignition_timing_deg` | deg ATDC | spark timing or start of injection |
 | `intake_pressure_pa`, `intake_temperature_k`, `wall_temperature_k` | Pa, K | optional |
 | `intake_valve_closing_deg`, `exhaust_valve_opening_deg` | deg ATDC | optional; the heat release is evaluated between them only. Without them it is evaluated from −180 to 180 deg |
@@ -76,6 +79,42 @@ hydrogen_atoms = 6.0
 oxygen_atoms = 1.0
 lhv_j_per_kg = 26.8e6             # take the LHV from your fuel specification
 ```
+
+#### Fuel blends
+
+A fuel table with `components` is a blend. `basis` states what the shares are: `"mass"`, `"energy"` (mass times lower heating value), or `"mole"` (volume share of gases). They must add up to 1. `name` is optional.
+
+```toml
+[operating_point.fuel]
+name = "hydrogen with diesel pilot"
+basis = "energy"
+components = [
+    { fuel = "hydrogen", share = 0.95 },
+    { fuel = "diesel", share = 0.05 },
+]
+```
+
+A component is a name or a fuel table like the one above. `fuel_mass_per_cycle_kg` and `lambda_air` refer to the whole blend.
+
+#### Recirculated gas, residual gas, and humidity
+
+```toml
+[operating_point]
+lambda_air = 1.4
+fuel_mass_per_cycle_kg = 1.2e-5
+egr_mass_fraction = 0.15
+residual_mass_fraction = 0.04
+intake_humidity_kg_per_kg = 0.010
+trapped_mass_kg = "from_flows"
+```
+
+Recirculated and residual gas are burned gas of the same fuel and λ ([Section 2](theory.md#2-gas-properties-fuels-and-stoichiometry)). They change the unburned charge. Three points decide whether the numbers are right:
+
+- **Fractions are by mass.** An EGR rate from CO<sub>2</sub> is a mole fraction.
+- **The recirculated fraction includes the fuel in its denominator**, also with direct injection. From $`e = m_\mathrm{EGR}/(m_\mathrm{air} + m_\mathrm{EGR})`$ it follows as $`e / [1 + (1 - e)/(\lambda (A/F)_s)]`$ (dry air).
+- **λ counts fresh air only.** This is the λ of the exhaust gas in steady operation.
+
+`trapped_mass_kg = "from_flows"` computes the trapped mass from fuel mass, λ, humidity, and both fractions. It requires `residual_mass_fraction`, if only as 0, and assumes that all fresh air stays in the cylinder. Without that value, the trapped mass is the number you give, and the fractions change only the composition.
 
 ### `[trace]`
 
@@ -184,7 +223,7 @@ H2 = 4.0e-8
 
 ### `[emissions_ppm]`
 
-Exhaust mole fractions in ppm, as CFD species output or exhaust analysers report them, with the measurement basis. They are converted to mass per cycle with the complete-combustion exhaust amount at the global λ ([Section 6](theory.md#6-exhaust-emissions)), so `operating_point.lambda_air` and `operating_point.fuel_mass_per_cycle_kg` are required. `basis` is `"wet"` or `"dry"`; dry values are corrected with the complete-combustion water fraction. Known species: NO, NO2, NOx (NO<sub>2</sub> equivalent), N2O, NH3, CO, CO2, H2, H2O, CH4, O2. A species may appear in only one of the two emission tables; hydrocarbons are given as mass because their carbon basis is ambiguous in ppm. The reports list the unit each species was given in.
+Exhaust mole fractions in ppm, as CFD species output or exhaust analysers report them, with the measurement basis. They are converted to mass per cycle with the complete-combustion exhaust amount at the global λ and the intake humidity, if it is given ([Section 6](theory.md#6-exhaust-emissions)), so `operating_point.lambda_air` and `operating_point.fuel_mass_per_cycle_kg` are required. `basis` is `"wet"` or `"dry"`; dry values are corrected with the complete-combustion water fraction. Known species: NO, NO2, NOx (NO<sub>2</sub> equivalent), N2O, NH3, CO, CO2, H2, H2O, CH4, O2. A species may appear in only one of the two emission tables; hydrocarbons are given as mass because their carbon basis is ambiguous in ppm. The reports list the unit each species was given in.
 
 ```toml
 [emissions_ppm]

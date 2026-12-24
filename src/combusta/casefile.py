@@ -74,6 +74,7 @@ from combusta.thermo.fuels import (
     METHANE,
     N_DODECANE,
     Fuel,
+    blend_fuels,
 )
 from combusta.thermo.heat_transfer import WallHeatTransfer
 from combusta.thermo.kinematics import SliderCrankGeometry
@@ -99,6 +100,9 @@ FUEL_ALIASES: Final[Mapping[str, Fuel]] = {
     "jp-8": JET_A1_SURROGATE,
 }
 """Fuel names accepted by ``operating_point.fuel`` (case-insensitive)."""
+
+TRAPPED_MASS_FROM_FLOWS: Final[str] = "from_flows"
+"""Value of ``operating_point.trapped_mass_kg`` that asks for :meth:`~combusta.case.OperatingPoint.trapped_mass_from_flows`."""
 
 _TOP_LEVEL_KEYS: Final[frozenset[str]] = frozenset({
     "name", "source", "description", "configuration", "geometry", "operating_point", "trace",
@@ -244,8 +248,30 @@ def _fuel(value: Any, where: str) -> Fuel:
             )
         return fuel
     if isinstance(value, dict):
-        return _build(Fuel, value, f"{where}.fuel")
+        return _blend(value, f"{where}.fuel") if "components" in value else _build(Fuel, value, f"{where}.fuel", components=())
     raise CaseFileError(f"{where}: 'fuel' must be a fuel name or a table.")
+
+
+def _blend(table: Mapping[str, Any], where: str) -> Fuel:
+    """A fuel table with ``basis`` and ``components = [{ fuel, share }, ...]``."""
+    _check_keys(table, {"name", "basis", "components"}, where)
+    items, name = table["components"], table.get("name")
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+        raise CaseFileError(f"{where}: 'components' must be a list of {{ fuel, share }} tables.")
+    if "basis" not in table:
+        raise CaseFileError(f"{where}: a blend needs 'basis': \"mass\", \"energy\", or \"mole\".")
+    if name is not None and (not isinstance(name, str) or not name.strip()):
+        raise CaseFileError(f"{where}: 'name' must be a non-empty string.")
+    parts = []
+    for i, item in enumerate(items, start=1):
+        i_where = f"{where}.components, entry {i}"
+        if set(item) != {"fuel", "share"}:
+            raise CaseFileError(f"{i_where}: needs exactly the keys 'fuel' and 'share'.")
+        parts.append((_fuel(item["fuel"], i_where), _numbers({"share": item["share"]}, i_where)["share"]))
+    try:
+        return blend_fuels(parts, table["basis"], name=name)
+    except (ValueError, CombustaError) as exc:
+        raise CaseFileError(f"{where}: {exc}") from exc
 
 
 def _column_map(
@@ -329,10 +355,18 @@ def load_case(path: str | Path) -> LoadedCase:
     if "fuel" not in op_table:
         raise CaseFileError(f"{where} [operating_point]: 'fuel' is required.")
     fuel = _fuel(op_table.pop("fuel"), f"{where} [operating_point]")
+    from_flows = op_table.get("trapped_mass_kg") == TRAPPED_MASS_FROM_FLOWS
+    if from_flows:
+        del op_table["trapped_mass_kg"]
     operating_point = _build(
         OperatingPoint, _numbers(op_table, f"{where} [operating_point]"),
         f"{where} [operating_point]", fuel=fuel,
     )
+    if from_flows:
+        try:
+            operating_point = replace(operating_point, trapped_mass_kg=operating_point.trapped_mass_from_flows())
+        except ValueError as exc:
+            raise CaseFileError(f"{where} [operating_point]: {exc}") from exc
 
     trace_table = _table(data, "trace", where, required=True)
     _check_keys(trace_table, _TRACE_KEYS, f"{where} [trace]")
@@ -421,6 +455,7 @@ def load_case(path: str | Path) -> LoadedCase:
         "trace_format": fmt,
         "trace_sha256": digest,
         "wall_heat_loss_sign": f"{sign:+.0f}",
+        **({"trapped_mass": "from fuel mass, lambda, and recirculated and residual gas"} if from_flows else {}),
         **cycle_metadata,
     })
 
@@ -527,7 +562,7 @@ def _emissions(data: Mapping[str, Any], where: str, op: OperatingPoint) -> tuple
             raise CaseFileError(f"{ppm_where}: '{species}' must lie in [0, 1e6) ppm, got {value:g}.")
         masses[species] = species_mass_from_mole_fraction(
             value * 1.0e-6, species, fuel=op.fuel, lambda_air=op.lambda_air,
-            fuel_mass_kg=op.fuel_mass_per_cycle_kg, basis=basis,
+            fuel_mass_kg=op.fuel_mass_per_cycle_kg, basis=basis, humidity_kg_per_kg=op.intake_humidity_kg_per_kg or 0.0,
         )
         sources[species] = f"{value:g} ppm ({basis})"
     return masses, sources

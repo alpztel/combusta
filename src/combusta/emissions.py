@@ -16,7 +16,12 @@ combustion at the global air-excess ratio (``product_moles``); trace species cha
 total by far less than measurement uncertainty. Dry-basis concentrations are converted
 to wet basis with the complete-combustion water fraction,
 $x_\\text{wet} = x_\\text{dry} (1 - x_{\\text{H}_2\\text{O}})$, a simplification of the
-dry-to-wet corrections in ISO 8178-1 that neglects intake humidity.
+dry-to-wet corrections in ISO 8178-1. Water in the intake air is included when its humidity is
+given (``humidity_kg_per_kg``, per kg dry air) and neglected otherwise.
+
+The exhaust amount is the gas that leaves the engine per cycle, that is the products of the fuel
+and the fresh air. Recirculated gas has the same mole fractions but does not leave, so it does
+not enter.
 """
 
 from __future__ import annotations
@@ -78,11 +83,13 @@ class ExhaustComposition:
     mean_molar_mass_kg_per_mol: float
 
 
-def exhaust_composition(fuel: Fuel, lambda_air: float, fuel_mass_kg: float) -> ExhaustComposition:
+def exhaust_composition(
+    fuel: Fuel, lambda_air: float, fuel_mass_kg: float, *, humidity_kg_per_kg: float = 0.0
+) -> ExhaustComposition:
     """Exhaust amount and water fraction of complete combustion of ``fuel_mass_kg``."""
     if not np.isfinite(fuel_mass_kg) or fuel_mass_kg <= 0.0:
         raise PhysicalBoundsError("fuel_mass_kg must be finite and > 0.")
-    moles = product_moles(fuel, lambda_air)
+    moles = product_moles(fuel, lambda_air, humidity_kg_per_kg=humidity_kg_per_kg)
     per_fuel = sum(moles.values())
     n_fuel = fuel_mass_kg / fuel.molar_mass_kg_per_mol
     mass_per_fuel = sum(n * SPECIES_DB[sp].molar_mass_kg_per_mol for sp, n in moles.items())
@@ -101,6 +108,7 @@ def species_mass_from_mole_fraction(
     lambda_air: float,
     fuel_mass_kg: float,
     basis: ConcentrationBasis = "wet",
+    humidity_kg_per_kg: float = 0.0,
 ) -> float:
     """Convert an exhaust mole fraction to species mass per cycle [kg].
 
@@ -116,12 +124,14 @@ def species_mass_from_mole_fraction(
     basis : {"wet", "dry"}, default="wet"
         Measurement basis; dry values are corrected with the complete-combustion water
         fraction.
+    humidity_kg_per_kg : float, default=0
+        Water in the intake air [kg / kg dry air].
     """
     if not np.isfinite(mole_fraction) or not 0.0 <= mole_fraction < 1.0:
         raise PhysicalBoundsError("mole_fraction must lie in [0, 1).")
     if species not in SPECIES_MOLAR_MASS:
         raise KeyError(f"Unknown species '{species}'. Known: {sorted(SPECIES_MOLAR_MASS)}.")
-    exhaust = exhaust_composition(fuel, lambda_air, fuel_mass_kg)
+    exhaust = exhaust_composition(fuel, lambda_air, fuel_mass_kg, humidity_kg_per_kg=humidity_kg_per_kg)
     if basis == "dry":
         x_wet = mole_fraction * (1.0 - exhaust.water_mole_fraction)
     elif basis == "wet":
@@ -139,6 +149,7 @@ def mole_fraction_from_species_mass(
     lambda_air: float,
     fuel_mass_kg: float,
     basis: ConcentrationBasis = "wet",
+    humidity_kg_per_kg: float = 0.0,
 ) -> float:
     """Exhaust mole fraction [-] of ``species_mass_kg`` per cycle; inverse of
     :func:`species_mass_from_mole_fraction` with the same exhaust model.
@@ -147,7 +158,7 @@ def mole_fraction_from_species_mass(
         raise PhysicalBoundsError("species_mass_kg must be finite and >= 0.")
     if species not in SPECIES_MOLAR_MASS:
         raise KeyError(f"Unknown species '{species}'. Known: {sorted(SPECIES_MOLAR_MASS)}.")
-    exhaust = exhaust_composition(fuel, lambda_air, fuel_mass_kg)
+    exhaust = exhaust_composition(fuel, lambda_air, fuel_mass_kg, humidity_kg_per_kg=humidity_kg_per_kg)
     x_wet = species_mass_kg / (exhaust.total_moles * SPECIES_MOLAR_MASS[species])
     if basis == "dry":
         return x_wet / (1.0 - exhaust.water_mole_fraction)

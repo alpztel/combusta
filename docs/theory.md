@@ -48,6 +48,45 @@ a_s = x + \frac{y}{4} - \frac{z}{2},
 
 Burned gas is taken as complete combustion without dissociation (Heywood, 2018, Sec. 4.7): per mole of fuel, $`x`$ CO<sub>2</sub>, $`y/2`$ H<sub>2</sub>O and $`(\lambda - 1)a_s`$ O<sub>2</sub> for $`\lambda \ge 1`$. For carbon-free fuels at $`\lambda < 1`$, all oxygen forms water and the excess hydrogen remains as H<sub>2</sub>; rich hydrocarbon mixtures are rejected because they require a water-gas shift equilibrium.
 
+**Fuel blends.** A blend with mass fractions $`Y_i`$ is one fuel with the average molecule of its components (`blend_fuels`). Heating value and air demand are mass-weighted:
+
+```math
+Q_\mathrm{LHV} = \sum_i Y_i\,Q_{\mathrm{LHV},i},
+\qquad
+\left(\frac{A}{F}\right)_s = \sum_i Y_i \left(\frac{A}{F}\right)_{s,i},
+\qquad
+Y_i = \frac{e_i / Q_{\mathrm{LHV},i}}{\sum_j e_j / Q_{\mathrm{LHV},j}} = \frac{X_i W_i}{\sum_j X_j W_j}
+```
+
+with energy shares $`e_i`$ or mole fractions $`X_i`$. All components burn at the same time; a pilot fuel has no burn phase of its own. Only gaseous components are part of the unburned gas, as for single fuels.
+
+**Recirculated and residual gas.** The recirculated fraction refers to the mass that enters the cylinder, the residual fraction to the whole charge (Heywood, 2018, Ch. 4). Together they give the burned-gas fraction $`y`$ of the charge:
+
+```math
+y_\mathrm{EGR} = \frac{m_\mathrm{EGR}}{m_\mathrm{air} + m_f + m_\mathrm{EGR}},
+\qquad
+y_\mathrm{res} = \frac{m_\mathrm{res}}{m},
+\qquad
+y = 1 - (1 - y_\mathrm{EGR})(1 - y_\mathrm{res}),
+\qquad
+m = \frac{m_f\left[1 + \lambda (A/F)_s (1 + \omega)\right]}{1 - y}
+```
+
+$`\lambda`$ is the ratio of the fresh air and the fuel. In steady operation the exhaust has the same $`\lambda`$, so the recirculated gas has the composition of the burned gas above. One mole of fuel then comes with $`y/(1-y)`$ times its product moles. The burned gas does not depend on $`y`$, and $`\Delta h_c`$ per mass of charge ([Section 3](#3-first-law-heat-release)) falls by the factor $`1 - y`$. An EGR rate measured with CO<sub>2</sub> is a mole fraction and must be converted.
+
+Leaving the recirculated gas out changes the heat release of manufactured cycles ($`r_c = 12`$, adiabatic, right trapped mass, temperature from the ideal-gas law) by:
+
+| Charge | $`y`$ = 10 % | 20 % | 30 % |
+| :--- | ---: | ---: | ---: |
+| Hydrogen, $`\lambda`$ = 2 | −0.7 % | −1.4 % | −2.1 % |
+| Hydrogen, $`\lambda`$ = 1.2 | −1.1 % | −2.2 % | −3.2 % |
+| Iso-octane, $`\lambda`$ = 1 | −0.9 % | −1.7 % | −2.6 % |
+| Methane, $`\lambda`$ = 1 | +0.1 % | +0.3 % | +0.4 % |
+
+CA50 moves by less than 0.2°. A diesel pilot with 10 % of the energy that is treated as methanol changes the heat release by 0.1 % ($`\lambda`$ = 1.8, $`r_c`$ = 14).
+
+**Humid air.** $`\lambda`$ and $`(A/F)_s`$ refer to dry air. A humidity $`\omega`$ in kg water per kg dry air adds $`\omega W_\mathrm{air}/W_\mathrm{H_2O}`$ moles of water per mole of dry air to unburned and burned gas.
+
 A partially burned single-zone charge at mass fraction burned $`x_b`$ blends unburned (u) and burned (b) properties by mass (Gatowski et al., 1984):
 
 ```math
@@ -173,6 +212,8 @@ m_i = x_{i,\mathrm{wet}}\; n_\mathrm{exh}\; W_i,
 \qquad
 x_{i,\mathrm{wet}} = x_{i,\mathrm{dry}}\,\big(1 - x_{\mathrm{H_2O}}\big)
 ```
+
+Water of the intake air counts in $`\nu_\mathrm{H_2O}`$ if the humidity is given, as in the chemical balance of 40 CFR 1065.655. At 10 g/kg it lowers a mass from a wet-basis mole fraction by about 1.5 % when it is left out; a mass from a dry-basis value does not depend on it. Recirculated gas has the composition of the exhaust but does not leave the engine, so it does not enter $`n_\mathrm{exh}`$.
 
 NO<sub>x</sub> is converted with the molar mass of NO<sub>2</sub>, the reporting convention of exhaust-emission regulations (ISO 8178; 40 CFR Part 1065). Specific emission, emission index, and combustion efficiency (Heywood, 2018, Eq. 4.69):
 
