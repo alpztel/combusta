@@ -1,5 +1,5 @@
 """Command-line interface: ``combusta inspect``, ``compare``, ``matched``, ``prechamber``, ``measurement``, ``validate``, ``multicycle``,
-``calibrate``.
+``calibrate``, ``grid``.
 
 ``combusta inspect FILE`` lists the columns of a CSV export, their units, and the
 canonical fields they are matched to; use it on the first file of a new format and
@@ -26,6 +26,10 @@ metrics for which information is missing (see :mod:`combusta.case_validation`).
 
 ``combusta multicycle CASE`` analyzes a recording of many cycles: pegging as stated in the case
 file, statistics, misfire classification, and convergence of the COV (see :mod:`combusta.multicycle`).
+
+``combusta grid RUN RUN RUN [...]`` evaluates a grid or time-step study: runs of one operating
+point with a ``[discretization]`` table. It reports the convergence of every metric and writes
+the ``[uncertainty]`` table of the finest run (see :mod:`combusta.grid_study`).
 
 ``combusta calibrate CASE [...]`` fits the factor on the wall heat-transfer correlation to the
 fuel energy of the cases and writes a ``[wall_heat_transfer]`` table (see :mod:`combusta.calibration`).
@@ -230,6 +234,30 @@ def _calibrate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _grid(args: argparse.Namespace) -> int:
+    from combusta.report import write_grid_report
+
+    report = write_grid_report(
+        args.cases, args.out,
+        formal_order=args.formal_order, formal_time_order=args.formal_time_order,
+        figure=not args.no_figure, figure_format=args.figure_format,
+        combustion_window_deg=(float(args.combustion_window[0]), float(args.combustion_window[1])),
+        gross_window_deg=(float(args.gross_window[0]), float(args.gross_window[1])),
+        revolutions_per_cycle=int(args.revolutions),
+    )
+    print(report.study.to_markdown() if report.study.results else "No metric could be evaluated.")
+    for title, entries in (("Findings", report.study.findings), ("Data checks", report.warnings)):
+        if entries:
+            print(f"\n{title}:")
+            for entry in entries:
+                print(f"  - {entry}")
+    written = [p for p in (report.report_path, report.data_path, report.table_path, report.figure_path) if p is not None]
+    print("\nWrote " + ", ".join(map(str, written)))
+    if report.table_path is None:
+        print("No metric has an uncertainty, so no [uncertainty] table was written.")
+    return 0
+
+
 def _add_analysis_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--baseline", help="Baseline name (default: the first).")
     p.add_argument("--combustion-window", nargs=2, type=float, default=(-40.0, 90.0),
@@ -371,6 +399,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_k.add_argument("--combustion-window", nargs=2, type=float, default=(-40.0, 90.0), metavar=("START", "END"))
     p_k.add_argument("--gross-window", nargs=2, type=float, default=(-180.0, 180.0), metavar=("START", "END"))
     p_k.set_defaults(func=_calibrate)
+
+    p_g = sub.add_parser("grid", help="Numerical uncertainty from runs with different grids or time steps.")
+    p_g.add_argument("cases", nargs="+", type=Path,
+                     help="Three or more case.toml files or directories, each with a [discretization] table.")
+    p_g.add_argument("--out", type=Path, default=Path("combusta_grid"), help="Output directory.")
+    p_g.add_argument("--formal-order", type=float, default=2.0, metavar="P",
+                     help="Formal order of the solver in space; a three-run GCI uses no higher order (default 2).")
+    p_g.add_argument("--formal-time-order", type=float, default=2.0, metavar="P",
+                     help="Formal order of the solver in time (default 2; 1 for a first-order scheme).")
+    p_g.add_argument("--combustion-window", nargs=2, type=float, default=(-40.0, 90.0), metavar=("START", "END"))
+    p_g.add_argument("--gross-window", nargs=2, type=float, default=(-180.0, 180.0), metavar=("START", "END"))
+    p_g.add_argument("--revolutions", type=int, choices=(1, 2), default=2)
+    p_g.add_argument("--no-figure", action="store_true", help="Do not write the figure.")
+    _add_figure_format(p_g)
+    p_g.set_defaults(func=_grid)
     return parser
 
 
@@ -408,7 +451,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             reconfigure(errors="replace")
     parser = build_parser()
     args = parser.parse_args(argv)
-    if getattr(args, "command", None) in ("compare", "matched", "calibrate"):
+    if getattr(args, "command", None) in ("compare", "matched", "calibrate", "grid"):
         try:
             args.cases = expand_case_patterns(args.cases)
         except FileNotFoundError as exc:
@@ -417,6 +460,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("compare needs at least two cases.")
     if getattr(args, "command", None) == "matched" and len(args.cases) < 4:
         parser.error("matched needs at least two configurations with two cases each.")
+    if getattr(args, "command", None) == "grid" and len(args.cases) < 3:
+        parser.error("grid needs at least three runs.")
     try:
         return int(args.func(args))
     except (CombustaError, ValueError, KeyError, OSError) as exc:

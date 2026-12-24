@@ -212,7 +212,7 @@ e_a^{21} = \left|\frac{\phi_1 - \phi_2}{\phi_1}\right|,
 \mathrm{GCI}_\mathrm{fine}^{21} = \frac{F_s\,e_a^{21}}{r_{21}^{\,p} - 1},\quad F_s = 1.25
 ```
 
-The convergence regime is monotonic for $`0 < R < 1`$, oscillatory for $`R < 0`$, and divergent for $`R \ge 1`$; a divergent triplet raises a warning because its GCI is not a valid uncertainty. When a formal order $`p_f`$ is given and $`p > p_f`$, $`p_f`$ replaces $`p`$ in the extrapolation and the GCI, which avoids an optimistic uncertainty (Roache, 1998). The absolute uncertainty of the fine-grid value is $`U_\mathrm{num} = \mathrm{GCI}_\mathrm{fine}^{21}\,|\phi_1|`$.
+The convergence regime is monotonic for $`0 < R < R_0`$, oscillatory for $`R < 0`$, and divergent for $`R \ge R_0`$; a divergent triplet raises a warning because its GCI is not a valid uncertainty. $`R_0 = \ln r_{21}/\ln r_{32}`$ is the value of $`R`$ at which the order $`p`$ passes through zero. For equal refinement ratios it is the usual limit 1; with unequal ratios a second-order solution on $`h = 1, 2, 2.6`$ has $`R = 1.09`$ and still converges. When a formal order $`p_f`$ is given and $`p > p_f`$, $`p_f`$ replaces $`p`$ in the extrapolation and the GCI, which avoids an optimistic uncertainty (Roache, 1998). The absolute uncertainty of the fine-grid value is $`U_\mathrm{num} = \mathrm{GCI}_\mathrm{fine}^{21}\,|\phi_1|`$.
 
 **Four or more grids with scatter.** A grid triplet gives exactly one value of $`p`$, and small perturbations of the data change it strongly. Unstructured or adaptive meshes, flux limiters, and turbulence-model switches produce such scatter (Eça & Hoekstra, 2014). `least_squares_uncertainty` follows their procedure: the power series
 
@@ -249,6 +249,14 @@ U_N = |U_S| + |U_T| + |U_I|,
 ```
 
 as Oberkampf & Roy (2010, Eq. 13.24) and NIST IR 8298 (Eq. 14) recommend because the contributions cannot be assumed independent; the root-sum-square of Stern et al. (2001) is available with `method="rss"` and is never larger. Roache (2009, Sec. 5.10.2) likewise adds directional GCI contributions, and Eça et al. (2019, Sec. 4.4) show with manufactured solutions that iterative and discretization errors are not independent, so the root-sum-square is not conservative while the sum is. All contributions must share units and coverage. The iterative contribution can be estimated without a solution converged to machine accuracy from four or more runs that differ only in the convergence criterion $`\varepsilon`$ applied at each time step: `iterative_error_estimate` fits $`\phi = \phi_o + \alpha \exp(H(\varepsilon)\beta)`$ with $`H = \ln\varepsilon`$ or $`H = -1/\varepsilon^{p}`$, $`0.1 \le p \le 3`$, and keeps the form with the smaller standard deviation (Eça et al., 2019, Eq. 3). Celik et al. (2006) found in practice that the safer route is to make the time-step error small first, checked on the finest grid, and then to run the grid study at that time step.
+
+**Whole cases.** `grid_study` and `combusta grid` apply this to every cycle metric of runs that differ in cell size, time step, or both, and give the uncertainty of the finest run. Three runs use the GCI with the formal order as upper limit (default 2), four or more the least-squares procedure. The runs form one of these studies:
+
+- Only the cell size or only the time step varies.
+- A grid study at the smallest time step and a time-step study on the finest grid share the finest run. Their uncertainties are added, $`U = |U_S| + |U_T|`$.
+- Cell size and time step are refined together, $`\Delta t \propto h^k`$, for example at a constant Courant number. The error $`g_x h^p + g_t \Delta t^q`$ is then a power series of $`h`$ alone. One study in $`h`$ covers both terms without separating them; the formal order in $`h`$ is $`\min(p_f, k\,q_f)`$. The time steps may deviate from the power law by 5 % (a heuristic).
+
+Other combinations are rejected, because Eça et al. (2019) give no uncertainty for the general fit. A diverging metric gets no uncertainty. This includes three runs whose oscillation grows under refinement, $`R \le -1`$, for which Stern et al. (2006, Eq. 19) state that errors and uncertainties cannot be estimated; `compute_gci` itself reports such a triplet as oscillatory. A metric that is identical in all runs (relative spread below $`10^{-6}`$, a heuristic) gets no uncertainty either, because a value of 0 would claim an exact result.
 
 ## 8. Validation: ASME V&V 20
 
@@ -749,25 +757,26 @@ Smaller errors stay unnoticed, so no note is no confirmation of the ratio. A not
 52. Ploberger, W., & Krämer, W. (1992). The CUSUM test with OLS residuals. *Econometrica*, 60(2), 271–285. https://doi.org/10.2307/2951597
 53. Davison, A. C., & Hinkley, D. V. (1997). *Bootstrap Methods and their Application*. Cambridge University Press. https://doi.org/10.1017/CBO9780511802843
 54. Kendall, M. G., & Ord, J. K. (1990). *Time Series* (3rd ed.). Edward Arnold.
+55. Stern, F., Wilson, R., & Shao, J. (2006). Quantitative V&V of CFD simulations and certification of CFD codes. *International Journal for Numerical Methods in Fluids*, 50(11), 1335–1355. https://doi.org/10.1002/fld.1090
 
 **Signal processing and interpolation**
 
-55. Savitzky, A., & Golay, M. J. E. (1964). Smoothing and differentiation of data by simplified least squares procedures. *Analytical Chemistry*, 36(8), 1627–1639. https://doi.org/10.1021/ac60214a047
-56. Fornberg, B. (1988). Generation of finite difference formulas on arbitrarily spaced grids. *Mathematics of Computation*, 51(184), 699–706. https://doi.org/10.1090/S0025-5718-1988-0935077-0
-57. Fritsch, F. N., & Carlson, R. E. (1980). Monotone piecewise cubic interpolation. *SIAM Journal on Numerical Analysis*, 17(2), 238–246. https://doi.org/10.1137/0717021
+56. Savitzky, A., & Golay, M. J. E. (1964). Smoothing and differentiation of data by simplified least squares procedures. *Analytical Chemistry*, 36(8), 1627–1639. https://doi.org/10.1021/ac60214a047
+57. Fornberg, B. (1988). Generation of finite difference formulas on arbitrarily spaced grids. *Mathematics of Computation*, 51(184), 699–706. https://doi.org/10.1090/S0025-5718-1988-0935077-0
+58. Fritsch, F. N., & Carlson, R. E. (1980). Monotone piecewise cubic interpolation. *SIAM Journal on Numerical Analysis*, 17(2), 238–246. https://doi.org/10.1137/0717021
 
 **Standards and data sources**
 
-58. ISO 2533:1975. *Standard Atmosphere*. International Organization for Standardization.
-59. ISO 8178-1. *Reciprocating internal combustion engines — Exhaust emission measurement — Part 1: Test-bed measurement systems of gaseous and particulate emissions*. International Organization for Standardization.
-60. U.S. Code of Federal Regulations, Title 40, Part 1065. *Engine-Testing Procedures*.
-61. Thompson, A., & Taylor, B. N. (2008). *Guide for the Use of the International System of Units (SI)*. NIST Special Publication 811.
-62. Engine Combustion Network. Sandia National Laboratories. https://ecn.sandia.gov
-63. Golc, D., Chu, H., Brand, B., Esposito, S., Lehmann, T., Howarth, T., Beeckmann, J., & Pitsch, H. (2026). *Characterization of thermodiffusive instabilities across various hydrogen engine conditions based on numerical and experimental investigations* [Data set]. Zenodo. https://doi.org/10.5281/zenodo.23660663
-64. Burkardt, P., Günther, M., Villforth, J., & Pischinger, S. *Dataset for the publication: Jet-Induced Compression Ignition (JICI)* [Data set]. Zenodo. https://doi.org/10.5281/zenodo.14732518
-65. De Simio, L. (2019). *Dataset for comparison between single and double pilot injection in diesel-natural gas dual fuel engine* [Data set]. Mendeley Data. https://doi.org/10.17632/d8fhndxmtx.1
-66. Lisboa, F. (2026). *Experimental dataset and processing scripts for ultra-lean methane and biogas combustion in an optically accessible single-cylinder engine* [Data set]. Mendeley Data. https://doi.org/10.17632/rg4tyrxv2j.1
+59. ISO 2533:1975. *Standard Atmosphere*. International Organization for Standardization.
+60. ISO 8178-1. *Reciprocating internal combustion engines — Exhaust emission measurement — Part 1: Test-bed measurement systems of gaseous and particulate emissions*. International Organization for Standardization.
+61. U.S. Code of Federal Regulations, Title 40, Part 1065. *Engine-Testing Procedures*.
+62. Thompson, A., & Taylor, B. N. (2008). *Guide for the Use of the International System of Units (SI)*. NIST Special Publication 811.
+63. Engine Combustion Network. Sandia National Laboratories. https://ecn.sandia.gov
+64. Golc, D., Chu, H., Brand, B., Esposito, S., Lehmann, T., Howarth, T., Beeckmann, J., & Pitsch, H. (2026). *Characterization of thermodiffusive instabilities across various hydrogen engine conditions based on numerical and experimental investigations* [Data set]. Zenodo. https://doi.org/10.5281/zenodo.23660663
+65. Burkardt, P., Günther, M., Villforth, J., & Pischinger, S. *Dataset for the publication: Jet-Induced Compression Ignition (JICI)* [Data set]. Zenodo. https://doi.org/10.5281/zenodo.14732518
+66. De Simio, L. (2019). *Dataset for comparison between single and double pilot injection in diesel-natural gas dual fuel engine* [Data set]. Mendeley Data. https://doi.org/10.17632/d8fhndxmtx.1
+67. Lisboa, F. (2026). *Experimental dataset and processing scripts for ultra-lean methane and biogas combustion in an optically accessible single-cylinder engine* [Data set]. Mendeley Data. https://doi.org/10.17632/rg4tyrxv2j.1
 
 **Compression ratio**
 
-67. Klein, M., Eriksson, L., & Åslund, J. (2006). Compression ratio estimation based on cylinder pressure data. *Control Engineering Practice*, 14(3), 197–211. https://doi.org/10.1016/j.conengprac.2005.03.022
+68. Klein, M., Eriksson, L., & Åslund, J. (2006). Compression ratio estimation based on cylinder pressure data. *Control Engineering Practice*, 14(3), 197–211. https://doi.org/10.1016/j.conengprac.2005.03.022

@@ -59,7 +59,7 @@ Tüm modeller analitik çözümlere ve literatür verisine karşı doğrulanmı�
 | Is the comparison fair? | Spark-timing sweeps compared at the same CA50 or each at its own MBT timing | `combusta matched` |
 | What does the pre-chamber do? | Two volumes connected by orifices: pressure difference, jet timing and mass, heat release of each volume | `combusta prechamber` |
 | How much does the pressure measurement matter? | Effect of TDC phasing, pegging, gain, noise, and thermal shock on every metric, linear and Monte Carlo | `combusta measurement` |
-| How large is the discretization error? | Grid Convergence Index, least-squares uncertainty from four or more grids, time-step and iterative error | Python |
+| How large is the discretization error? | Grid Convergence Index, least-squares uncertainty from four or more grids, time-step and iterative error | `combusta grid`, Python |
 | Does the simulation agree with the experiment? | ASME V&V 20 comparison error and validation uncertainty of every metric, with the origin of each part | `combusta validate`, Python |
 | How repeatable is the engine? | Pegging, COV and lowest normalized value of IMEP, uncertainty of the mean of correlated cycles, misfire classification | `combusta multicycle`, Python |
 | Ignition, sprays, Second Law? | Ignition-delay correlations, spray penetration and liquid length, exergy budget, standard atmosphere | Python |

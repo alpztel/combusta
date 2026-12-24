@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 import math
 from pathlib import Path
+import textwrap
 from typing import Any, Final, TypeAlias
 
 import matplotlib
@@ -20,6 +21,7 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
 
+from combusta.grid_study import GridStudy, RefinementAxis
 from combusta.thermo.heat_release import BurnFractionMetrics, HeatReleaseResult
 from combusta.vv.gci import GCIResult
 
@@ -1120,4 +1122,71 @@ def plot_cycles(
         for ax in axes:
             ax.grid(True, lw=0.4, alpha=0.5)
             ax.legend(loc="best")
+        return _finalize_and_save(fig, save_path, dpi)
+
+
+_REFINEMENT_STYLES: Final[dict[RefinementAxis, tuple[str, str]]] = {
+    "space": (_PALETTE[0], "o"), "time": (_PALETTE[2], "s"), "space_time": (_PALETTE[0], "o"),
+}
+
+
+def plot_grid_study(
+    study: GridStudy,
+    *,
+    columns: int = 3,
+    title: str | None = None,
+    save_path: str | Path | None = None,
+    dpi: int = 300,
+) -> Figure:
+    """Every metric of a grid or time-step study over the cell size or time step of its runs.
+
+    Each panel shows the runs, the fitted error model with its value for a vanishing size (open
+    marker), and $\\pm U$ at the finest run. Triplets that oscillate or diverge have no model
+    curve; a metric without an uncertainty has no bar, and its title says so.
+
+    Parameters
+    ----------
+    study : GridStudy
+        Result of :func:`combusta.grid_study.grid_study` with at least one evaluated metric.
+    columns : int, default=3
+        Panels per row.
+    title, save_path, dpi
+        Figure title, output file, and resolution.
+    """
+    if not study.results:
+        raise ValueError("The study has no evaluated metric to plot.")
+    rows = math.ceil(len(study.results) / columns)
+    largest = max(float(s.size[-1]) for s in study.series)
+    with matplotlib.rc_context({**_SAE_IEEE_RCPARAMS, "axes.titlesize": 9.0, "axes.labelsize": 9.0,
+                                "xtick.labelsize": 8.5, "ytick.labelsize": 8.5}):
+        fig = Figure(figsize=(3.1 * columns, 2.35 * rows + 0.6), dpi=dpi, constrained_layout=True)
+        handles: dict[str, Any] = {}
+        for number, result in enumerate(study.results, start=1):
+            ax = fig.add_subplot(rows, columns, number)
+            k = result.si_to_display
+            for series, estimate in zip(study.series, result.estimates):
+                color, marker = _REFINEMENT_STYLES[series.axis]
+                x = np.linspace(0.0, float(series.size[-1]), 101, dtype=np.float64)
+                curve = estimate.fitted(x)
+                if curve is not None:
+                    handles[f"error model, {series.label}"], = ax.plot(x, curve * k, color=color, lw=1.2, ls="--", zorder=2)
+                    ax.plot([0.0], [float(curve[0]) * k], marker, mfc="white", mec=color, ms=5.5, zorder=3, clip_on=False)
+                handles[f"runs, {series.label}"], = ax.plot(series.size, estimate.values * k, marker, color=color, ms=5.5,
+                                                            ls="none", zorder=4)
+            if result.uncertainty is not None:
+                handles["± U of the finest run"] = ax.errorbar(
+                    [1.0], [result.value * k], yerr=[result.uncertainty * k], fmt="none", ecolor="#555555", elinewidth=1.3,
+                    capsize=3.5, zorder=1)
+            unit = f" [{result.display_unit}]".replace(" ", "\u00a0")[1:] if result.display_unit else ""
+            missing = "" if result.uncertainty is not None else "\n(no uncertainty)"
+            ax.set_title(textwrap.fill(f"{result.label} {unit}", 38) + missing)
+            ax.set_xlim(-0.04 * largest, 1.05 * largest)
+            ax.margins(y=0.12)
+            ax.ticklabel_format(axis="y", useOffset=False)
+            ax.grid(True, lw=0.4, alpha=0.5)
+            if number > len(study.results) - columns:
+                ax.set_xlabel("Size relative to the finest run [-]")
+        fig.legend(list(handles.values()), list(handles), loc="outside lower center", ncols=min(len(handles), 3))
+        if title:
+            fig.suptitle(title, fontsize=11.0)
         return _finalize_and_save(fig, save_path, dpi)
