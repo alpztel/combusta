@@ -1,0 +1,62 @@
+table,column,unit,tolerance
+results,n,%,0
+results,mean_difference,%,0.001
+results,standard_deviation,%,0.001
+results,largest_absolute,%,0.001
+results,n,deg,0
+results,mean_difference,deg,0.01
+results,standard_deviation,deg,0.01
+results,largest_absolute,deg,0.01
+results,n,mbar,0
+results,mean_difference,mbar,0.001
+results,standard_deviation,mbar,0.001
+results,largest_absolute,mbar,0.001
+results,n,percentage points,0
+results,mean_difference,percentage points,0.001
+results,standard_deviation,percentage points,0.001
+results,largest_absolute,percentage points,0.001
+results,n,bar/deg,0
+results,mean_difference,bar/deg,0.0001
+results,standard_deviation,bar/deg,0.0001
+results,largest_absolute,bar/deg,0.0001
+values,value,cycles,0
+values,value,deg,0.01
+values,value,Pa,0.01
+values,value,-,0.001
+values,value,bar,0.001
+values,value,kHz,0.01
+values,value,%,0.1
+energy,lambda,,0.001
+energy,gross IMEP [bar],,0.01
+energy,net efficiency [%],,0.01
+energy,published [%],,0.01
+energy,combustion efficiency [%],,0.01
+energy,"heat release, no wall loss [%]",,0.01
+energy,"heat release, Hohenberg [%]",,0.01
+energy,wall loss [%],,0.01
+energy,not explained [%],,0.01
+energy,standard uncertainty [%],,0.01
+energy,wall-loss factor that closes,,0.01
+energy,CA50 [deg],,0.01
+energy,published CA50 [deg],,0.01
+prediction,gross IMEP [bar],,0.01
+prediction,points in the fit,,0
+prediction,factor of the fit,,0.001
+prediction,own factor,,0.001
+prediction,residual [%],,0.01
+prediction,"u, shared errors [%]",,0.01
+prediction,"u, independent errors [%]",,0.01
+prediction,"residual, uncalibrated [%]",,0.01
+orifice,discharge coefficient,,0.001
+orifice,offset [mbar],,0.1
+orifice,residual [mbar],,0.1
+orifice,largest difference [mbar],,0.1
+jet_fuel,"lambda, main charge",,0.001
+jet_fuel,10 % burned [deg],,0.01
+jet_fuel,"lambda, pre-chamber",,0.001
+jet_fuel,"lambda, pre-chamber at -19 deg",,0.001
+jet_fuel,published lambda,,0.001
+jet_fuel,mass [mg],,0.01
+jet_fuel,fuel energy [J],,0.1
+jet_fuel,released before -20 deg [J],,0.1
+jet_fuel,released before -5 deg [J],,0.1
