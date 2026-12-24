@@ -300,7 +300,8 @@ def check_compression_line(case: EngineCase, *, combustion_start_deg: float) -> 
 
     The check informs; the geometry of the case is not changed. It fits the window from
     :data:`CHECK_START_DEG`, or intake valve closing if that is later, to the ignition timing, or
-    ``combustion_start_deg`` if the case has none, but not beyond :data:`CHECK_END_DEG`. It reports a
+    ``combustion_start_deg`` if the case has none, but not beyond :data:`CHECK_END_DEG` and the start
+    of a direct injection. It reports a
     mismatch only if both of these hold (a Combusta heuristic, not a literature criterion):
 
     1. The stated ratio lies outside the estimate by more than twice its uncertainty, with
@@ -320,6 +321,8 @@ def check_compression_line(case: EngineCase, *, combustion_start_deg: float) -> 
     theta, p = case.trace.crank_angle_deg, case.trace.pressure_pa
     start = max(CHECK_START_DEG, float(theta[0]), CHECK_START_DEG if op.intake_valve_closing_deg is None else op.intake_valve_closing_deg)
     end = min(CHECK_END_DEG, combustion_start_deg if op.ignition_timing_deg is None else op.ignition_timing_deg)
+    if op.direct_injection is not None:
+        end = min(end, op.direct_injection.window_deg[0])
     if end <= start:
         return None
     try:
