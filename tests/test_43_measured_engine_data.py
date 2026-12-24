@@ -107,6 +107,8 @@ class TestOpticalEngine:
         assert fired.u_mean == pytest.approx(fired.u_mean_type_a, rel=0.2)
         report = write_multicycle_report(DATA / "avl_optical", tmp_path, figure=False, combustion_window_deg=(-30.0, 90.0))
         assert any("effective cycles" in w and "Net IMEP" in w for w in report.warnings)
+        # The excerpt holds cycles 1 to 6 and 92 to 101.
+        assert any("not stationary" in w and "bar from cycle 92 on" in w for w in report.warnings)
 
     def test_motored_cycles_are_misfires(self, result) -> None:
         analysis, published = result

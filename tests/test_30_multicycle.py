@@ -30,7 +30,7 @@ from combusta import (
     peg_to_reference_pressure,
 )
 from combusta.exceptions import PhysicalBoundsError
-from combusta.multicycle import MIN_EFFECTIVE_CYCLES_TREND, sequence_notes
+from combusta.multicycle import MIN_CYCLES_TREND, sequence_notes
 from combusta.synthetic import WIEBE_EFFICIENCY_A
 
 GEOM = SliderCrankGeometry(bore_m=0.086, stroke_m=0.086, conrod_m=0.145, compression_ratio=12.0)
@@ -301,9 +301,15 @@ class TestCorrelatedCycles:
         few = np.where(np.random.default_rng(1).random(4000) < 0.05, math.nan, x)
         assert cycle_statistics("ca50", few).u_mean == pytest.approx(cycle_statistics("ca50", x).u_mean, rel=0.15)
 
-    def test_equal_cycles(self) -> None:
-        st = cycle_statistics("imep_gross", [0.1 + 0.2] * 3)
-        assert st.u_mean == 0.0 and st.n_effective == 3.0 and math.isnan(st.trend.p_value)
+    @pytest.mark.parametrize("n", [3, 7, 25, 1000])
+    def test_equal_cycles(self, n: int) -> None:
+        """An input repeated in every cycle: the rounding of the mean (14.7, 1/3) is neither scatter nor correlation."""
+        for value in (0.1 + 0.2, 1.0 / 3.0, 14.7, 8.123e5):
+            for x in (np.full(n, value), np.where(np.arange(n) < n // 2, value, np.nextafter(value, 1e9))):
+                st = cycle_statistics("imep_gross", x)
+                assert st.std == 0.0 and st.u_mean == 0.0 and st.n_effective == n and st.cov_interval == (0.0, 0.0)
+                assert math.isnan(st.trend.p_value) and not st.correlated
+                assert sequence_notes({"imep_gross": st}, tuple(range(n))) == []
 
     def test_effective_number_has_a_lower_limit(self) -> None:
         """Even the most persistent sequences keep n_eff >= 2, so that the uncertainty stays finite."""
@@ -338,13 +344,15 @@ class TestCorrelatedCycles:
 
 @pytest.mark.strict_audit
 class TestTrend:
-    @pytest.mark.parametrize("rho", [0.0, 0.3, 0.6])
-    def test_correlation_alone_is_no_trend(self, rho: float) -> None:
-        x = ar1(np.random.default_rng(88), rho, (600, 400))
-        assert np.mean([cycle_statistics("ca50", row).trend.significant for row in x]) < 0.03
+    @pytest.mark.parametrize("n", [16, 50, 400])
+    @pytest.mark.parametrize("rho", [0.0, 0.6, 0.95])
+    def test_correlation_alone_is_no_trend(self, rho: float, n: int) -> None:
+        """At most 1 % of the sequences without a change, also where the Kolmogorov limit alone reports 10 %."""
+        x = ar1(np.random.default_rng(88), rho, (500, n))
+        assert np.sum([cycle_statistics("ca50", row).trend.significant for row in x]) <= 12  # 1 % is 5 +- 2.2
 
     def test_drift_and_load_change_are_found(self) -> None:
-        noise = ar1(np.random.default_rng(89), 0.3, (100, 400))
+        noise = ar1(np.random.default_rng(89), 0.3, (40, 400))
         i = np.arange(400)
         for kind, change in (("drift", 2.0 * i / 399.0), ("level", 2.0 * (i >= 150))):
             tests = [cycle_statistics("ca50", row + change).trend for row in noise]
@@ -353,10 +361,20 @@ class TestTrend:
             assert np.median([t.change for t in tests if t.kind == kind]) == pytest.approx(2.0, rel=0.05)
         assert np.median([t.split for t in tests]) == pytest.approx(150, abs=2)
 
-    def test_short_sequences_are_not_tested(self) -> None:
-        x = np.random.default_rng(90).standard_normal(int(MIN_EFFECTIVE_CYCLES_TREND) - 1)
+    def test_short_sequences(self) -> None:
+        """A step far above the scatter is found in 16 cycles, also with gaps; four cycles are not tested."""
+        x = np.random.default_rng(90).standard_normal(16) + 20.0 * (np.arange(16) >= 6)
+        x[[2, 11]] = math.nan
         trend = cycle_statistics("ca50", x).trend
-        assert math.isnan(trend.p_value) and not trend.significant
+        assert trend.significant and trend.kind == "level" and trend.split == 6
+        assert trend == cycle_statistics("ca50", x).trend  # the simulation is repeatable
+        assert math.isnan(cycle_statistics("ca50", np.arange(MIN_CYCLES_TREND - 1.0)).trend.p_value)
+
+    def test_repeated_changes_are_missed(self) -> None:
+        """Limit of the method: the test looks for one change. The effective number of cycles shows it."""
+        x = np.random.default_rng(92).standard_normal(400) + 20.0 * ((np.arange(400) // 100) % 2)
+        st = cycle_statistics("ca50", x)
+        assert not st.trend.significant and st.n_effective < 10.0
 
     def test_notes(self) -> None:
         """The note names the cycle number, not the position, and the change in the display unit."""

@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `combusta validate` and `CycleStatistics.standard_uncertainty` use the corrected uncertainty of the mean of recorded cycles instead of s/√n, so the validation uncertainty can be larger than in 0.6.0. The report names correlated metrics, drifts, load changes, and records with fewer than 10 effective cycles. `u_mean_type_a` is still s/√n.
 - `CycleStatistics` has new required fields; code that creates it directly must be changed.
 
+### Fixed
+- A metric that is equal in every cycle, such as an input, could be reported as correlated because of the rounding of its mean.
+
 ### Documentation
 - Roadmap for version 0.7.0 with 18 issues in five groups; the contribution guide explains the issue labels.
 - Documentation site: new start page with the results of the comparison with measured engines, including the load range in which the energy balance does not close; own colours; new pages for installation, the command line, Python examples, verification, assumptions and limitations, the altitude example, and third-party notices. The contribution guide, code of conduct, security policy, and accessibility statement are now pages of the site, generated from the files in the repository.

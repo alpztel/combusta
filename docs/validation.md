@@ -118,7 +118,7 @@ The loss angle was measured by Pipitone and Beccari (2007, [doi:10.4271/2007-24-
 
 **The maximum pressure-rise rate depends on the differentiation.** The CNR values are plain differences of neighbouring samples. The fourth-order derivative of Combusta is 0 to 9 % lower for steep combustion sampled at 0.5°. Compare pressure-rise rates only if both use the same method and resolution.
 
-**Consecutive cycles are not always independent.** The uncertainty of the mean gross IMEP, corrected for the autocorrelation of the cycles ([Section 15](theory.md#15-multi-cycle-analysis)), was compared with $s/\sqrt n$ for the published IMEP of all 15 fired CFR recordings (1000 cycles each) and the three AVL recordings that contain motored and fired cycles:
+**Consecutive cycles are not always independent.** The uncertainty of the mean IMEP (gross for CFR, net for AVL), corrected for the autocorrelation of the cycles ([Section 15](theory.md#15-multi-cycle-analysis)), was compared with $s/\sqrt n$ for the published IMEP of all 15 fired CFR recordings (1000 cycles each) and the three AVL recordings that contain motored and fired cycles:
 
 | Recordings | $r_1$ | $u(\bar x)$ relative to $s/\sqrt n$ |
 | :--- | ---: | ---: |
@@ -126,7 +126,7 @@ The loss angle was measured by Pipitone and Beccari (2007, [doi:10.4271/2007-24-
 | CFR, DIPM85 (5) | 0.20 to 0.31 | 1.2 to 1.6, and 4.8 in one recording |
 | AVL, motored and fired (3) | 0.90 to 0.99 | 6.7 to 11.2 |
 
-In the recording with 4.8, the mean IMEP rises by 0.09 bar (1.4 %) near cycle 725, which the test for a change reports ($p$ about 10⁻⁹); its first 725 cycles alone give 1.2. The AVL recordings switch between motored and fired operation 2 to 20 times. The test, which looks for one change, is not made for them, but fewer than 10 effective cycles are reported.
+In the recording with 4.8, the mean IMEP rises by 0.09 bar (1.4 %) near cycle 725, which the test for a change reports ($p$ = 0.001, the smallest value it can give); its first 725 cycles alone give 1.2. In four other CFR recordings the test finds changes of 0.02 to 0.05 bar (0.4 to 0.7 %), 0.2 to 0.4 times the standard deviation of single cycles. The data do not say what caused them. The AVL recordings switch between motored and fired operation 2 to 20 times. The test, which looks for one change, does not report them, but fewer than 10 effective cycles are reported.
 
 ## Errors that the data uncovered
 

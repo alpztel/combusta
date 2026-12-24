@@ -69,7 +69,11 @@ mean describes no single state. :class:`TrendTest` compares the largest cumulati
 deviations, $\max_m |\sum_{i \le m} (x_i - \bar x)| / (\sigma \sqrt N)$, with the Kolmogorov
 distribution (Ploberger & Krämer, 1992). $\sigma^2$ is the long-run variance of the residuals of
 a straight line or of one level change, whichever fits better, from the same sum of $r_k$; taken from
-$x_i$ itself it would contain the change and hide it.
+$x_i$ itself it would contain the change and hide it. In short or strongly correlated sequences this limit
+distribution gives far too small p-values. A p-value below :data:`TREND_SIGNIFICANCE` is therefore replaced by
+the share of 999 simulated AR(1) sequences without a change, of the same length and lag-1 autocorrelation, whose
+statistic is at least as large (parametric bootstrap; Davison & Hinkley, 1997, Chap. 4). $r_1$ is
+corrected for its bias $-(1 + 4 \rho) / N$ (Kendall & Ord, 1990).
 
 **Interval of the COV.** To first order, the relative error of the COV is the mean of
 $\psi_i = [(x_i - \bar x)^2 / s^2 - 1] / 2 - (x_i - \bar x) / \bar x$ (delta method). Its uncertainty
@@ -128,9 +132,11 @@ COV_CONFIDENCE: Final[float] = 0.95
 """Confidence level of :attr:`CycleStatistics.cov_interval`."""
 TREND_SIGNIFICANCE: Final[float] = 0.01
 """p-value below which :class:`TrendTest` reports a change; low, because every metric is tested."""
-MIN_EFFECTIVE_CYCLES_TREND: Final[float] = 20.0
-"""Effective number of residuals that :class:`TrendTest` needs. Heuristic, from Monte Carlo runs with AR(1)
-sequences: with fewer, more than about 5 % of the sequences without a change are reported."""
+MIN_CYCLES_TREND: Final[int] = 5
+"""Number of cycles that :class:`TrendTest` needs; fewer leave almost no residuals of a line or a step."""
+_TREND_BLOCKS: Final[int] = 9
+_TREND_BLOCK_SIZE: Final[int] = 111
+"""999 simulated sequences in blocks, which limits the memory for long recordings."""
 MIN_EFFECTIVE_CYCLES_MEAN: Final[float] = 10.0
 """Effective number of cycles below which reports call the uncertainty of the mean unreliable (heuristic)."""
 
@@ -451,8 +457,9 @@ class TrendTest:
     Attributes
     ----------
     p_value : float
-        Probability of a cumulative sum at least this large without a change; ``nan`` if the
-        sequence is constant or has fewer than :data:`MIN_EFFECTIVE_CYCLES_TREND` effective cycles.
+        Probability of a cumulative sum at least this large in a correlated sequence without a change;
+        not below 0.001, the resolution of the simulation. ``nan`` if the sequence is constant or has
+        fewer than :data:`MIN_CYCLES_TREND` cycles.
     kind : {"drift", "level"}
         Whether a straight line or one level change fits the sequence better.
     split : int
@@ -539,58 +546,82 @@ class CycleStatistics:
         return math.hypot(self.u_mean, systematic_standard_uncertainty)
 
 
-def _effective_number(deviation: FloatArray, present: NDArray[np.bool_]) -> float:
-    """Effective number of independent values; ``deviation`` is 0 where no value is ``present``."""
-    n = int(np.count_nonzero(present))
-    total = float(deviation @ deviation)
-    if total == 0.0:
-        return float(n)
-    size = 2 * deviation.size
+def _effective_number(deviations: FloatArray, present: NDArray[np.bool_]) -> FloatArray:
+    """Effective number of independent values of every row; ``deviations`` is 0 where no value is ``present``."""
+    n, length = int(np.count_nonzero(present)), present.size
+    size = 2 * length
 
     def lagged_products(x: FloatArray) -> FloatArray:
-        spectrum = np.fft.rfft(x, size)
-        return np.fft.irfft(spectrum * np.conj(spectrum), size)[1:deviation.size]
+        spectrum = np.fft.rfft(x, size, axis=-1)
+        return np.fft.irfft(spectrum.real**2 + spectrum.imag**2, size, axis=-1)[..., 1:length]
 
-    r = lagged_products(deviation) / total
-    r = r[lagged_products(present.astype(np.float64)) > 0.5]  # lags without a pair say nothing
-    end = np.flatnonzero(r <= 0.0)
-    return n / (1.0 + 2.0 * float(np.sum(r[: end[0]] if end.size else r)))
+    total = np.sum(deviations**2, axis=1, keepdims=True)
+    r = lagged_products(deviations) / np.where(total > 0.0, total, 1.0)
+    if n < length:
+        r = r[:, lagged_products(present.astype(np.float64)) > 0.5]  # lags without a pair say nothing
+    until_zero = np.logical_and.accumulate(r > 0.0, axis=1)
+    return np.asarray(n / (1.0 + 2.0 * np.sum(r * until_zero, axis=1)), dtype=np.float64)
 
 
 def _uncertainty_of_mean(deviation: FloatArray, present: NDArray[np.bool_]) -> tuple[float, float]:
     """Standard uncertainty of the mean and effective number of values."""
-    n_eff = _effective_number(deviation, present)
+    n_eff = float(_effective_number(deviation[None, :], present)[0])
     return math.sqrt(float(deviation @ deviation) / (int(np.count_nonzero(present)) * (n_eff - 1.0))), n_eff
 
 
-def _trend_test(x: FloatArray, present: NDArray[np.bool_]) -> TrendTest:
-    """:class:`TrendTest` of the ``present`` values of ``x`` (module docstring)."""
+def _cumulative_sum_statistic(
+    y: FloatArray, present: NDArray[np.bool_]
+) -> tuple[FloatArray, NDArray[np.bool_], NDArray[np.int64]]:
+    """Statistic of :class:`TrendTest` for every row of ``y`` (one column per value that is ``present``).
+
+    Also returns whether a line fits better than a level change, and the number of values before that change.
+    """
+    n = y.shape[1]
+    d = y - np.mean(y, axis=1, keepdims=True)
+    cumulative = np.cumsum(d, axis=1)[:, :-1]
+    split = np.argmax(np.abs(cumulative), axis=1) + 1
+    largest = np.take_along_axis(cumulative, split[:, None] - 1, axis=1)
+    before = np.arange(n) < split[:, None]
+    level = d - np.where(before, largest / split[:, None], -largest / (n - split[:, None]))
+    t = np.flatnonzero(present) - np.mean(np.flatnonzero(present))
+    line = d - (d @ t / float(t @ t))[:, None] * t
+    drift = np.sum(line**2, axis=1) < np.sum(level**2, axis=1)
+    residual = np.zeros((y.shape[0], present.size))
+    residual[:, present] = np.where(drift[:, None], line, level)
+    rest, total = np.sum(residual**2, axis=1), np.sum(d**2, axis=1)
+    exact = rest <= 1e-18 * total  # an exact line or step: only rounding errors are left
+    variance = np.where(exact, 1.0, rest) * n / _effective_number(residual, present)
+    statistic = np.where(exact, math.inf, np.abs(largest[:, 0]) / np.sqrt(variance))
+    return np.asarray(statistic, dtype=np.float64), drift, split
+
+
+def _trend_test(deviation: FloatArray, present: NDArray[np.bool_]) -> TrendTest:
+    """:class:`TrendTest` of the ``present`` values (module docstring)."""
+    from scipy.signal import lfilter
     from scipy.stats import kstwobign
 
-    y, position = x[present], np.flatnonzero(present).astype(np.float64)
-    n, d = y.size, y - np.mean(y)
-    cumulative = np.abs(np.cumsum(d)[:-1])
-    first = int(np.argmax(cumulative)) + 1
-    before, after = float(np.mean(y[:first])), float(np.mean(y[first:]))
-    level = np.concatenate([y[:first] - before, y[first:] - after])
+    y, position = deviation[present], np.flatnonzero(present)
+    n, total = y.size, float(deviation @ deviation)
+    statistic, drift, split = _cumulative_sum_statistic(y[None, :], present)
+    first = int(split[0])
     t = position - np.mean(position)
-    slope = float(t @ d) / float(t @ t)
-    line = d - slope * t
-    drift = float(line @ line) < float(level @ level)
-    fitted = line if drift else level
-    residual = np.zeros(x.size)
-    residual[present] = fitted
-    rest, total = float(fitted @ fitted), float(d @ d)
-    if total == 0.0:
-        p_value = math.nan
-    elif rest <= 1e-18 * total:  # an exact line or step: only rounding errors are left
-        p_value = 0.0
-    else:
-        n_eff = _effective_number(residual, present)
-        statistic = float(np.max(cumulative)) / math.sqrt(rest * n / n_eff)
-        p_value = float(kstwobign.sf(statistic)) if n_eff >= MIN_EFFECTIVE_CYCLES_TREND else math.nan
-    return TrendTest(p_value=p_value, kind="drift" if drift else "level", split=int(position[first]),
-                     change=slope * float(position[-1] - position[0]) if drift else after - before)
+    change = (float(t @ y) / float(t @ t) * float(position[-1] - position[0]) if drift[0]
+              else float(np.mean(y[first:]) - np.mean(y[:first])))
+    p_value = math.nan
+    if total > 0.0 and n >= MIN_CYCLES_TREND:
+        p_value = float(kstwobign.sf(statistic[0]))
+        if p_value < TREND_SIGNIFICANCE:
+            # The limit distribution reports too many changes in short or strongly correlated sequences.
+            r1 = float(deviation[:-1] @ deviation[1:]) / total
+            rho = min(max((r1 + 1.0 / n) / (1.0 - 4.0 / n), 0.0), 0.999)
+            rng, larger = np.random.default_rng(0), 0
+            for _ in range(_TREND_BLOCKS):
+                noise = rng.standard_normal((_TREND_BLOCK_SIZE, present.size))
+                noise[:, 1:] *= math.sqrt(1.0 - rho**2)
+                sequences = np.asarray(lfilter([1.0], [1.0, -rho], noise, axis=1), dtype=np.float64)[:, present]
+                larger += int(np.count_nonzero(_cumulative_sum_statistic(sequences, present)[0] >= statistic[0]))
+            p_value = max(p_value, (larger + 1) / (_TREND_BLOCKS * _TREND_BLOCK_SIZE + 1))
+    return TrendTest(p_value=p_value, kind="drift" if drift[0] else "level", split=int(position[first]), change=change)
 
 
 def _cov_interval(deviation: FloatArray, present: NDArray[np.bool_], mean: float, std: float) -> tuple[float, float]:
@@ -619,16 +650,16 @@ def cycle_statistics(key: str, values: ArrayLike) -> CycleStatistics:
     if n < 2:
         raise ValueError(f"'{key}': at least two cycles with a finite value are needed.")
     mean = float(np.mean(x))
-    std = float(np.std(x, ddof=1))
     normalized = key in NORMALIZED_METRICS and mean > 0.0
-    deviation = np.where(finite, arr - mean, 0.0)
-    deviation[finite] -= np.mean(deviation[finite])  # equal values: no scatter from the rounding of the mean
+    # Values that are equal up to rounding, such as an input repeated in every cycle, have no order to analyze.
+    constant = float(np.ptp(x)) <= 1e-12 * float(np.max(np.abs(x)))
+    std = 0.0 if constant else float(np.std(x, ddof=1))
+    deviation = np.where(finite & (not constant), arr - mean, 0.0)
     u_mean, n_effective = _uncertainty_of_mean(deviation, finite)
     r1 = math.nan
     if bool(np.all(finite)) and n >= 3:
-        d = x - mean
-        denom = float(d @ d)
-        r1 = float(d[:-1] @ d[1:]) / denom if denom > 0.0 else math.nan
+        denom = float(deviation @ deviation)
+        r1 = float(deviation[:-1] @ deviation[1:]) / denom if denom > 0.0 else math.nan
     return CycleStatistics(
         key=key, n=n, mean=mean, std=std, minimum=float(np.min(x)), maximum=float(np.max(x)),
         percentiles={q: float(v) for q, v in zip(PERCENTILES, np.percentile(x, PERCENTILES))},
@@ -636,7 +667,7 @@ def cycle_statistics(key: str, values: ArrayLike) -> CycleStatistics:
         lnv=float(np.min(x)) / mean if normalized else math.nan,
         u_mean_type_a=std / math.sqrt(n), n_effective=n_effective, u_mean=u_mean,
         cov_interval=_cov_interval(deviation, finite, mean, std) if normalized else (math.nan, math.nan),
-        trend=_trend_test(arr, finite),
+        trend=_trend_test(deviation, finite),
         lag1_autocorrelation=r1,
     )
 
@@ -658,9 +689,9 @@ def sequence_notes(statistics: Mapping[str, CycleStatistics], cycle_numbers: tup
             changes.append(f"{label[k]} ({change} over the recording)" if st.trend.kind == "drift" else
                            f"{label[k]} ({change} from cycle {cycle_numbers[st.trend.split]} on)")
     if changes:
-        notes.append(f"The recording is not stationary (p < {TREND_SIGNIFICANCE:g}): {', '.join(changes)}. This is a drift "
-                     "or a change of the operating point, not scatter; the mean and its uncertainty describe no single "
-                     "operating point.")
+        notes.append(f"The recording is not stationary (p < {TREND_SIGNIFICANCE:g}): {', '.join(changes)}. The "
+                     "correlation of the cycles does not explain this change; it points to a drift or a change of the "
+                     "operating point. If it matters, the mean and its uncertainty describe no single operating point.")
     few = [f"{label[k]} ({st.n_effective:.2g})" for k, st in statistics.items()
            if st.std > 0.0 and st.n_effective < MIN_EFFECTIVE_CYCLES_MEAN]
     if few:
