@@ -35,6 +35,7 @@ from combusta.casefile import CaseFileError, load_case
 from combusta.prechamber import PreChamberGeometry
 from combusta.report import analyze_case_pre_chamber, write_pre_chamber_report
 from combusta.synthetic import ManufacturedPreChamberCycle, write_pre_chamber_case_directory
+from tests import test_58_active_prechamber as active
 
 GEOM = SliderCrankGeometry(bore_m=0.086, stroke_m=0.086, conrod_m=0.145, compression_ratio=12.0)
 PC = PreChamberGeometry(volume_m3=1.0e-6, orifice_count=6, orifice_diameter_m=1.2e-3, discharge_coefficient=0.7)
@@ -304,3 +305,48 @@ class TestCaseFileAndReport:
                        (f"wall_temperature_k = {T_WALL!r}\n", ""))
         with pytest.raises(CaseFileError, match="needs 'wall_temperature_k'"):
             load_case(path)
+
+
+LOSS_TABLES = """[pre_chamber]
+wall_heat_loss_fraction = 0.2
+wall_temperature_k = 550.0
+"""
+
+
+@pytest.fixture(scope="module")
+def fuelled() -> active.Forward:
+    """Methanol injected into the pre-chamber; 20 % of its heat release and the Woschni loss of the cylinder leave the gas."""
+    c = active.forward(active.METHANOL, 2.95, active.WET_METHANOL, q_pc=30.0, q_mc=750.0)
+    for _ in range(6):  # the losses depend on the temperatures of the cycle
+        course = c.p_pc**0.8 * c.t_pc**-0.53 * (c.t_pc - 550.0)
+        inside = (c.theta >= -40.0) & (c.theta <= 90.0)
+        wall_mc = WOSCHNI.loss_rate(c.theta, c.p_mc, c.v_mc, c.t_mc, geometry=active.ENGINE, rpm=active.RPM, wall_temperature_k=T_WALL)
+        c = active.forward(active.METHANOL, 2.95, active.WET_METHANOL, q_pc=30.0, q_mc=750.0,
+                           wall_pc=course * 0.2 * 30.0 / trapezoid(course[inside], c.theta[inside]), wall_mc=wall_mc)
+    return c
+
+
+@pytest.mark.strict_audit
+class TestPreChamberWithItsOwnFuel:
+    """Losses that depend on the result, with a different mixture in each volume (issue #80)."""
+
+    @pytest.mark.parametrize("temperatures", [False, True])
+    def test_both_heat_releases_are_recovered(self, fuelled: active.Forward, tmp_path: Path, temperatures: bool) -> None:
+        case = active.write_case(tmp_path / "case", fuelled, temperatures=temperatures)
+        text = (case / "case.toml").read_text(encoding="utf-8")
+        text = text.replace("[pre_chamber]\n", LOSS_TABLES).replace(
+            "[trace]\n", f'wall_temperature_k = {T_WALL}\n[wall_heat_transfer]\nmodel = "woschni"\nmotored_exponent = 1.36\n[trace]\n')
+        (case / "case.toml").write_text(text, encoding="utf-8")
+        report = write_pre_chamber_report(case, tmp_path / "out", figure=False)
+        m, without = report.metrics, report.metrics_without_wall_loss
+        assert without is not None
+        inside = (fuelled.theta >= -40.0) & (fuelled.theta <= 90.0)
+        assert m.q_pc_gross_j == pytest.approx(30.0, rel=1e-3)
+        assert m.q_mc_gross_j == pytest.approx(750.0, rel=1e-4)
+        assert m.q_pc_wall_j == pytest.approx(6.0, rel=1e-3)
+        assert m.q_mc_wall_j == pytest.approx(trapezoid(fuelled.wall_mc[inside], fuelled.theta[inside]), rel=1e-4)
+        assert m.pc_ca50_deg == pytest.approx(_ca50(fuelled.theta, fuelled.q_pc), abs=0.01)
+        assert m.mc_ca50_deg == pytest.approx(_ca50(fuelled.theta, fuelled.q_mc), abs=0.01)
+        assert without["q_pc_gross_j"] == pytest.approx(24.0, rel=0.03)
+        assert without["q_mc_gross_j"] == pytest.approx(750.0 - m.q_mc_wall_j, rel=0.01)
+        assert "## Fuel of the pre-chamber" in report.markdown and "stated as 20 %" in report.markdown

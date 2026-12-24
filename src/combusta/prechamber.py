@@ -353,6 +353,12 @@ class PreChamberResult:
         Burned mass fraction $y$ of each zone [-]; ``None`` with frozen composition.
     property_iterations : int
         Fixed-point iterations for the composition-dependent properties (0 when frozen).
+    pre_chamber_fuel_fraction, main_chamber_fuel_fraction : NDArray[np.float64] | None
+        Mass fraction of the fuel that was injected into the pre-chamber, burned or not [-];
+        ``None`` without a separate fuel supply.
+    pre_chamber_lambda, main_chamber_lambda : NDArray[np.float64] | None
+        Air-excess ratio of each zone from its fuel and air, burned or not [-]; ``None``
+        without a separate fuel supply.
     """
 
     crank_angle_deg: FloatArray
@@ -373,6 +379,10 @@ class PreChamberResult:
     pre_chamber_burned_fraction: FloatArray | None = None
     main_chamber_burned_fraction: FloatArray | None = None
     property_iterations: int = 0
+    pre_chamber_fuel_fraction: FloatArray | None = None
+    main_chamber_fuel_fraction: FloatArray | None = None
+    pre_chamber_lambda: FloatArray | None = None
+    main_chamber_lambda: FloatArray | None = None
 
 
 PRE_CHAMBER_WINDOW_DEG: Final[tuple[float, float]] = (-40.0, 90.0)
@@ -667,7 +677,7 @@ def analyze_pre_chamber(
         if mixture_pc != mixture_mc:
             raise ValueError(
                 "Burned/unburned composition needs one unburned charge for both volumes "
-                "(mixture_pc == mixture_mc); a separately fuelled pre-chamber is not supported."
+                "(mixture_pc == mixture_mc); use analyze_fuelled_pre_chamber for a pre-chamber with its own fuel supply."
             )
         if max_property_iterations < 1 or not property_tolerance > 0.0:
             raise ValueError("max_property_iterations must be >= 1 and property_tolerance > 0.")

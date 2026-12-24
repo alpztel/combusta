@@ -178,7 +178,19 @@ SPECIES_DB: Final[dict[str, NASAGasMixture]] = {
             -1.79566394e-10, 2.00255376e-14, -9.50158922e02, -3.20502331e00,
         ),
     ),
-    # GRI-Mech 3.0 thermo database (Smith et al., 1999), CH4 L 8/88, valid 200-3500 K
+    # GRI-Mech 3.0 thermo database (Smith et al., 1999), CH3OH and CH4 L 8/88, valid 200-3500 K
+    "CH3OH": NASAGasMixture(
+        name="CH3OH",
+        molar_mass_kg_per_mol=0.03204186,
+        low_coeffs=(
+            5.71539582e00, -1.52309129e-02, 6.52441155e-05,
+            -7.10806889e-08, 2.61352698e-11, -2.56427656e04, -1.50409823e00,
+        ),
+        high_coeffs=(
+            1.78970791e00, 1.40938292e-02, -6.36500835e-06,
+            1.38171085e-09, -1.17060220e-13, -2.53748747e04, 1.45023623e01,
+        ),
+    ),
     "CH4": NASAGasMixture(
         name="CH4",
         molar_mass_kg_per_mol=0.01604246,

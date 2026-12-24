@@ -65,6 +65,7 @@ from combusta.measurement import PressureMeasurementUncertainty
 from combusta.multicycle import MultiCycleTrace, PeggingResult, PeggingSettings, peg_recording
 from combusta.thermal_shock import THERMAL_SHOCK_CORRELATIONS
 from combusta.prechamber import PreChamberGeometry, PreChamberWallLoss
+from combusta.prechamber_fuelling import PreChamberFuelling
 from combusta.thermo.fuels import (
     DIESEL_SURROGATE,
     FUEL_LIBRARY,
@@ -112,7 +113,7 @@ _TOP_LEVEL_KEYS: Final[frozenset[str]] = frozenset({
 _TRACE_KEYS: Final[frozenset[str]] = frozenset({"file", "format", "wall_heat_loss_sign", "columns", "cycle"})
 _PRE_CHAMBER_KEYS: Final[frozenset[str]] = frozenset({
     "volume_m3", "orifice_count", "orifice_diameter_m", "discharge_coefficient", "file", "columns",
-    "reference_window_deg", "pressure_offset_uncertainty_pa", "wall_heat_loss_fraction", "wall_temperature_k",
+    "reference_window_deg", "pressure_offset_uncertainty_pa", "wall_heat_loss_fraction", "wall_temperature_k", "injection",
 })
 
 
@@ -144,6 +145,8 @@ class PreChamberInput:
         of a trace (:class:`~combusta.prechamber.PreChamberWallLoss`).
     wall_temperature_k : float | None
         Wall temperature of the pre-chamber [K] for that loss.
+    injection : PreChamberFuelling | None
+        Fuel injected into the pre-chamber; ``None`` if both volumes share one charge.
     """
 
     geometry: PreChamberGeometry
@@ -156,6 +159,7 @@ class PreChamberInput:
     pressure_offset_uncertainty_pa: float | None = None
     wall_heat_loss_fraction: float | None = None
     wall_temperature_k: float | None = None
+    injection: PreChamberFuelling | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -378,8 +382,8 @@ def load_case(path: str | Path) -> LoadedCase:
     except ValueError as exc:
         raise CaseFileError(f"{where} [operating_point]: {exc}") from exc
     if injection is not None and "pre_chamber" in data:
-        raise CaseFileError(f"{where}: [operating_point.direct_injection] cannot be combined with [pre_chamber]; both volumes "
-                            "share one premixed charge there.")
+        raise CaseFileError(f"{where}: [operating_point.direct_injection] cannot be combined with [pre_chamber]; the fuel "
+                            "of the main chamber is premixed there. [pre_chamber.injection] states fuel injected into the pre-chamber.")
 
     trace_table = _table(data, "trace", where, required=True)
     _check_keys(trace_table, _TRACE_KEYS, f"{where} [trace]")
@@ -498,6 +502,8 @@ def load_case(path: str | Path) -> LoadedCase:
 
     pre_chamber = _pre_chamber(data, where, case_file, trace_file, theta, sign, operating_point.wall_temperature_k)
     if pre_chamber is not None:
+        if pre_chamber.injection is not None:
+            _check_injection(pre_chamber.injection, operating_point, theta, from_flows, f"{where} [pre_chamber.injection]")
         metadata_extra = {"pre_chamber_file": str(pre_chamber.file), "pre_chamber_sha256": pre_chamber.sha256}
         case = replace(case, metadata={**case.metadata, **metadata_extra})
 
@@ -746,4 +752,30 @@ def _pre_chamber(
         pressure_offset_uncertainty_pa=offset_u,
         wall_heat_loss_fraction=fraction,
         wall_temperature_k=t_wall,
+        injection=_pre_chamber_injection(table, pc_where),
     )
+
+
+def _pre_chamber_injection(table: Mapping[str, Any], where: str) -> PreChamberFuelling | None:
+    """Read the optional ``[pre_chamber.injection]`` table."""
+    values = dict(_table(table, "injection", where, required=False))
+    if not values:
+        return None
+    i_where = f"{where[:-1]}.injection]"
+    required = {"fuel", "mass_kg", "start_deg", "duration_deg", "fuel_temperature_k"}
+    if missing := sorted(required - set(values)):
+        raise CaseFileError(f"{i_where}: missing key(s) {missing}.")
+    fuel = _fuel(values.pop("fuel"), i_where)
+    return _build(PreChamberFuelling, _numbers(values, i_where), i_where, fuel=fuel)
+
+
+def _check_injection(injection: PreChamberFuelling, op: OperatingPoint, theta: FloatArray, from_flows: bool, where: str) -> None:
+    """Reject an injection that the rest of the case file contradicts."""
+    if op.lambda_air is None:
+        raise CaseFileError(f"{where}: needs operating_point.lambda_air, the air-excess ratio with the fuel of both volumes.")
+    if injection.start_deg < theta[0] or injection.end_deg > theta[-1]:
+        raise CaseFileError(f"{where}: the injection from {injection.start_deg:g} to {injection.end_deg:g} deg must lie inside "
+                            f"the trace [{theta[0]:g}, {theta[-1]:g}] deg.")
+    if from_flows and injection.fuel != op.fuel:
+        raise CaseFileError(f"{where}: trapped_mass_kg = \"{TRAPPED_MASS_FROM_FLOWS}\" needs one fuel for both volumes. "
+                            "State the trapped mass as a number.")
