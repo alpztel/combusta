@@ -136,7 +136,17 @@ reference_pressure_pa = 1.013e5
 combusta multicycle bench_case --misfire-fraction 0.1 --partial-burn-fraction 0.8 --out cycles
 ```
 
-The report gives the pegging offsets, the statistics of every metric with the uncertainty of its mean, corrected for correlated cycles, a warning if the recording contains a drift or a load change, the numbers of the misfiring and partially burning cycles, and the number of cycles from which the COV of IMEP stays within 3 % of its final value ([Section 15](theory.md#15-multi-cycle-analysis)). The thresholds in the example are illustrative; without thresholds the cycles are not classified. A note says if the compression line does not fit the compression ratio of the case ([Section 16](theory.md#16-compression-ratio-from-the-compression-stroke)). All other commands use the mean cycle of such a case. The [case file reference](case-file.md#pegging) describes the layouts and pegging methods.
+The report gives the pegging offsets, the statistics of every metric with the uncertainty of its mean, corrected for correlated cycles, a warning if the recording contains a drift or a load change, the numbers of the misfiring and partially burning cycles, and the number of cycles from which the COV of IMEP stays within 3 % of its final value ([Section 15](theory.md#15-multi-cycle-analysis)). The thresholds in the example are illustrative; without thresholds the cycles are not classified. A note says if the compression line does not fit the compression ratio of the case ([Section 16](theory.md#16-compression-ratio-from-the-compression-stroke)). All other commands use the mean cycle of such a case.
+
+`--knock-band LOW HIGH` (in Hz) or `--knock-band-auto` adds knock statistics: MAPO and ringing intensity with percentiles, and the share of cycles above a threshold ([Section 17](theory.md#17-knock-statistics)). `--knock-band-auto` derives the band from the bore and the gas temperature. The command stops if the recording is too coarse for the band; 0.1° at 2000 rev/min (120 kHz) is fine enough. The band and the threshold, 0.5 bar here, are illustrative:
+
+```bash
+combusta multicycle bench_case --knock-band 4000 20000 --knock-threshold 50000 --out cycles
+```
+
+`multicycle_cycles.csv` then contains `mapo_pa` and `ringing_intensity_w_m2` of every cycle.
+
+The [case file reference](case-file.md#pegging) describes the layouts and pegging methods.
 
 ## Calibrate the wall heat loss
 

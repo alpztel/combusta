@@ -146,6 +146,14 @@ from combusta.case_validation import (
     MetricValidation,
     validate_cases,
 )
+from combusta.knock import (
+    ACOUSTIC_MODES,
+    KnockBand,
+    KnockStatistics,
+    acoustic_mode_frequencies,
+    analyze_knock,
+    derive_knock_band,
+)
 from combusta.multicycle import (
     CovConvergence,
     CycleStatistics,
@@ -334,6 +342,12 @@ from combusta.vv import (
 __version__ = "0.6.0"
 
 __all__ = [
+    "ACOUSTIC_MODES",
+    "KnockBand",
+    "KnockStatistics",
+    "acoustic_mode_frequencies",
+    "analyze_knock",
+    "derive_knock_band",
     "Discretization",
     "GridStudy",
     "GridStudyReport",
