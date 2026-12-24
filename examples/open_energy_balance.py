@@ -379,7 +379,7 @@ def jet_fuel_row(job: tuple[str, float, bool], root: Path, chambers: dict[str, t
     else:
         result = analyze_pre_chamber(theta, pre, main, volume, chamber, rpm=2000.0, mixture_pc=unburned, mixture_mc=unburned,
                                      burned_mixture=burned, trapped_mass_kg=mass)
-    released = cumulative_trapezoid(result.dq_pc_gross_j_per_deg, theta, initial=0.0)
+    released = cumulative_trapezoid(result.dq_pc_gross_j_per_deg, theta, initial=0)
     start = int(np.argmax(released > 0.1 * float(np.interp(-5.0, theta, released))))  # 10 % of the heat until 5 deg before TDC
     extra = 0.0 if result.pre_chamber_fuel_fraction is None else float(result.pre_chamber_fuel_fraction[start])
     heating_value = (1.0 - extra) * PREMIXED_METHANOL.lhv_j_per_kg / (1.0 + lam * PREMIXED_METHANOL.stoichiometric_afr) + extra * fuel.lhv_j_per_kg

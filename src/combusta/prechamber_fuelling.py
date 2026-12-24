@@ -413,7 +413,7 @@ def analyze_fuelled_pre_chamber(
         rich = lam < 1.0
         if not np.any(rich):
             continue
-        rich_burn = cumulative_trapezoid(np.where(rich, burned / z.m, 0.0), theta, initial=0.0)
+        rich_burn = cumulative_trapezoid(np.where(rich, burned / z.m, 0.0), theta, initial=0)
         if float(np.max(rich_burn)) > RICH_BURN_TOLERANCE:
             i = int(np.argmax(rich_burn > RICH_BURN_TOLERANCE))
             raise PhysicalBoundsError(
