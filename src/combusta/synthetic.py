@@ -409,6 +409,10 @@ def write_case_directory(
         value = getattr(op, key)
         if value is not None:
             toml.append(f"{key} = {float(value)!r}")
+    if op.direct_injection is not None:
+        toml += ["", "[operating_point.direct_injection]"]
+        toml += [f"{f.name} = {list(v) if isinstance(v, tuple) else repr(float(v))}" for f in fields(op.direct_injection)
+                 if (v := getattr(op.direct_injection, f.name)) is not None]
     toml += [
         "",
         "[trace]",

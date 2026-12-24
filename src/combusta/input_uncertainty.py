@@ -20,8 +20,8 @@ the propagation does not see. Whatever happened before the analysis is not repea
 changed input: the pegging of a recording with a polytropic exponent uses the compression ratio, and
 the conversion of emissions from ppm uses $\\lambda$. A trapped mass from the flows
 (``trapped_mass_kg = "from_flows"``) keeps its value when $\\lambda$ is changed. The recirculated and
-residual gas and the humidity have no uncertainty here. The uncertainty of the fuel mass belongs to
-the systematic uncertainty of the metrics that need it.
+residual gas, the humidity, and the direct injection have no uncertainty here. The uncertainty of the
+fuel mass belongs to the systematic uncertainty of the metrics that need it.
 """
 
 from __future__ import annotations
