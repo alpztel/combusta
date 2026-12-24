@@ -510,6 +510,18 @@ dQ_{ch} = \frac{\Delta h_c}{D}\,L - \Delta h_c\,(y_f - y)\,dm
 
 The second term keeps burned gas brought in by the jet from being counted as heat release of the receiving volume. $`y`$ follows from $`dy = L/(mD)`$, integrated from $`y = 0`$ in both volumes and found by fixed-point iteration, since the properties (and, without exported masses, the zone masses) depend on it. These relations follow from the First Law and the ideal-gas law; they extend the composition factor of Section 3 to open zones (derived for Combusta). Both volumes must share one charge (a passive or homogeneously fuelled pre-chamber), and residual gas at the first crank angle counts as unburned charge. On a manufactured hydrogen cycle at $`\lambda = 2`$ with burned gas in the jet, the frozen unburned-charge model (`burned_mixture=None`, or `variable_composition=False` in reports) misses the heat release of the main chamber by about 6 % and that of the pre-chamber by 2–6 %, depending on the mass source; the composition model recovers it within 0.02 % from exported masses or temperatures and within 0.2 % with the orifice model.
 
+**Wall heat loss.** Exported losses of the two volumes have priority. Without them, the main chamber uses the correlation of the case ([Section 4](#4-wall-heat-transfer)) with its own temperature, pressure, and volume. The Woschni and Hohenberg correlations do not fit the pre-chamber, because they take the gas velocity from the piston speed. A pre-chamber form with the orifice velocity and the turbulent kinetic energy exists (Bardis et al., 2018; Macián et al., 2021, Eq. 14 and 15), but it needs a turbulence model and three constants, whose values the second paper does not state; the full text of the first was not available. The size of the pre-chamber loss is therefore an input, the fraction $`\varphi`$ of the gross heat release over the analysis window:
+
+```math
+\int \frac{dQ_{w,pc}}{d\theta}\,d\theta = \varphi \int \frac{dQ_{ch,pc}}{d\theta}\,d\theta,
+\qquad
+\frac{dQ_{w,pc}}{d\theta} \propto p^{0.8}\,T^{-0.53}\,(T - T_w)
+```
+
+Its course follows the gas state with the exponents that Woschni (1967) uses for cylinders and Macián et al. (2021) for pre-chambers; the gas velocity is taken as constant, which is a simplification of Combusta. Both losses depend on the result, so the analysis is repeated until they agree. On manufactured hydrogen cycles that lose 17 to 20 % of the heat release in each volume, both heat releases are recovered within 0.02 % from exported masses or temperatures and within 0.04 % with the orifice model. Without the losses, each heat release is 19 to 21 % too low and its CA50 0.6 to 1.0° too early.
+
+The pre-chamber share changes mainly if the two volumes lose different fractions. On the cycle with 20 % loss, a stated fraction of 10 % or 30 % instead gives a pre-chamber heat release that is 12 % too low or 15 % too high. The course of the loss affects the timing. A wall 200 K colder moves the pre-chamber CA50 by 0.05°, a loss that is proportional to the heat release by 0.6°, and both change the heat release by less than 0.4 %. The pressure difference and the start and end of the jet follow from the two pressures and do not depend on the loss.
+
 **Offset between the two pressure traces.** Without exported masses, the mass exchange follows from a small difference of two large pressures, so a constant offset $`\delta`$ between the traces matters. `estimate_pressure_offset` finds it from the compression stroke. Before combustion the pre-chamber is a rigid volume that fills through the orifices, and its pressure rise fixes the inflow without using the pressure difference:
 
 ```math
@@ -898,3 +910,8 @@ Smaller errors stay unnoticed, so no note is no confirmation of the ratio. A not
 69. Depcik, C., Mattson, J., & Alam, S. S. (2023). Open-source energy, entropy, and exergy 0D heat release model for internal combustion engines. *Energies*, 16(6), 2514. https://doi.org/10.3390/en16062514
 70. Brunt, M., & Platts, K. (1999). Calculation of heat release in direct injection diesel engines. *SAE Technical Paper* 1999-01-0187. https://doi.org/10.4271/1999-01-0187
 71. Bell, I. H., Wronski, J., Quoilin, S., & Lemort, V. (2014). Pure and pseudo-pure fluid thermophysical property evaluation and the open-source thermophysical property library CoolProp. *Industrial & Engineering Chemistry Research*, 53(6), 2498–2508. https://doi.org/10.1021/ie4033999
+
+**Wall heat loss of pre-chambers**
+
+72. Bardis, K., Xu, G., Kyrtatos, P., Wright, Y. M., & Boulouchos, K. (2018). A zero dimensional turbulence and heat transfer phenomenological model for pre-chamber gas engines. *SAE Technical Paper* 2018-01-1453. https://doi.org/10.4271/2018-01-1453
+73. Macián, V., Salvador, F. J., De la Morena, J., & Pagano, V. (2021). Combustion analysis of a stratified pre-chamber ignition system by means of a zero-dimensional turbulence and flame speed model. *Combustion and Flame*, 232, 111526. https://doi.org/10.1016/j.combustflame.2021.111526

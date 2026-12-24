@@ -218,8 +218,9 @@ class TestOrificeModelPressureOffset:
                          'discharge_coefficient = 0.7\nfile = "pc.csv"\n')
         report = write_pre_chamber_report(path, tmp_path / "out", figure=False, variable_composition=False)
         assert ("offset between the two pressure traces" in report.markdown) is not with_temperatures
-        assert "No wall heat-loss data for the main chamber and the pre-chamber" in report.markdown
-        assert "[wall_heat_transfer] table is not used" in report.markdown
+        # The correlation of the case covers the main chamber only.
+        assert "No wall heat-loss data for the pre-chamber" in report.markdown
+        assert "Main chamber: Wall heat loss from the Hohenberg correlation" in report.markdown
 
 
 @pytest.mark.unit

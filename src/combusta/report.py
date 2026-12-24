@@ -18,6 +18,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from functools import partial
 import math
 from pathlib import Path
 from typing import Final, Literal, TypeAlias
@@ -67,13 +68,17 @@ from combusta.multicycle import (
     sequence_notes,
 )
 from combusta.prechamber import (
+    PRE_CHAMBER_WINDOW_DEG,
     PreChamberMetrics,
     PreChamberResult,
+    PreChamberWallLoss,
     PressureOffsetEstimate,
+    WallLossModel,
     analyze_pre_chamber,
     estimate_discharge_coefficient,
     estimate_pressure_offset,
     pre_chamber_metrics,
+    solve_wall_losses,
 )
 from combusta.signal.filtering import savgol_zero_phase
 from combusta.sweep import MatchedComparison, Sweep, build_sweep, compare_matched
@@ -671,6 +676,8 @@ _PRE_CHAMBER_DISPLAY: Final[tuple[tuple[str, str, str, float], ...]] = (
     ("mc_ca10_deg", "Main-chamber CA10", "deg ATDC", 1.0),
     ("mc_ca50_deg", "Main-chamber CA50", "deg ATDC", 1.0),
     ("mc_ca90_deg", "Main-chamber CA90", "deg ATDC", 1.0),
+    ("q_pc_wall_j", "Pre-chamber wall heat loss", "J", 1.0),
+    ("q_mc_wall_j", "Main-chamber wall heat loss", "J", 1.0),
 )
 
 
@@ -707,7 +714,41 @@ def _shift_pre_chamber(loaded: LoadedCase, shift_pa: float) -> LoadedCase:
     return replace(loaded, pre_chamber=replace(pc, pressure_pa=pc.pressure_pa + shift_pa))
 
 
-def analyze_case_pre_chamber(loaded: LoadedCase, *, variable_composition: bool = True) -> PreChamberResult:
+def _without_wall_loss(loaded: LoadedCase) -> LoadedCase:
+    """The pre-chamber case with adiabatic walls."""
+    pc, case = loaded.pre_chamber, loaded.case
+    assert pc is not None
+    return replace(
+        loaded,
+        case=replace(case, wall_heat_transfer=None, trace=replace(case.trace, wall_heat_loss_j_per_deg=None)),
+        pre_chamber=replace(pc, wall_heat_loss_j_per_deg=None, wall_heat_loss_fraction=None, wall_temperature_k=None),
+    )
+
+
+def _wall_loss_models(loaded: LoadedCase, window_deg: tuple[float, float]) -> tuple[WallLossModel | None, WallLossModel | None]:
+    """Wall-loss models of the pre-chamber and of the main chamber; ``None`` with a traced loss or without data."""
+    pc, case, op = loaded.pre_chamber, loaded.case, loaded.case.operating_point
+    assert pc is not None
+    pre: WallLossModel | None = None
+    main: WallLossModel | None = None
+    if pc.wall_heat_loss_j_per_deg is None and pc.wall_heat_loss_fraction is not None and pc.wall_temperature_k is not None:
+        pre = partial(PreChamberWallLoss(pc.wall_heat_loss_fraction, pc.wall_temperature_k, window_deg).loss_rate,
+                      pressure_pa=pc.pressure_pa)
+    correlation, t_wall = case.wall_heat_transfer, op.wall_temperature_k
+    if case.trace.wall_heat_loss_j_per_deg is None and correlation is not None and t_wall is not None:
+        loss = partial(correlation.loss_rate, case.trace.crank_angle_deg, case.trace.pressure_pa, case.volume_m3(),
+                       geometry=case.geometry, rpm=op.rpm, wall_temperature_k=t_wall)
+
+        def main_loss(result: PreChamberResult) -> FloatArray:
+            return loss(result.main_chamber_temperature_k)
+
+        main = main_loss
+    return pre, main
+
+
+def analyze_case_pre_chamber(
+    loaded: LoadedCase, *, variable_composition: bool = True, window_deg: tuple[float, float] = PRE_CHAMBER_WINDOW_DEG,
+) -> PreChamberResult:
     """Two-volume analysis of a case file with a ``[pre_chamber]`` table.
 
     The case trace is the main chamber. Zone masses come from the two temperature
@@ -717,6 +758,11 @@ def analyze_case_pre_chamber(loaded: LoadedCase, *, variable_composition: bool =
     its burned mass fraction and burned gas carried by the jet, as the single-zone
     analysis does, otherwise both keep the frozen unburned-charge model. The pressure
     traces are used as given; :func:`write_pre_chamber_report` removes an offset.
+
+    Wall heat loss: traced losses have priority. Otherwise the main chamber uses the
+    ``[wall_heat_transfer]`` correlation of the case at its zone temperature, and the
+    pre-chamber the stated fraction of its heat release over ``window_deg``
+    (:class:`~combusta.prechamber.PreChamberWallLoss`). Without either the loss is zero.
     """
     pc = loaded.pre_chamber
     if pc is None:
@@ -730,7 +776,8 @@ def analyze_case_pre_chamber(loaded: LoadedCase, *, variable_composition: bool =
     burned = op.burned_mixture() if variable_composition else None
     kinematics = case.kinematics()
     temperatures = pc.temperature_k is not None and case.trace.temperature_k is not None
-    return analyze_pre_chamber(
+    analyze = partial(
+        analyze_pre_chamber,
         case.trace.crank_angle_deg,
         pc.pressure_pa,
         case.trace.pressure_pa,
@@ -743,11 +790,18 @@ def analyze_case_pre_chamber(loaded: LoadedCase, *, variable_composition: bool =
         pre_chamber_temperature_k=pc.temperature_k if temperatures else None,
         main_chamber_temperature_k=case.trace.temperature_k if temperatures else None,
         trapped_mass_kg=None if temperatures else op.trapped_mass_kg,
-        wall_heat_loss_pc_j_per_deg=pc.wall_heat_loss_j_per_deg,
-        wall_heat_loss_mc_j_per_deg=case.trace.wall_heat_loss_j_per_deg,
         main_chamber_dv_dtheta_m3_per_deg=(
             kinematics.dv_dtheta_m3_per_deg if case.trace.volume_m3 is None else None
         ),
+    )
+    traced_pc, traced_mc = pc.wall_heat_loss_j_per_deg, case.trace.wall_heat_loss_j_per_deg
+    pre, main = _wall_loss_models(loaded, window_deg)
+    return solve_wall_losses(
+        lambda loss_pc, loss_mc: analyze(
+            wall_heat_loss_pc_j_per_deg=traced_pc if loss_pc is None else loss_pc,
+            wall_heat_loss_mc_j_per_deg=traced_mc if loss_mc is None else loss_mc,
+        ),
+        pre_chamber=pre, main_chamber=main,
     )
 
 
@@ -774,6 +828,8 @@ class PreChamberReport:
     offset_sensitivity : Mapping[str, float] | None
         Half the change of every metric between the analyses with the offset uncertainty
         added and subtracted [SI]; ``nan`` where one of them has no value.
+    metrics_without_wall_loss : Mapping[str, float] | None
+        The metrics without wall heat loss [SI]; ``None`` if the case states no loss.
     """
 
     case: LoadedCase
@@ -786,6 +842,7 @@ class PreChamberReport:
     figure_path: Path
     pressure_offset: PressureOffsetEstimate | None = None
     offset_sensitivity: Mapping[str, float] | None = None
+    metrics_without_wall_loss: Mapping[str, float] | None = None
 
 
 def _pre_chamber_checks(loaded: LoadedCase, result: PreChamberResult, referenced: bool) -> list[str]:
@@ -800,21 +857,47 @@ def _pre_chamber_checks(loaded: LoadedCase, result: PreChamberResult, referenced
             "release by tens of percent. Give a compression window (reference_window_deg) to estimate and "
             "remove the offset, or export the temperatures of both volumes."
         )
-    missing = [name for name, trace in (("main chamber", loaded.case.trace.wall_heat_loss_j_per_deg),
-                                        ("pre-chamber", pc.wall_heat_loss_j_per_deg)) if trace is None]
+    case = loaded.case
+    missing = [name for name, known in (
+        ("main chamber", case.trace.wall_heat_loss_j_per_deg is not None or case.wall_heat_transfer is not None),
+        ("pre-chamber", pc.wall_heat_loss_j_per_deg is not None or pc.wall_heat_loss_fraction is not None)) if not known]
     if missing:
         checks.append(f"No wall heat-loss data for the {' and the '.join(missing)}: the loss is taken as zero, "
                       "so the gross heat release there is too low by the actual loss.")
-    if missing and loaded.case.wall_heat_transfer is not None:
-        checks.append("The [wall_heat_transfer] table is not used by the two-volume analysis.")
+    if "pre-chamber" in missing:
+        checks.append("A loss of 20 % of the pre-chamber heat release would raise this heat release by about 25 %. The "
+                      "correlations for the cylinder do not describe a pre-chamber; state its loss with wall_heat_loss_fraction "
+                      "in [pre_chamber] or as a column.")
+    if case.trace.wall_heat_loss_j_per_deg is not None and case.wall_heat_transfer is not None:
+        checks.append("The wall heat loss of the main chamber comes from the trace; the [wall_heat_transfer] table is not used.")
     return checks
+
+
+def _describe_pre_chamber_losses(loaded: LoadedCase) -> list[str]:
+    """Where the wall heat loss of each volume comes from, one list item per volume."""
+    pc, case = loaded.pre_chamber, loaded.case
+    assert pc is not None
+    if case.trace.wall_heat_loss_j_per_deg is not None:
+        main = "from the trace."
+    elif case.wall_heat_transfer is not None and case.operating_point.wall_temperature_k is not None:
+        main = f"{case.wall_heat_transfer.describe(case.operating_point.wall_temperature_k)} It is evaluated at the main-chamber temperature."
+    else:
+        main = "not stated, taken as zero."
+    if pc.wall_heat_loss_j_per_deg is not None:
+        pre = "from the trace."
+    elif pc.wall_heat_loss_fraction is not None:
+        pre = (f"stated as {100.0 * pc.wall_heat_loss_fraction:g} % of the pre-chamber heat release, wall temperature "
+               f"{pc.wall_temperature_k:g} K. This is an input, not a result; only its course follows the gas pressure and temperature.")
+    else:
+        pre = "not stated, taken as zero."
+    return [f"- Main chamber: {main}", f"- Pre-chamber: {pre}"]
 
 
 def write_pre_chamber_report(
     case_path: str | Path,
     out_dir: str | Path,
     *,
-    window_deg: tuple[float, float] = (-40.0, 90.0),
+    window_deg: tuple[float, float] = PRE_CHAMBER_WINDOW_DEG,
     figure: bool = True,
     variable_composition: bool = True,
     figure_format: FigureFormat = "png",
@@ -831,6 +914,9 @@ def write_pre_chamber_report(
     With ``offset_uncertainty_pa`` > 0, the analysis is repeated with this offset added and
     subtracted, and the report gives the change of every metric. Both default to the
     values of the ``[pre_chamber]`` table.
+
+    If the case has a wall heat loss in either volume, the analysis is repeated without it,
+    and the report gives both values of every metric.
     """
     figure_name = figure_file_name(PRE_CHAMBER_FIGURE_FILE, figure_format)
     loaded = load_case(case_path)
@@ -845,7 +931,7 @@ def write_pre_chamber_report(
     rpm = loaded.case.operating_point.rpm
 
     def analyze(case: LoadedCase) -> tuple[PreChamberResult, PreChamberMetrics]:
-        res = analyze_case_pre_chamber(case, variable_composition=variable_composition)
+        res = analyze_case_pre_chamber(case, variable_composition=variable_composition, window_deg=window_deg)
         return res, pre_chamber_metrics(res, rpm=rpm, window_deg=window_deg)
 
     result, metrics = analyze(loaded)
@@ -853,9 +939,12 @@ def write_pre_chamber_report(
     if offset_uncertainty_pa:
         high, low = (analyze(_shift_pre_chamber(loaded, s * offset_uncertainty_pa))[1].as_dict() for s in (1.0, -1.0))
         sensitivity = {k: 0.5 * abs(high[k] - low[k]) for k in high}
-    cd_fit = estimate_discharge_coefficient(result) if result.mass_source == "trace" else None
     pc = loaded.pre_chamber
     assert pc is not None
+    has_loss = any(v is not None for v in (pc.wall_heat_loss_j_per_deg, pc.wall_heat_loss_fraction,
+                                           loaded.case.trace.wall_heat_loss_j_per_deg, loaded.case.wall_heat_transfer))
+    adiabatic = analyze(_without_wall_loss(loaded))[1].as_dict() if has_loss else None
+    cd_fit = estimate_discharge_coefficient(result) if result.mass_source == "trace" else None
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -894,16 +983,23 @@ def write_pre_chamber_report(
                   f"from noise {offset.standard_uncertainty_pa:.2g} Pa, residual {offset.residual_rms_pa:.2g} Pa rms). "
                   f"The compression stroke corresponds to C_D = {offset.effective_discharge_coefficient:.3f} "
                   f"(case file: {geo.discharge_coefficient:g}); the analysis uses the value of the case file.", ""]
+    if adiabatic is not None:
+        lines += ["## Wall heat loss", "", *_describe_pre_chamber_losses(loaded), "",
+                  "The results below are given with and without this loss. The pressure difference and the times at which the "
+                  "jet starts and ends come from the two pressures alone, so they do not depend on it.", ""]
     header = "| Metric | Unit | Value |"
+    if adiabatic is not None:
+        header += " Without wall heat loss |"
     if sensitivity is not None:
         header += f" Change for ±{offset_uncertainty_pa:g} Pa |"
-    lines += ["## Results", "", header, "|---|---|---|" + ("---|" if sensitivity is not None else "")]
+    lines += ["## Results", "", header, "|---|---|---|" + "---|" * sum(v is not None for v in (adiabatic, sensitivity))]
 
     def shown(value: float, factor: float) -> str:
         return "–" if not math.isfinite(value) else f"{value * factor:.4g}"
 
     for key, label, unit, factor in _PRE_CHAMBER_DISPLAY:
-        change = "" if sensitivity is None else f" ±{shown(sensitivity[key], factor)} |"
+        change = "" if adiabatic is None else f" {shown(adiabatic[key], factor)} |"
+        change += "" if sensitivity is None else f" ±{shown(sensitivity[key], factor)} |"
         lines.append(f"| {label} | {unit} | {shown(values[key], factor)} |{change}")
     lines.append("")
     if cd_fit is not None:
@@ -932,13 +1028,14 @@ def write_pre_chamber_report(
 
     pd.DataFrame([{"metric": k, "label": label, "value_si": values[k], "display_unit": unit,
                    "value_display": values[k] * f,
+                   **({} if adiabatic is None else {"no_wall_loss_si": adiabatic[k]}),
                    **({} if sensitivity is None else {"offset_change_si": sensitivity[k]})}
                   for k, label, unit, f in _PRE_CHAMBER_DISPLAY]
                  ).to_csv(metrics_path, index=False)
     return PreChamberReport(
         case=loaded, result=result, metrics=metrics, discharge_coefficient_estimate=cd_fit,
         markdown=markdown, report_path=report_path, metrics_path=metrics_path, figure_path=figure_path,
-        pressure_offset=offset, offset_sensitivity=sensitivity,
+        pressure_offset=offset, offset_sensitivity=sensitivity, metrics_without_wall_loss=adiabatic,
     )
 
 

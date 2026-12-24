@@ -21,7 +21,7 @@ Planned work is tracked as [issues on GitHub](https://github.com/alpztel/combust
 | [#81](https://github.com/alpztel/combusta/issues/81) | Estimate compression ratio and pressure level from the compression stroke | The stated ratio of the measured CFR engine does not fit its pressure |
 | [#78](https://github.com/alpztel/combusta/issues/78) | Exhaust gas recirculation, residual gas, and fuel blends | 30 % recirculated gas changes the heat release by up to 3.6 % |
 | [#77](https://github.com/alpztel/combusta/issues/77) | Mass and enthalpy of directly injected fuel | In a premixed analysis, injected hydrogen counts as 3 to 5 % heat release |
-| [#79](https://github.com/alpztel/combusta/issues/79) | Wall heat loss in the pre-chamber analysis | It is zero unless the trace contains it |
+| [#79](https://github.com/alpztel/combusta/issues/79) | Wall heat loss in the pre-chamber analysis | Without it, the heat release of both volumes is too low by the loss |
 | [#80](https://github.com/alpztel/combusta/issues/80) | Separately fuelled pre-chambers, tested on measurements | Open data with both pressures and the injected fuel mass are available |
 
 ### Comparison workflow
