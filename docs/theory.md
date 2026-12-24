@@ -48,6 +48,45 @@ a_s = x + \frac{y}{4} - \frac{z}{2},
 
 Burned gas is taken as complete combustion without dissociation (Heywood, 2018, Sec. 4.7): per mole of fuel, $`x`$ CO<sub>2</sub>, $`y/2`$ H<sub>2</sub>O and $`(\lambda - 1)a_s`$ O<sub>2</sub> for $`\lambda \ge 1`$. For carbon-free fuels at $`\lambda < 1`$, all oxygen forms water and the excess hydrogen remains as H<sub>2</sub>; rich hydrocarbon mixtures are rejected because they require a water-gas shift equilibrium.
 
+**Fuel blends.** A blend with mass fractions $`Y_i`$ is one fuel with the average molecule of its components (`blend_fuels`). Heating value and air demand are mass-weighted:
+
+```math
+Q_\mathrm{LHV} = \sum_i Y_i\,Q_{\mathrm{LHV},i},
+\qquad
+\left(\frac{A}{F}\right)_s = \sum_i Y_i \left(\frac{A}{F}\right)_{s,i},
+\qquad
+Y_i = \frac{e_i / Q_{\mathrm{LHV},i}}{\sum_j e_j / Q_{\mathrm{LHV},j}} = \frac{X_i W_i}{\sum_j X_j W_j}
+```
+
+with energy shares $`e_i`$ or mole fractions $`X_i`$. All components burn at the same time; a pilot fuel has no burn phase of its own. Only gaseous components are part of the unburned gas, as for single fuels.
+
+**Recirculated and residual gas.** The recirculated fraction refers to the mass that enters the cylinder, the residual fraction to the whole charge (Heywood, 2018, Ch. 4). Together they give the burned-gas fraction $`y`$ of the charge:
+
+```math
+y_\mathrm{EGR} = \frac{m_\mathrm{EGR}}{m_\mathrm{air} + m_f + m_\mathrm{EGR}},
+\qquad
+y_\mathrm{res} = \frac{m_\mathrm{res}}{m},
+\qquad
+y = 1 - (1 - y_\mathrm{EGR})(1 - y_\mathrm{res}),
+\qquad
+m = \frac{m_f\left[1 + \lambda (A/F)_s (1 + \omega)\right]}{1 - y}
+```
+
+$`\lambda`$ is the ratio of the fresh air and the fuel. In steady operation the exhaust has the same $`\lambda`$, so the recirculated gas has the composition of the burned gas above. One mole of fuel then comes with $`y/(1-y)`$ times its product moles. The burned gas does not depend on $`y`$, and $`\Delta h_c`$ per mass of charge ([Section 3](#3-first-law-heat-release)) falls by the factor $`1 - y`$. An EGR rate measured with CO<sub>2</sub> is a mole fraction and must be converted.
+
+Leaving the recirculated gas out changes the heat release of manufactured cycles ($`r_c = 12`$, adiabatic, right trapped mass, temperature from the ideal-gas law) by:
+
+| Charge | $`y`$ = 10 % | 20 % | 30 % |
+| :--- | ---: | ---: | ---: |
+| Hydrogen, $`\lambda`$ = 2 | −0.7 % | −1.4 % | −2.1 % |
+| Hydrogen, $`\lambda`$ = 1.2 | −1.1 % | −2.2 % | −3.2 % |
+| Iso-octane, $`\lambda`$ = 1 | −0.9 % | −1.7 % | −2.6 % |
+| Methane, $`\lambda`$ = 1 | +0.1 % | +0.3 % | +0.4 % |
+
+CA50 moves by less than 0.2°. A diesel pilot with 10 % of the energy that is treated as methanol changes the heat release by 0.1 % ($`\lambda`$ = 1.8, $`r_c`$ = 14).
+
+**Humid air.** $`\lambda`$ and $`(A/F)_s`$ refer to dry air. A humidity $`\omega`$ in kg water per kg dry air adds $`\omega W_\mathrm{air}/W_\mathrm{H_2O}`$ moles of water per mole of dry air to unburned and burned gas.
+
 A partially burned single-zone charge at mass fraction burned $`x_b`$ blends unburned (u) and burned (b) properties by mass (Gatowski et al., 1984):
 
 ```math
@@ -181,6 +220,8 @@ m_i = x_{i,\mathrm{wet}}\; n_\mathrm{exh}\; W_i,
 \qquad
 x_{i,\mathrm{wet}} = x_{i,\mathrm{dry}}\,\big(1 - x_{\mathrm{H_2O}}\big)
 ```
+
+Water of the intake air counts in $`\nu_\mathrm{H_2O}`$ if the humidity is given, as in the chemical balance of 40 CFR 1065.655. At 10 g/kg it lowers a mass from a wet-basis mole fraction by about 1.5 % when it is left out; a mass from a dry-basis value does not depend on it. Recirculated gas has the composition of the exhaust but does not leave the engine, so it does not enter $`n_\mathrm{exh}`$.
 
 NO<sub>x</sub> is converted with the molar mass of NO<sub>2</sub>, the reporting convention of exhaust-emission regulations (ISO 8178; 40 CFR Part 1065). Specific emission, emission index, and combustion efficiency (Heywood, 2018, Eq. 4.69):
 
@@ -383,6 +424,21 @@ U^2 = U_\mathrm{num}^2 + U_\theta^2,
 ```
 
 with the slope taken from the PCHIP interpolant and the Student factor for the $`n - 3`$ residual degrees of freedom of the fit (JCGM 100:2008, Annex G; 4.30 for five fit points). The two 95 % contributions are combined in quadrature as independent errors, the same assumption the comparison already makes between cases. Gross IMEP itself has nearly zero slope at its maximum and gains little; phasing metrics such as CA50 gain most. A three-point fit has no residual variance, and nothing is propagated.
+
+**Measured sweeps.** `combusta matched --measurement` adds the errors of the pressure measurement and of the other analysis inputs (Section 8). They act twice: they change the metrics of every case, and they move the matched point, because CA50 and the fitted MBT timing come from the same analysis. An error of the compression ratio, for example, leaves the peak pressure of every case unchanged but shifts CA50, and with it the peak pressure at matched CA50. Let $`x_j`$ and $`y_j`$ be the control variable (CA50 or spark timing) and a metric of case $`j`$, $`s^x_{j,i}`$ and $`s^y_{j,i}`$ their signed standard uncertainties from source $`i`$, and $`P(x^*;\ \mathbf{x}, \mathbf{y})`$ the interpolant at the target $`x^*`$. The contribution of a systematic source is the central difference
+
+```math
+s_i = \tfrac{1}{2}\left[P\left(x^*_+;\ \mathbf{x} + \mathbf{s}^x_i,\ \mathbf{y} + \mathbf{s}^y_i\right) - P\left(x^*_-;\ \mathbf{x} - \mathbf{s}^x_i,\ \mathbf{y} - \mathbf{s}^y_i\right)\right]
+\approx s^y_i - \frac{\mathrm{d}y}{\mathrm{d}x}\,s^x_i + \frac{\mathrm{d}y}{\mathrm{d}x}\,s^*_i,
+```
+
+where $`x^*_\pm`$ is the fixed target CA50 ($`s^*_i = 0`$) or the MBT timing fitted again to the disturbed IMEP. The $`s_i`$ enter $`U_\Delta`$ as in the comparison of single cases, with the numerical and the MBT-timing part added in quadrature.
+
+- A systematic error is one error of the whole sweep: one transducer, one TDC setting, one pegging procedure, one engine geometry. `--shared-errors` names those that are also common to all measured configurations.
+- Noise is independent between the cases. Its variance is the sum over the cases of the variance of $`P`$ when only that case is disturbed, using the joint samples of $`x_j`$ and $`y_j`$. At MBT it acts at a fixed timing, because the scatter it causes in the fit is already part of $`u(\theta_\mathrm{MBT})`$; in a three-point fit, which has no such estimate, it moves the timing as well.
+- The error of a metric that does not come from the pressure, such as an emission index, is not known here, nor is that of the peak pressure without a `[measurement]` table. The shift of the matched point enlarges a stated uncertainty of such a metric but does not replace a missing one. The spark timing is taken as exact; at matched CA50 the shift is its whole uncertainty.
+
+The shift can be the larger effect. In two manufactured hydrogen sweeps a TDC error of 0.2° changes the peak pressure of each case by less than 0.004 bar, but the peak pressure at matched CA50 by 0.3 bar, because CA50 moves by 0.12° to 0.31°. With 0.2° TDC, 4 kPa offset, and 1 % gain uncertainty, $`U_\Delta`$ of the gross IMEP at matched CA50 is 0.37 bar with independent and 0.007 bar with shared errors.
 
 ## 10. Pre-chamber two-volume analysis
 

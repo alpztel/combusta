@@ -149,7 +149,7 @@ class TestPredictionOfAnUnusedPoint:
         for i, case in enumerate(diesel):
             fit = calibrate_wall_heat_transfer([*diesel[:i], *diesel[i + 1:]], combustion_window_deg=(-25.0, 125.0))
             predicted.append(_open_balance(case, fit.wall_heat_transfer()))
-        np.testing.assert_allclose(100.0 * np.array(predicted), [7.9, 2.6, -2.2, -4.6, -5.2], atol=0.1)
+        np.testing.assert_allclose(100.0 * np.array(predicted), [8.0, 2.6, -2.2, -4.6, -5.3], atol=0.1)
         uncalibrated = np.linalg.norm([_open_balance(case) for case in diesel])
         assert 0.4 < np.linalg.norm(predicted) / uncalibrated < 0.5
         # Without a second fit: the residual of the common fit over 1 minus the weight of the point.

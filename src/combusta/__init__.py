@@ -233,6 +233,7 @@ from combusta.sweep import (
     build_sweep,
     compare_matched,
     find_mbt,
+    matched_measurement,
     metrics_at,
 )
 from combusta.synthetic import (
@@ -255,6 +256,7 @@ from combusta.thermo import (
     BlendedProperties,
     Fuel,
     blend_burned_unburned,
+    blend_fuels,
     element_moles,
     make_product_mixture,
     make_reactant_mixture,
@@ -411,6 +413,7 @@ __all__ = [
     "build_sweep",
     "compare_matched",
     "find_mbt",
+    "matched_measurement",
     "metrics_at",
     "plot_sweep_overview",
     "write_matched_report",
@@ -475,6 +478,7 @@ __all__ = [
     "BlendedProperties",
     "Fuel",
     "blend_burned_unburned",
+    "blend_fuels",
     "element_moles",
     "make_product_mixture",
     "make_reactant_mixture",

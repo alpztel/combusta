@@ -58,10 +58,13 @@ Fields of `combusta.case.OperatingPoint`.
 | Key | Unit | Notes |
 | :--- | :--- | :--- |
 | `rpm` | rev/min | required |
-| `fuel` | – | required; a name (below) or a table |
-| `lambda_air` | – | needed for composition-dependent gas properties |
+| `fuel` | – | required; a name, a table, or a [blend](#fuel-blends) |
+| `lambda_air` | – | fresh, dry air; needed for composition-dependent gas properties |
 | `fuel_mass_per_cycle_kg` | kg | needed for efficiency, ISFC, and emission indices |
-| `trapped_mass_kg` | kg | needed when the trace has no temperature |
+| `trapped_mass_kg` | kg | needed when the trace has no temperature; a number, or `"from_flows"` ([below](#recirculated-gas-residual-gas-and-humidity)) |
+| `egr_mass_fraction` | – | optional; recirculated exhaust gas divided by the mass of air, fuel, and recirculated gas |
+| `residual_mass_fraction` | – | optional; residual gas divided by the whole charge |
+| `intake_humidity_kg_per_kg` | kg/kg | optional; water per kg of **dry** air, 0.010 for 10 g/kg |
 | `ignition_timing_deg` | deg ATDC | spark timing or start of injection |
 | `intake_pressure_pa`, `intake_temperature_k`, `wall_temperature_k` | Pa, K | optional |
 | `intake_valve_closing_deg`, `exhaust_valve_opening_deg` | deg ATDC | optional; the heat release is evaluated between them only. Without them it is evaluated from −180 to 180 deg |
@@ -76,6 +79,42 @@ hydrogen_atoms = 6.0
 oxygen_atoms = 1.0
 lhv_j_per_kg = 26.8e6             # take the LHV from your fuel specification
 ```
+
+#### Fuel blends
+
+A fuel table with `components` is a blend. `basis` states what the shares are: `"mass"`, `"energy"` (mass times lower heating value), or `"mole"` (volume share of gases). They must add up to 1. `name` is optional.
+
+```toml
+[operating_point.fuel]
+name = "hydrogen with diesel pilot"
+basis = "energy"
+components = [
+    { fuel = "hydrogen", share = 0.95 },
+    { fuel = "diesel", share = 0.05 },
+]
+```
+
+A component is a name or a fuel table like the one above. `fuel_mass_per_cycle_kg` and `lambda_air` refer to the whole blend.
+
+#### Recirculated gas, residual gas, and humidity
+
+```toml
+[operating_point]
+lambda_air = 1.4
+fuel_mass_per_cycle_kg = 1.2e-5
+egr_mass_fraction = 0.15
+residual_mass_fraction = 0.04
+intake_humidity_kg_per_kg = 0.010
+trapped_mass_kg = "from_flows"
+```
+
+Recirculated and residual gas are burned gas of the same fuel and λ ([Section 2](theory.md#2-gas-properties-fuels-and-stoichiometry)). They change the unburned charge. Three points decide whether the numbers are right:
+
+- **Fractions are by mass.** An EGR rate from CO<sub>2</sub> is a mole fraction.
+- **The recirculated fraction includes the fuel in its denominator**, also with direct injection. From $`e = m_\mathrm{EGR}/(m_\mathrm{air} + m_\mathrm{EGR})`$ it follows as $`e / [1 + (1 - e)/(\lambda (A/F)_s)]`$ (dry air).
+- **λ counts fresh air only.** This is the λ of the exhaust gas in steady operation.
+
+`trapped_mass_kg = "from_flows"` computes the trapped mass from fuel mass, λ, humidity, and both fractions. It requires `residual_mass_fraction`, if only as 0, and assumes that all fresh air stays in the cylinder. Without that value, the trapped mass is the number you give, and the fractions change only the composition.
 
 ### `[trace]`
 
@@ -184,7 +223,7 @@ H2 = 4.0e-8
 
 ### `[emissions_ppm]`
 
-Exhaust mole fractions in ppm, as CFD species output or exhaust analysers report them, with the measurement basis. They are converted to mass per cycle with the complete-combustion exhaust amount at the global λ ([Section 6](theory.md#6-exhaust-emissions)), so `operating_point.lambda_air` and `operating_point.fuel_mass_per_cycle_kg` are required. `basis` is `"wet"` or `"dry"`; dry values are corrected with the complete-combustion water fraction. Known species: NO, NO2, NOx (NO<sub>2</sub> equivalent), N2O, NH3, CO, CO2, H2, H2O, CH4, O2. A species may appear in only one of the two emission tables; hydrocarbons are given as mass because their carbon basis is ambiguous in ppm. The reports list the unit each species was given in.
+Exhaust mole fractions in ppm, as CFD species output or exhaust analysers report them, with the measurement basis. They are converted to mass per cycle with the complete-combustion exhaust amount at the global λ and the intake humidity, if it is given ([Section 6](theory.md#6-exhaust-emissions)), so `operating_point.lambda_air` and `operating_point.fuel_mass_per_cycle_kg` are required. `basis` is `"wet"` or `"dry"`; dry values are corrected with the complete-combustion water fraction. Known species: NO, NO2, NOx (NO<sub>2</sub> equivalent), N2O, NH3, CO, CO2, H2, H2O, CH4, O2. A species may appear in only one of the two emission tables; hydrocarbons are given as mass because their carbon basis is ambiguous in ppm. The reports list the unit each species was given in.
 
 ```toml
 [emissions_ppm]
@@ -271,6 +310,8 @@ combusta measurement bench_case --samples 500 --savgol 21 --out meas
 The report gives the contribution of each systematic source (linear propagation) and the Monte Carlo standard deviation of all sources including noise. Use `--savgol WINDOW` when the real data are filtered, so that the noise is filtered the same way. The result is the measurement part of the experimental uncertainty; `combusta validate` combines it with the cycle-to-cycle scatter of the [`[experiment]`](#experiment) table.
 
 `combusta compare --measurement` includes this table in the significance test. By default the errors of the cases are independent; `--shared-errors` names the ones that are the same error in all measured cases, which needs equal values in their tables: `tdc`, `offset`, `gain`, and `thermal_shock` of the pressure measurement, and `compression_ratio`, `wall_heat_loss`, `wall_temperature`, `trapped_mass`, and `lambda_air` of [`[input_uncertainty]`](#input_uncertainty). `--coverage-factor` (default 2) expands the standard uncertainties, and `--noise-samples` sets the Monte Carlo trials for the noise. The report lists the numerical part, the measurement part, and the uncertainty of every difference. Without `--measurement` the report says that the table was not used.
+
+`combusta matched --measurement` takes the same options. Every case of a configuration needs the same tables, or none; all values of `[measurement]` except `noise_pa` and all values of `[input_uncertainty]` must be equal within a configuration, because they describe one error of the whole sweep. `--shared-errors` then names the errors common to all measured configurations. The uncertainty includes the shift of the matched CA50 or MBT timing ([Section 9](theory.md#9-case-comparison)), and the report lists the numerical, the measurement, and the MBT-timing part.
 
 With `thermal_shock`, the report adds the estimated thermal-shock correction of the gross-work metrics (gross IMEP, gross indicated power and efficiency, ISFC) and the residual of the corrected IMEP as a further source, rectangular between the bounds Rai et al. report after correction (Kistler 6123: −1.5 % to +1.4 %; Kistler 6125A: −0.4 % to +0.8 %). The correction is not applied to the nominal values. The correlations were calibrated on one spark-ignition engine at 1000–5000 rpm with flush-mounted transducers and 300-cycle averages; the report notes when a case lies outside that range. For another engine or transducer, calibrate a `ThermalShockImepCorrelation` against a water-cooled reference transducer, as Rai et al. did, and pass it from Python.
 
@@ -417,4 +458,4 @@ combusta matched open/*/ prechamber/*/ --ca50 8 --out matched      # at a common
 combusta matched open/*/ prechamber/*/ --mbt --out matched_mbt     # each at its MBT timing
 ```
 
-`matched` groups the cases by `configuration`; every configuration needs at least two cases, and an MBT comparison needs `ignition_timing_deg` in every case. All metrics are interpolated within each sweep with a monotone cubic (PCHIP); targets outside a sweep are rejected. The MBT timing is the vertex of a quadratic least-squares fit of gross IMEP over the `--fit-points` timings (default 5) around the sweep maximum; it is reported with its standard uncertainty when more than three points are fitted. Numerical uncertainties from `[uncertainty]` are interpolated linearly between the two bracketing cases. Output: `matched_report.md`, `matched_metrics.csv` (including `interpolation_spread_si`, the difference between cubic and linear interpolation, as an indicator of sweep resolution), and `sweep_overview.png`. The same analysis options as for `compare` apply, plus `--baseline`.
+`matched` groups the cases by `configuration`; every configuration needs at least two cases, and an MBT comparison needs `ignition_timing_deg` in every case. All metrics are interpolated within each sweep with a monotone cubic (PCHIP); targets outside a sweep are rejected. The MBT timing is the vertex of a quadratic least-squares fit of gross IMEP over the `--fit-points` timings (default 5) around the sweep maximum; it is reported with its standard uncertainty when more than three points are fitted. Numerical uncertainties from `[uncertainty]` are interpolated linearly between the two bracketing cases. Output: `matched_report.md`, `matched_metrics.csv` (including `interpolation_spread_si`, the difference between cubic and linear interpolation, as an indicator of sweep resolution), and `sweep_overview.png`. The same analysis options as for `compare` apply, plus `--baseline`; `--measurement` includes the [`[measurement]`](#measurement) and [`[input_uncertainty]`](#input_uncertainty) tables.

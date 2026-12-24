@@ -18,7 +18,9 @@ compression-ratio error adds a constant to the volume, which leaves $\\oint p\\,
 same trapped mass and wall temperature (:mod:`combusta.calibration`) is correlated with them, which
 the propagation does not see. Whatever happened before the analysis is not repeated with the
 changed input: the pegging of a recording with a polytropic exponent uses the compression ratio, and
-the conversion of emissions from ppm uses $\\lambda$. The uncertainty of the fuel mass belongs to
+the conversion of emissions from ppm uses $\\lambda$. A trapped mass from the flows
+(``trapped_mass_kg = "from_flows"``) keeps its value when $\\lambda$ is changed. The recirculated and
+residual gas and the humidity have no uncertainty here. The uncertainty of the fuel mass belongs to
 the systematic uncertainty of the metrics that need it.
 """
 

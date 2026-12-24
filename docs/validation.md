@@ -54,29 +54,31 @@ Three data sets of two engines state fuel flow, air flow or λ, and emissions to
 
 | Engine and fuel | Gross IMEP | Points | Combustion efficiency | Heat release without wall loss | With Hohenberg | Not explained |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| TNO, diesel | 2.8 bar | 1 | 99.2 % | 65.7 % | 81.1 % | 18.2 % |
-| TNO, diesel | 4.7 bar | 1 | 99.5 % | 72.5 % | 86.3 % | 13.2 % |
-| TNO, diesel | 8.1 bar | 1 | 99.7 % | 79.4 % | 91.6 % | 8.2 % |
-| TNO, diesel | 11.0 bar | 1 | 99.7 % | 82.5 % | 94.1 % | 5.6 % |
-| TNO, diesel | 14.9 bar | 1 | 99.8 % | 84.6 % | 95.4 % | 4.3 % |
-| RWTH, ethanol | 6 bar | 3 | 94.3–95.3 % | 74.7–75.6 % | 88.7–89.5 % | 4.9 to 6.4 % |
-| RWTH, ethanol | 15 bar | 3 | 95.5–95.9 % | 80.8–82.4 % | 93.7–95.2 % | 0.7 to 2.2 % |
-| RWTH, methanol | 12 bar | 2 | 99.0–99.2 % | 80.2–80.6 % | 95.2–95.5 % | 3.6 to 3.8 % |
-| TNO, methanol and diesel | 10–11 bar | 10 | 86.9–91.5 % | 78.6–81.5 % | 87.8–89.9 % | −2.0 to 1.6 % |
-| TNO, methanol and diesel | 14–15 bar | 31 | 86.7–92.8 % | 79.3–86.1 % | 88.1–95.3 % | −5.2 to −0.6 % |
+| TNO, diesel | 2.8 bar | 1 | 99.2 % | 65.8 % | 81.1 % | 18.1 % |
+| TNO, diesel | 4.7 bar | 1 | 99.5 % | 72.6 % | 86.4 % | 13.2 % |
+| TNO, diesel | 8.1 bar | 1 | 99.7 % | 79.4 % | 91.6 % | 8.1 % |
+| TNO, diesel | 11.0 bar | 1 | 99.7 % | 82.5 % | 94.2 % | 5.5 % |
+| TNO, diesel | 14.9 bar | 1 | 99.8 % | 84.6 % | 95.5 % | 4.3 % |
+| RWTH, ethanol | 6 bar | 3 | 94.3–95.3 % | 74.9–75.7 % | 88.8–89.6 % | 4.8 to 6.3 % |
+| RWTH, ethanol | 15 bar | 3 | 95.5–95.9 % | 81.0–82.5 % | 93.8–95.3 % | 0.6 to 2.1 % |
+| RWTH, methanol | 12 bar | 2 | 99.0–99.2 % | 80.3–80.7 % | 95.3–95.6 % | 3.5 to 3.7 % |
+| TNO, methanol and diesel | 10–11 bar | 10 | 86.9–91.5 % | 78.9–81.7 % | 88.1–90.5 % | −2.2 to 1.0 % |
+| TNO, methanol and diesel | 14–15 bar | 31 | 86.7–92.8 % | 79.6–86.2 % | 88.4–95.5 % | −5.4 to −1.0 % |
 
 ![Fuel energy that the analysis does not explain over the load, and pressure difference between main chamber and pre-chamber](../assets/open_energy_balance.png)
 
 The standard uncertainty of the balance is 2.1 to 3.5 % of the fuel energy. It combines assumed uncertainties, since the data sets state none: fuel flow 1 %, trapped mass 5 %, pressure gain 1 %, pressure level 50 mbar, TDC 0.1°, wall temperature 50 K, and 15 % of the combustion loss.
 
-- **Above 12 bar the balance closes.** 36 of 37 points lie within the expanded uncertainty (k = 2).
+- **Above 12 bar the balance closes.** All 37 points lie within the expanded uncertainty (k = 2), though four of them use 87 to 99.6 % of it.
 - **At low load it does not close with diesel**, where the combustion is almost complete and the balance therefore most reliable. About the same energy is missing at every load, 490 to 590 J per cycle. The uncalibrated correlation is too low: the wall loss would have to be 1.4 times larger at 15 bar and 2.2 times larger at 2.8 bar.
 - **Without a wall loss, up to 34 % of the fuel energy is missing.** Results of such an analysis must not be read as poor combustion.
-- **The analysis follows incomplete combustion.** In a λ sweep at constant load (14 points), the measured combustion efficiency falls from 92.8 to 86.7 % and the heat release from 93.5 to 88.1 % (correlation coefficient 0.99).
+- **The analysis follows incomplete combustion.** In a λ sweep at constant load (14 points), the measured combustion efficiency falls from 92.8 to 86.7 % and the heat release from 93.8 to 88.4 % (correlation coefficient 0.99).
 
 At the RWTH points, the net efficiency computed from pressure and fuel flow agrees with the published one within 0.4 percentage points, and λ from the flows agrees with λ from the exhaust gas within 2 %. At the TNO points λ from the flows is 2 to 10 % higher than λ from the exhaust gas.
 
-Limits: the wall temperature (450 K) and the residual gas (3 %) are assumed. The combustion efficiency of the alcohol points depends on corrections. A flame ionization detector underrates unburned alcohol; for the TNO engine the response factor of its authors (0.63) is used. For ethanol only HC is published; the loss is taken as 1.92 times its energy, the ratio found in a [third data set](https://doi.org/10.5281/zenodo.10911963) of the same engine, which states both (1.88 to 1.97 at λ 1.6 to 1.8). Blow-by is not included. The RWTH pressure files do not name their operating point. It was identified from the intake pressure (ethanol) and from the published maximum pressure difference, which matches one point to four digits (methanol).
+The diesel pilot of the 41 TNO methanol points is analysed as a [blend](case-file.md#fuel-blends) with methanol. With the pilot treated as methanol, their heat release is 0.1 to 0.5 % of the fuel energy lower.
+
+Limits: the wall temperature (450 K) and the residual gas (3 % of the fresh charge) are assumed. The combustion efficiency of the alcohol points depends on corrections. A flame ionization detector underrates unburned alcohol; for the TNO engine the response factor of its authors (0.63) is used. For ethanol only HC is published; the loss is taken as 1.92 times its energy, the ratio found in a [third data set](https://doi.org/10.5281/zenodo.10911963) of the same engine, which states both (1.88 to 1.97 at λ 1.6 to 1.8). Blow-by is not included. The RWTH pressure files do not name their operating point. It was identified from the intake pressure (ethanol) and from the published maximum pressure difference, which matches one point to four digits (methanol).
 
 ### Does a calibrated wall loss predict other points?
 
@@ -84,18 +86,18 @@ Limits: the wall temperature (450 K) and the residual gas (3 %) are assumed. The
 
 | Engine and fuel | Left out of the fit | Points | Factor of the fit | Residual | RMS | RMS uncalibrated |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
-| RWTH, ethanol | One point | 6 | 1.24–1.32 | −3.3 to +3.0 | 2.6 | 4.3 |
-| RWTH, ethanol | One of two loads | 6 | 1.11 and 1.42 | −4.7 to +4.8 | 4.2 | 4.3 |
-| RWTH, ethanol and methanol | One fuel | 8 | 1.25 and 1.28 | −2.5 to +2.9 | 1.9 | 4.2 |
-| TNO, diesel | One point | 5 | 1.66–1.88 | −5.2 to +7.9 | 5.0 | 11.2 |
-| TNO, methanol and diesel | One point | 41 | 0.82–0.84 | −3.8 to +3.7 | 1.5 | 2.2 |
-| TNO, methanol and diesel | One of four sweeps | 41 | 0.77–0.89 | −4.3 to +4.1 | 1.8 | 2.2 |
-| TNO, both fuel sets | One fuel set | 46 | 0.83 and 1.81 | −12.2 to +20.8 | 9.8 | 4.2 |
+| RWTH, ethanol | One point | 6 | 1.23–1.31 | −3.4 to +3.0 | 2.6 | 4.2 |
+| RWTH, ethanol | One of two loads | 6 | 1.10 and 1.41 | −4.7 to +4.9 | 4.2 | 4.2 |
+| RWTH, ethanol and methanol | One fuel | 8 | 1.24 and 1.27 | −2.5 to +2.8 | 1.9 | 4.1 |
+| TNO, diesel | One point | 5 | 1.66–1.88 | −5.3 to +8.0 | 5.0 | 11.1 |
+| TNO, methanol and diesel | One point | 41 | 0.78–0.80 | −3.7 to +3.4 | 1.5 | 2.4 |
+| TNO, methanol and diesel | One of four sweeps | 41 | 0.75–0.85 | −4.1 to +3.8 | 1.7 | 2.4 |
+| TNO, both fuel sets | One fuel set | 46 | 0.79 and 1.81 | −12.3 to +21.3 | 10.0 | 4.3 |
 
-- **For a single unused point, the factor is better than no calibration on average.** The RMS residual falls by 30 to 55 %, and 1.5 to 5.0 % of the fuel energy remain. Single points can get worse, such as two of the three ethanol points at 15 bar.
-- **One factor does not carry over to another load.** For diesel the residual falls steadily from +7.9 % at 2.8 bar to −5.2 % at 14.9 bar. With ethanol, the factor of the 6 bar points (1.42) is worse at 15 bar than the published constants (−4.7 to −3.2 % against +0.7 to +2.2 %), and the factor of the 15 bar points (1.11) removes only a quarter of the residual at 6 bar.
-- **It can be worse than no calibration for another fuel.** On the TNO engine, the factor of the diesel points (1.81) leaves −12.2 to −7.3 % open in the methanol points, and their factor (0.83) leaves +6.2 to +20.8 % open in the diesel points. The two fuels of the RWTH engine need similar factors, but there are only two methanol points, at one load.
-- **How significant the residuals are depends on the input errors.** If the assumed errors are common to all points, as for one transducer and one fuel meter, the residuals of all 11 ethanol and diesel points and of 17 of the 41 methanol/diesel points exceed twice their standard uncertainty when one point is left out. If they are independent from point to point, none does. The failure between the fuels of the TNO engine exceeds it in both cases, at all 46 points.
+- **For a single unused point, the factor is better than no calibration on average.** The RMS residual falls by 38 to 55 %, and 1.5 to 5.0 % of the fuel energy remain. Single points can get worse, such as two of the three ethanol points at 15 bar.
+- **One factor does not carry over to another load.** For diesel the residual falls steadily from +8.0 % at 2.8 bar to −5.3 % at 14.9 bar. With ethanol, the factor of the 6 bar points (1.41) is worse at 15 bar than the published constants (−4.7 to −3.2 % against +0.6 to +2.1 %), and the factor of the 15 bar points (1.10) removes only a quarter of the residual at 6 bar.
+- **It can be worse than no calibration for another fuel.** On the TNO engine, the factor of the diesel points (1.81) leaves −12.3 to −8.0 % open in the methanol points, and their factor (0.79) leaves +6.5 to +21.3 % open in the diesel points. The two fuels of the RWTH engine need similar factors, but there are only two methanol points, at one load.
+- **How significant the residuals are depends on the input errors.** If the assumed errors are common to all points, as for one transducer and one fuel meter, the residuals of all 11 ethanol and diesel points and of 16 of the 41 methanol/diesel points exceed twice their standard uncertainty when one point is left out. If they are independent from point to point, none does. The failure between the fuels of the TNO engine exceeds it in both cases, at all 46 points.
 
 The residual does not say what is wrong. A wall loss that depends differently on load and fuel than the correlation, or an error of the combustion efficiency of the alcohol points, which depends on the detector correction described above, gives the same picture. Many methanol/diesel points are neighbours in a sweep, so leaving out one of them is the easier test. Both engines ran at one speed; prediction at another speed was not tested.
 

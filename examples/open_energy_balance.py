@@ -39,6 +39,7 @@ from combusta import (
     PressureMeasurementUncertainty,
     SliderCrankGeometry,
     WallHeatTransfer,
+    blend_fuels,
     calibrate_wall_heat_transfer,
     compute_cycle_metrics,
     estimate_pressure_offset,
@@ -210,9 +211,11 @@ def heavy_duty_points(root: Path) -> list[Point]:
                 lost += row["c_THC_3"] * 1e-6 / METHANOL_FID_RESPONSE * exhaust * 32.04 * METHANOL.lhv_j_per_kg
             else:
                 lost += row["qm_THC_3"] / 1e3 * DIESEL_LHV
+            fuel = blend_fuels([(METHANOL, methanol / (methanol + diesel)), (DIESEL_SURROGATE, diesel / (methanol + diesel))],
+                               "mass", name="methanol with diesel pilot") if burns_methanol else DIESEL_SURROGATE
             points.append(Point(
                 f"{table.stem} {trace.stem}", "TNO, methanol and diesel" if burns_methanol else "TNO, diesel", theta[part],
-                np.asarray(signal.data, dtype=float)[part].mean(axis=1) * 1e5, METHANOL if burns_methanol else DIESEL_SURROGATE,
+                np.asarray(signal.data, dtype=float)[part].mean(axis=1) * 1e5, fuel,
                 geometry, rpm, energy / cycles, (methanol + diesel) / cycles, air / cycles, air / stoichiometric,
                 1.0 - lost / energy, float("nan"), float("nan")))
     return points
@@ -224,14 +227,14 @@ def _geometry(ratio: float) -> SliderCrankGeometry:
 
 def engine_case(point: Point, model: WallHeatTransfer | None, *, mass: float = 1.0, gain: float = 1.0,
                 level: float = 0.0, tdc: float = 0.0, wall: float = 0.0) -> EngineCase:
-    """Case of a point (3 % residual gas, wall 450 K)."""
+    """Case of a point (residual gas 3 % of the fresh charge, wall 450 K)."""
     return EngineCase(
         name=point.name, source="test_bench", geometry=point.geometry, wall_heat_transfer=model,
         operating_point=OperatingPoint(rpm=point.rpm, fuel=point.fuel, lambda_air=point.lambda_air, intake_valve_closing_deg=-140.0,
                                        exhaust_valve_opening_deg=130.0, wall_temperature_k=450.0 + wall,
-                                       # Mass with the energy of both fuels where a pilot is burned.
+                                       # Mass with the measured fuel energy; the surrogate has its own heating value.
                                        fuel_mass_per_cycle_kg=point.fuel_energy / point.fuel.lhv_j_per_kg,
-                                       trapped_mass_kg=1.03 * mass * (point.fuel_mass + point.air_mass)),
+                                       residual_mass_fraction=0.03 / 1.03, trapped_mass_kg=1.03 * mass * (point.fuel_mass + point.air_mass)),
         trace=CycleTrace(point.theta + tdc, point.pressure * gain + level),
         scalars={"combustion_efficiency": point.combustion_efficiency})
 

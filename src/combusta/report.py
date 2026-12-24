@@ -77,7 +77,6 @@ from combusta.prechamber import (
 )
 from combusta.signal.filtering import savgol_zero_phase
 from combusta.sweep import MatchedComparison, Sweep, build_sweep, compare_matched
-from combusta.thermo.fuels import make_product_mixture, make_reactant_mixture
 from combusta.vv.validation import DEFAULT_GCI_COVERAGE_FACTOR, DEFAULT_VALIDATION_COVERAGE_FACTOR
 
 VOLUME_CONSISTENCY_WARNING: Final[float] = 0.01
@@ -147,12 +146,11 @@ def _display_path(path: Path) -> str:
 
 
 def _data_checks(
-    loaded: Sequence[LoadedCase], reported_keys: set[str], *, measurement: bool | None = None,
+    loaded: Sequence[LoadedCase], reported_keys: set[str], *, measurement: bool = False,
     significance_test: bool = True,
 ) -> list[str]:
-    """Input gaps of the cases; ``measurement`` tells whether measurement errors are included
-    (``None``: this kind of report cannot include them). Reports without a significance test
-    make their own statement about unused uncertainties."""
+    """Input gaps of the cases; ``measurement`` tells whether measurement errors are included.
+    Reports without a significance test make their own statement about unused uncertainties."""
     warnings: list[str] = []
     for item in loaded:
         case = item.case
@@ -191,9 +189,8 @@ def _data_checks(
         ("input_uncertainty", [item.case.name for item in loaded if item.input_uncertainty is not None]),
     ):
         if unused and not measurement:
-            hint = "matched reports do not support it" if measurement is None else "add --measurement to include it"
             warnings.append(f"The [{table}] uncertainty of {', '.join(unused)} is not part of the significance "
-                            f"test; {hint}.")
+                            "test; add --measurement to include it.")
     if not measurement and not any(item.uncertainties for item in loaded):
         warnings.append(
             "No numerical uncertainties given: differences cannot be tested for significance."
@@ -229,42 +226,77 @@ def _emission_inputs_table(loaded: Sequence[LoadedCase]) -> list[str]:
     return lines
 
 
-def _difference_uncertainty_table(comparison: CaseComparison) -> list[str]:
-    """Numerical part, measurement part, and U of every tested difference."""
+def _difference_uncertainty_table(comparison: CaseComparison | MatchedComparison) -> list[str]:
+    """The parts of the uncertainty and U of every tested difference."""
+    timing = comparison.timing_uncertainties if isinstance(comparison, MatchedComparison) else ()
     names, base = comparison.case_names, comparison.baseline_index
     others = [i for i in range(len(names)) if i != base]
     header = ["Metric", "Unit"]
     for n in names:
-        header += [f"{n}: numerical", f"{n}: measurement"]
+        header += [f"{n}: numerical", f"{n}: measurement"] + ([f"{n}: MBT timing"] if any(timing) else [])
     header += [f"U_Δ {names[i]}" for i in others]
     lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     for r in comparison.rows:
         if all(u is None for u in r.delta_uncertainties):
             continue
-        parts = [u for pair in zip(r.numerical_uncertainties, r.measurement_uncertainties) for u in pair]
+        columns: list[Sequence[float | None]] = [r.numerical_uncertainties, r.measurement_uncertainties]
+        if any(timing):
+            columns.append([t.get(r.key) for t in timing])
+        parts = [u for case in zip(*columns) for u in case]
         cells = ["–" if u is None else f"{u * r.si_to_display:.3g}"
                  for u in [*parts, *(r.delta_uncertainties[i] for i in others)]]
         lines.append("| " + " | ".join([r.label, r.display_unit, *cells]) + " |")
     return lines
 
 
+def _load_contributions(
+    loaded: Sequence[LoadedCase], noise_samples: int, settings: Mapping[str, object]
+) -> dict[str, MeasurementContributions]:
+    """Errors of the cases with a ``[measurement]`` or ``[input_uncertainty]`` table, by case name."""
+    contributions = {
+        item.case.name: measurement_contributions(
+            item.case, item.measurement, analysis_inputs=item.input_uncertainty, noise_samples=noise_samples,
+            **settings)  # type: ignore[arg-type]
+        for item in loaded if item.measurement is not None or item.input_uncertainty is not None
+    }
+    if not contributions:
+        raise ValueError("No case has a [measurement] or [input_uncertainty] table; there is no measurement "
+                         "uncertainty to include.")
+    return contributions
+
+
 def _measurement_section(
-    comparison: CaseComparison, contributions: Mapping[str, MeasurementContributions]
+    comparison: CaseComparison | MatchedComparison, contributions: Mapping[str, MeasurementContributions]
 ) -> list[str]:
     """Report section on the combined uncertainty of the differences."""
     shared = [ALL_SOURCE_LABELS[s] for s in comparison.shared_errors]
     k = comparison.coverage_factor
+    matched = isinstance(comparison, MatchedComparison)
+    unit = "configurations" if matched else "cases"
+    matching = [
+        "",
+        "Within a configuration every error except noise is taken as one error of all its cases. The measurement part "
+        "contains the shift of the matched point: "
+        + ("an error that changes CA50 changes the point at which the cases are matched." if comparison.mode == "ca50"
+           else "the MBT timing is fitted again to the disturbed IMEP. The scatter that noise adds to the fit is in "
+                "the MBT-timing part, if the fit has more than three points."),
+    ] if isinstance(comparison, MatchedComparison) else []
     lines = [
         "## Uncertainty of the differences", "",
         f"Numerical uncertainties as declared; measurement uncertainties from the [measurement] and "
-        f"[input_uncertainty] tables, expanded with k = {k:g}. Both are combined in quadrature.",
-        ("Treated as one error common to all measured cases: " + ", ".join(shared) + "." if shared
-         else "All measurement errors are treated as independent between the cases.") + " Noise is always independent.",
-        "", *_difference_uncertainty_table(comparison), "",
+        f"[input_uncertainty] tables, expanded with k = {k:g}. " + ("The parts" if matched else "Both") + " are combined in quadrature.",
+        (f"Treated as one error common to all measured {unit}: " + ", ".join(shared) + "." if shared
+         else f"All measurement errors are treated as independent between the {unit}.") + " Noise is always independent.",
+        *matching, "", *_difference_uncertainty_table(comparison), "",
     ]
+    # The cases of a sweep usually have the same notes: list them once.
+    groups: dict[object, list[str]] = {}
     for name, c in contributions.items():
-        if c.notes:
-            lines += [f"**{name}**", "", *(f"- {n}" for n in c.notes), ""]
+        groups.setdefault(c.notes if matched else name, []).append(name)
+    for names in groups.values():
+        notes = contributions[names[0]].notes
+        if notes:
+            lines += [f"**{', '.join(names)}**", "", *(f"- {n}" for n in notes), ""]
     return lines
 
 
@@ -372,18 +404,7 @@ def write_comparison_report(
     loaded = tuple(load_case(p) for p in case_paths)
     contributions: dict[str, MeasurementContributions] = {}
     if measurement:
-        contributions = {
-            item.case.name: measurement_contributions(
-                item.case, item.measurement, analysis_inputs=item.input_uncertainty, noise_samples=noise_samples,
-                combustion_window_deg=combustion_window_deg,
-                gross_window_deg=gross_window_deg,
-                revolutions_per_cycle=revolutions_per_cycle,
-                variable_composition=variable_composition,
-            )
-            for item in loaded if item.measurement is not None or item.input_uncertainty is not None
-        }
-        if not contributions:
-            raise ValueError("No case has a [measurement] or [input_uncertainty] table; there is no measurement uncertainty to include.")
+        contributions = _load_contributions(loaded, noise_samples, settings)
     comparison = compare_cases(
         [item.case for item in loaded],
         baseline=baseline,
@@ -481,6 +502,7 @@ def _operating_point_checks(loaded: Sequence[LoadedCase]) -> list[str]:
         ("speed", lambda op: op.rpm),
         ("lambda", lambda op: op.lambda_air),
         ("fuel mass per cycle", lambda op: op.fuel_mass_per_cycle_kg),
+        ("recirculated and residual gas", lambda op: op.burned_gas_mass_fraction),
     ):
         vals = [getter(item.case.operating_point) for item in loaded]
         if any(v is None for v in vals):
@@ -507,6 +529,10 @@ def write_matched_report(
     gross_window_deg: tuple[float, float] = (-180.0, 180.0),
     revolutions_per_cycle: int = 2,
     figure_format: FigureFormat = "png",
+    measurement: bool = False,
+    shared_errors: Collection[str] = (),
+    coverage_factor: float = 2.0,
+    noise_samples: int = 200,
 ) -> MatchedReport:
     """Group case files by ``configuration``, compare at matched CA50 or MBT, write a report.
 
@@ -514,7 +540,14 @@ def write_matched_report(
     cases (a spark-timing sweep). Writes ``matched_report.md``, ``matched_metrics.csv``,
     ``table.tex``, and ``sweep_overview.png`` (or ``.pdf`` / ``.svg``, see
     ``figure_format``) to ``out_dir``.
+
+    ``measurement`` includes the ``[measurement]`` and ``[input_uncertainty]`` tables in the
+    significance test; a configuration needs them in all of its cases or in none. ``shared_errors`` and
+    ``coverage_factor`` are those of :func:`combusta.sweep.compare_matched`,
+    ``noise_samples`` the Monte Carlo trials for the noise of each case.
     """
+    if shared_errors and not measurement:
+        raise ValueError("shared_errors needs measurement=True.")
     figure_name = figure_file_name(SWEEP_FIGURE_FILE, figure_format)
     loaded = tuple(load_case(p) for p in case_paths)
     missing = [item.case.name for item in loaded if item.configuration is None]
@@ -529,20 +562,23 @@ def write_matched_report(
         "gross_window_deg": gross_window_deg,
         "revolutions_per_cycle": revolutions_per_cycle,
     }
+    contributions = _load_contributions(loaded, noise_samples, kwargs) if measurement else {}
     sweeps = tuple(
         build_sweep(
             name,
             [item.case for item in items],
             uncertainties={item.case.name: dict(item.uncertainties) for item in items if item.uncertainties},
+            measurement={item.case.name: contributions[item.case.name] for item in items
+                         if item.case.name in contributions},
             **kwargs,
         )
         for name, items in groups.items()
     )
     comparison = compare_matched(sweeps, ca50_deg=ca50_deg, at_mbt=at_mbt, baseline=baseline,
-                                 fit_points=fit_points)
+                                 fit_points=fit_points, shared_errors=shared_errors, coverage_factor=coverage_factor)
 
     reported = {row.key for row in comparison.rows}
-    warnings = _data_checks(loaded, reported) + _operating_point_checks(loaded)
+    warnings = _data_checks(loaded, reported, measurement=measurement) + _operating_point_checks(loaded)
     warnings += [f"{p.sweep_name}: {note}" for p in comparison.points for note in p.notes]
 
     out = Path(out_dir)
@@ -591,6 +627,8 @@ def write_matched_report(
                  "combined in quadrature with the numerical uncertainty. " if at_mbt else "")
               + "`interpolation_spread_si` in the CSV file shows how much linear and cubic interpolation "
               "differ; large values mean the sweep is too coarse.", ""]
+    if contributions:
+        lines += _measurement_section(comparison, contributions)
     lines += ["## Analysis settings", ""]
     settings = {"mode": comparison.mode, "ca50_deg": ca50_deg, "fit_points": fit_points,
                 "baseline": comparison.case_names[comparison.baseline_index], **kwargs}
@@ -647,7 +685,7 @@ def estimate_case_pressure_offset(loaded: LoadedCase, window_deg: tuple[float, f
         raise ValueError(f"{case.name}: the case file has no [pre_chamber] table.")
     if op.lambda_air is None:
         raise ValueError(f"{case.name}: lambda_air is required for the pre-chamber gas model.")
-    mixture = make_reactant_mixture(op.fuel, op.lambda_air)
+    mixture = op.unburned_mixture()
     volume, mass = case.volume_m3(), op.trapped_mass_kg
     if mass is None:
         if pc.temperature_k is None or case.trace.temperature_k is None:
@@ -684,8 +722,8 @@ def analyze_case_pre_chamber(loaded: LoadedCase, *, variable_composition: bool =
     case, op = loaded.case, loaded.case.operating_point
     if op.lambda_air is None:
         raise ValueError(f"{case.name}: lambda_air is required for the pre-chamber gas model.")
-    mixture = make_reactant_mixture(op.fuel, op.lambda_air)
-    burned = make_product_mixture(op.fuel, op.lambda_air) if variable_composition else None
+    mixture = op.unburned_mixture()
+    burned = op.burned_mixture() if variable_composition else None
     kinematics = case.kinematics()
     temperatures = pc.temperature_k is not None and case.trace.temperature_k is not None
     return analyze_pre_chamber(
@@ -1076,6 +1114,8 @@ def _validation_checks(simulation: LoadedCase, experiment: LoadedCase) -> list[s
         ("lambda", s.operating_point.lambda_air, d.operating_point.lambda_air, "", 1.0),
         ("fuel mass per cycle", s.operating_point.fuel_mass_per_cycle_kg,
          d.operating_point.fuel_mass_per_cycle_kg, "mg", 1.0e6),
+        ("recirculated and residual gas", s.operating_point.burned_gas_mass_fraction,
+         d.operating_point.burned_gas_mass_fraction, "%", 100.0),
         ("trapped mass", s.operating_point.trapped_mass_kg, d.operating_point.trapped_mass_kg, "mg", 1.0e6),
         ("intake pressure", s.operating_point.intake_pressure_pa, d.operating_point.intake_pressure_pa, "bar", 1.0e-5),
         ("intake temperature", s.operating_point.intake_temperature_k, d.operating_point.intake_temperature_k, "K", 1.0),
