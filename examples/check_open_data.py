@@ -29,6 +29,7 @@ TABLES: dict[str, tuple[tuple[str, ...], str | None]] = {
     "results": (("engine", "quantity"), "unit"),
     "values": (("quantity",), "unit"),
     "energy": (("series", "point"), None),
+    "prediction": (("left out", "point"), None),
     "orifice": (("jet fuel", "window start [deg]"), None),
 }
 
@@ -91,9 +92,10 @@ def check(folders: Sequence[Path], expected: Path = EXPECTED) -> dict[str, DataS
             raise ValueError(f"{table}.csv names a row twice.")
         columns = [c for c in wanted.columns if c != unit]
         for key in wanted.index.union(own.index, sort=False):
-            result, label = outcome[str(key[0])], f"{table}: {', '.join(str(k) for k in key[1:])}"
-            if result.not_available:
+            needed = [outcome[name] for name in str(key[0]).split("+")]  # a result can need more than one data set
+            if any(r.not_available for r in needed):
                 continue
+            result, label = needed[0], f"{table}: {', '.join(str(k) for k in key[1:])}"
             if key not in own.index:
                 result.differences.append(f"{label}: no result")
                 continue
@@ -146,7 +148,7 @@ def update(folders: Sequence[Path], expected: Path = EXPECTED) -> None:
             old = pd.read_csv(path)
             own = pd.concat([old[~old["data_set"].isin(own["data_set"].unique())], own])
         order = {name: i for i, name in enumerate(NAMES)}
-        own.sort_values("data_set", key=lambda c: c.map(order), kind="stable").to_csv(path, index=False, float_format="%.9g", lineterminator="\n")
+        own.sort_values("data_set", key=lambda c: c.str.split("+").str[0].map(order), kind="stable").to_csv(path, index=False, float_format="%.9g", lineterminator="\n")
 
 
 def main() -> int:

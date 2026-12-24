@@ -72,7 +72,7 @@ def test_every_column_has_a_tolerance_far_above_rounding(committed: Tables) -> N
         for column in table.columns.difference(["data_set", *keys, *([unit] if unit else [])]):
             for u in table[unit].unique() if unit else [""]:
                 used.add((name, column, u))
-                counted = column == "n" or u == "cycles"
+                counted = column in ("n", "points in the fit") or u == "cycles"
                 assert tolerances[name, column, u] == 0.0 if counted else 1e-5 < tolerances[name, column, u] <= 0.1
     assert used == set(tolerances)  # no tolerance without a column
 
@@ -94,6 +94,7 @@ def test_a_change_in_any_column_is_found(committed: Tables, check) -> None:
         for column in table.select_dtypes("number").columns.difference(list(keys)):
             row = int(rng.choice(np.flatnonzero(table[column].notna())))
             tolerance = tolerances[name, column, str(table.at[row, unit]) if unit else ""]
+            first = str(table.at[row, "data_set"]).split("+")[0]
             for factor, code in ((0.5, 0), (-0.5, 0), (2.0, 1), (-2.0, 1)):
                 if tolerance == 0.0 and code == 0:
                     continue
@@ -102,7 +103,7 @@ def test_a_change_in_any_column_is_found(committed: Tables, check) -> None:
                 outcome = check({**committed, name: table.assign(**{column: values})})
                 assert checker.exit_code(outcome) == code, (name, column, factor)
                 assert sum(len(r.differences) for r in outcome.values()) == code
-                assert len(outcome[table.at[row, "data_set"]].differences) == code
+                assert len(outcome[first].differences) == code
 
 
 def test_missing_new_and_undefined_results_are_differences(committed: Tables, check) -> None:
@@ -285,8 +286,8 @@ def test_scripts_without_data_say_so(script, monkeypatch, tmp_path: Path, capsys
 # ---------------------------------------------------------------------------- documentation
 def _page_table(heading: str) -> list[list[str]]:
     """Cells of the first table under a heading of the validation page, without its header."""
-    text = (ROOT / "docs" / "validation.md").read_text(encoding="utf-8").split(f"\n## {heading}\n", 1)[1]
-    lines = [line for line in text.split("\n## ", 1)[0].splitlines()]
+    text = (ROOT / "docs" / "validation.md").read_text(encoding="utf-8").split(f"# {heading}\n", 1)[1]
+    lines = [line for line in re.split(r"\n##+ ", text, maxsplit=1)[0].splitlines()]
     start = next(i for i, line in enumerate(lines) if line.startswith("| :---"))
     rows = []
     for line in lines[start + 1:]:
@@ -343,3 +344,32 @@ def test_the_energy_table_of_the_page_is_the_committed_one(committed: Tables) ->
             stated = [float(x) for x in re.findall(r"(?<![\d.])-?\d+\.\d", cell)]
             assert [stated[0], stated[-1]] == [round(rows[column].min(), 1), round(rows[column].max(), 1)], (engine, load, column)
     assert seen == len(energy)
+
+
+def test_the_prediction_table_of_the_page_is_the_committed_one(committed: Tables) -> None:
+    prediction = committed["prediction"]
+    names = {("RWTH, ethanol", "One point"): "RWTH, ethanol: one point", ("RWTH, ethanol", "One of two loads"): "RWTH, ethanol: one load",
+             ("RWTH, ethanol and methanol", "One fuel"): "RWTH: one fuel", ("TNO, diesel", "One point"): "TNO, diesel: one point",
+             ("TNO, methanol and diesel", "One point"): "TNO, methanol and diesel: one point",
+             ("TNO, methanol and diesel", "One of four sweeps"): "TNO, methanol and diesel: one sweep",
+             ("TNO, both fuel sets", "One fuel set"): "TNO: one fuel"}
+    page = _page_table("Does a calibrated wall loss predict other points?")
+    assert {(r[0], r[1]) for r in page} == set(names) and set(names.values()) == set(prediction["left out"])
+    for engine, left_out, count, *cells in page:
+        rows = prediction[prediction["left out"] == names[engine, left_out]]
+        residual, factor = rows["residual [%]"], rows["factor of the fit"]
+        own = [[factor.min(), factor.max()], [residual.min(), residual.max()], [(residual**2).mean() ** 0.5],
+               [(rows["residual, uncalibrated [%]"] ** 2).mean() ** 0.5]]
+        assert len(rows) == int(count)
+        for cell, values, digits in zip(cells, own, (2, 1, 1, 1), strict=True):
+            stated = [float(x) for x in re.findall(r"(?<![\d.])[+-]?\d+\.\d+", cell)]
+            assert stated == [round(v, digits) for v in values], (engine, left_out, cell)
+
+
+def test_a_result_that_needs_two_data_sets_is_skipped_if_one_is_missing(committed: Tables, check) -> None:
+    both = committed["prediction"]["data_set"].str.contains("+", regex=False)
+    assert both.sum() == 8
+    tables = {name: t[~t["data_set"].str.contains(open_data.AUTOIGNITION)] for name, t in committed.items()}
+    outcome = check(tables, {open_data.AUTOIGNITION: "HTTP Error 503"})
+    assert checker.exit_code(outcome) == open_data.DATA_MISSING
+    assert not outcome[open_data.ORIENTATION].differences

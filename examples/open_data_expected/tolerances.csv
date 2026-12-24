@@ -36,6 +36,14 @@ energy,standard uncertainty [%],,0.01
 energy,wall-loss factor that closes,,0.01
 energy,CA50 [deg],,0.01
 energy,published CA50 [deg],,0.01
+prediction,gross IMEP [bar],,0.01
+prediction,points in the fit,,0
+prediction,factor of the fit,,0.001
+prediction,own factor,,0.001
+prediction,residual [%],,0.01
+prediction,"u, shared errors [%]",,0.01
+prediction,"u, independent errors [%]",,0.01
+prediction,"residual, uncalibrated [%]",,0.01
 orifice,discharge coefficient,,0.001
 orifice,offset [mbar],,0.1
 orifice,residual [mbar],,0.1
