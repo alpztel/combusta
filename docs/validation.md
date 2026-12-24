@@ -40,8 +40,6 @@ Differences are Combusta minus published value.
 | Gross IMEP | CFR, single cycles | 3200 | 0.00 mbar | 0.00 mbar | 0.01 mbar |
 | Net IMEP | CFR, single cycles | 3200 | +67.9 mbar | 8.0 mbar | 95.6 mbar |
 | Net IMEP, published end error removed | CFR, single cycles | 3200 | 0.00 mbar | 0.00 mbar | 0.01 mbar |
-| Gross and net IMEP | Pre-chamber, ethanol and hydrogen | 24 | +2.9 mbar | 0.1 mbar | 3.1 mbar |
-| Gross IMEP | Colorado State diesel, single traces | 84 | +2.47 % | 0.17 % | 2.83 % |
 | COV of net IMEP | AVL, fired cycles | 7 | −0.05 points | 0.05 points | 0.13 points |
 | COV of net IMEP | RWTH pre-chamber | 2 | 0.00 points | 0.01 points | 0.00 points |
 | CA10, no wall heat loss | RWTH hydrogen | 48 | 0.0° | 0.1° | 0.2° |
@@ -53,6 +51,13 @@ Differences are Combusta minus published value.
 | CA50 against the published heat release | CNR, single cycles | 2100 | −1.9° | 0.7° | 4.3° |
 
 The COV of the pre-chamber engine is 3.55 % and 0.73 % in both evaluations. The table contains 3 of the 15 fired CFR recordings; the gross IMEP of the other 12 agrees as well.
+
+The IMEP of two engines that were added later:
+
+| Quantity | Data | n | Mean difference | Standard deviation | Largest |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| Gross and net IMEP | Pre-chamber, ethanol and hydrogen | 24 | +2.9 mbar | 0.1 mbar | 3.1 mbar |
+| Gross IMEP | Colorado State diesel, single traces | 84 | +2.47 % | 0.17 % | 2.83 % |
 
 For the pre-chamber engine with ethanol and hydrogen, bore, stroke, and connecting rod are not part of the data set. Its IMEP was computed with a stroke of 81.4 mm and a rod of 137 mm, which were assumed; only their ratio matters. A rod of 120 or 150 mm would shift the net IMEP by +0.10 or −0.05 bar, so the agreement also supports the assumption and is not fully independent of it. The three points missing in the table are discussed under [Findings](#findings).
 
