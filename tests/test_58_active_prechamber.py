@@ -71,8 +71,8 @@ class Forward:
 
 
 def forward(main_fuel: Fuel, lam: float, fuelling: PreChamberFuelling, *, q_pc: float, q_mc: float, p0: float = 1.6e5, t0: float = 340.0,
-            wall_pc: float = 0.0, wall_mc: float = 0.0, start_pc: float = -18.0, resolution: float = 0.25) -> Forward:
-    """Integrate U and four masses per volume; ``wall_*`` are heat losses [J] spread over -60 to 60 deg."""
+            wall_pc: float | np.ndarray = 0.0, wall_mc: float | np.ndarray = 0.0, start_pc: float = -18.0, resolution: float = 0.25) -> Forward:
+    """Integrate U and four masses per volume; ``wall_*`` are heat losses [J] spread over -60 to 60 deg, or rates [J/deg] on the grid."""
     gases = [_ScalarNasa(g) for g in (make_reactant_mixture(main_fuel, lam), make_product_mixture(main_fuel, lam),
                                       *fuel_gases(fuelling.fuel, fuelling.latent_heat_j_per_kg))]
     dh = [gases[0].enthalpy(T0) - gases[1].enthalpy(T0), gases[2].enthalpy(T0) - gases[3].enthalpy(T0)]
@@ -84,7 +84,11 @@ def forward(main_fuel: Fuel, lam: float, fuelling: PreChamberFuelling, *, q_pc: 
         u = (th - start) / dur
         return total * 6.908 * 3.0 / dur * u * u * math.exp(-6.908 * u**3) / (1.0 - math.exp(-6.908)) if 0.0 < u < 1.0 else 0.0
 
-    def loss(th: float, total: float) -> float:
+    theta = np.arange(-140.0, 120.0 + 1e-9, resolution)
+
+    def loss(th: float, total: float | np.ndarray) -> float:
+        if isinstance(total, np.ndarray):
+            return float(np.interp(th, theta, total))
         return total * (1.0 + math.cos(math.pi * th / 60.0)) / 120.0 if abs(th) < 60.0 else 0.0
 
     guess = [t0, t0]
@@ -129,7 +133,6 @@ def forward(main_fuel: Fuel, lam: float, fuelling: PreChamberFuelling, *, q_pc: 
                       sign * x * frac[2] + inj - share * burned, sign * x * frac[3] + share * burned]
         return du + rates
 
-    theta = np.arange(-140.0, 120.0 + 1e-9, resolution)
     v0 = crank(-140.0)[0]
     m0 = [p0 * v / (gases[0].r * t0) for v in (v_pc, v0)]
     u0 = gases[0].internal_energy(t0)
