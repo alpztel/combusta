@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Exhaust gas recirculation, residual gas, and intake humidity in the operating point (`egr_mass_fraction`, `residual_mass_fraction`, `intake_humidity_kg_per_kg`). They enter the unburned charge of the single-zone and the pre-chamber analysis, and the humidity the conversion of emissions; on request the trapped mass follows from the flows (`trapped_mass_kg = "from_flows"`). `manufactured_cycle`, `reactant_moles`, `ReactingCharge.from_fuel`, and the emission functions take the same inputs. Closes #78.
+- Fuel blends from mass, energy, or mole shares, for example hydrogen in methane or a pilot fuel: `blend_fuels`, and `components` in the fuel table of a case file.
 - Grid and time-step studies from the command line: `combusta grid` and `grid_study` evaluate runs of one operating point with a `[discretization]` table (cell size or cell count, time step) for every cycle metric, with the GCI for three runs and the least-squares procedure for four or more. The report gives the observed order, the convergence type, and the uncertainty, names oscillating and diverging metrics, and states the limits for adaptive meshes. `uncertainty.toml` holds the `[uncertainty]` table of the finest run. Closes #85.
 - Calibration of the wall heat loss from the fuel energy: `calibrate_wall_heat_transfer` and `combusta calibrate` find the factor on the Woschni or Hohenberg correlation that closes the energy balance of one or more operating points, with its standard uncertainty from fuel mass, combustion efficiency, trapped mass, pressure level, gain, TDC position, and wall temperature, the scatter of the single factors, and the residual of every point. Factors outside 0.5 to 2 are reported and not applied by default. Verified on manufactured cycles; the test on measured engines is open. Part of #75.
 - Uncertainty of the other analysis inputs: `AnalysisInputUncertainty` and the `[input_uncertainty]` table of a case file state the standard uncertainties of compression ratio, wall heat loss, wall temperature, trapped mass, and λ, without defaults. `combusta measurement`, `compare --measurement`, and `validate` propagate them into heat release, burn angles, and wall heat loss next to the pressure errors; `--shared-errors` accepts them. Reports name the inputs that were taken as exact. Closes #76.
@@ -19,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - In a matched comparison at MBT, `ComparisonRow.numerical_uncertainties` holds the numerical part alone; it included the MBT-timing part, which is in `MatchedComparison.timing_uncertainties`. The combined uncertainty is the same.
+- The notes of an analysis say when no residual gas is stated. `combusta matched` and `combusta validate` report cases that differ in recirculated and residual gas. Results of existing cases do not change.
+- `write_case_directory` writes a fuel that is not in the library as a table, so that the case can be loaded again.
 - `combusta validate` and `CycleStatistics.standard_uncertainty` use the corrected uncertainty of the mean of recorded cycles instead of s/√n, so the validation uncertainty can be larger than in 0.6.0. The report names correlated metrics, drifts, load changes, and records with fewer than 10 effective cycles. `u_mean_type_a` is still s/√n.
 - `pressure_measurement_uncertainty` gives no Monte Carlo value, instead of 0, for a metric on which none of the stated errors acts.
 - `CycleStatistics` has new required fields; code that creates it directly must be changed.
@@ -30,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [Measured data](docs/validation.md): the range of the CFR compression ratio with plausible errors is 7.1 to 9.6 for the windows that are now stated. The page gave 7.1 to 9.8 without naming the windows.
 
 ### Documentation
+- [Energy balance](docs/validation.md#energy-balance): the diesel pilot of the TNO methanol points is analysed as part of a blend, and the assumed residual gas enters the composition of the charge. The heat release rises by 0.0 to 0.7 % of the fuel energy; all 37 points above 12 bar IMEP now lie within the uncertainty (36 before), one of them by a margin of 0.02 percentage points.
 - Roadmap for version 0.7.0 with 18 issues in five groups; the contribution guide explains the issue labels.
 - Documentation site: new start page with the results of the comparison with measured engines, including the load range in which the energy balance does not close; own colours; new pages for installation, the command line, Python examples, verification, assumptions and limitations, the altitude example, and third-party notices. The contribution guide, code of conduct, security policy, and accessibility statement are now pages of the site, generated from the files in the repository.
 - Logo, icons, and preview image for shared links ([brand files](assets/brand/README.md)), written by `tools/make_brand.py`.

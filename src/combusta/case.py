@@ -22,9 +22,10 @@ from numpy.typing import ArrayLike, NDArray
 
 from combusta.exceptions import PhysicalBoundsError
 from combusta.io.forte_parser import ForteThermoData
-from combusta.thermo.fuels import Fuel, make_reactant_mixture
+from combusta.thermo.fuels import MAX_HUMIDITY_KG_PER_KG, Fuel, make_product_mixture, make_reactant_mixture
 from combusta.thermo.heat_transfer import WallHeatTransfer
 from combusta.thermo.kinematics import KinematicsState, SliderCrankGeometry
+from combusta.thermo.nasa_polynomials import NASAGasMixture
 
 FloatArray: TypeAlias = NDArray[np.float64]
 CaseSource: TypeAlias = Literal["cfd", "test_bench", "model_1d", "synthetic"]
@@ -46,7 +47,8 @@ class OperatingPoint:
     fuel : Fuel
         Fuel definition.
     lambda_air : float | None
-        Global air-excess ratio $\\lambda$ [-].
+        Global air-excess ratio $\\lambda$ of the fresh charge [-], with dry air. Recirculated
+        gas does not count as air, so in steady operation this is also the exhaust-gas $\\lambda$.
     fuel_mass_per_cycle_kg : float | None
         Fuel mass delivered per cycle and cylinder $m_f$ [kg].
     trapped_mass_kg : float | None
@@ -61,6 +63,15 @@ class OperatingPoint:
     intake_valve_closing_deg, exhaust_valve_opening_deg : float | None
         Valve timings [deg ATDC, firing TDC = 0], for example -148 and 140. The heat release is
         evaluated between them only, because the cylinder is a closed system there.
+    egr_mass_fraction : float | None
+        Recirculated exhaust gas divided by the gas that enters the cylinder,
+        $m_\\mathrm{EGR} / (m_\\mathrm{air} + m_f + m_\\mathrm{EGR})$ [-]. By mass and with the fuel,
+        also if the fuel is injected directly; an EGR rate from CO2 is a mole fraction.
+    residual_mass_fraction : float | None
+        Residual gas of the previous cycle divided by the whole charge [-]. ``None`` means not
+        stated; it is then taken as 0, except by :meth:`trapped_mass_from_flows`, which needs it.
+    intake_humidity_kg_per_kg : float | None
+        Water in the intake air [kg / kg dry air]; ``None`` is dry air.
     """
 
     rpm: float
@@ -74,6 +85,9 @@ class OperatingPoint:
     wall_temperature_k: float | None = None
     intake_valve_closing_deg: float | None = None
     exhaust_valve_opening_deg: float | None = None
+    egr_mass_fraction: float | None = None
+    residual_mass_fraction: float | None = None
+    intake_humidity_kg_per_kg: float | None = None
 
     def __post_init__(self) -> None:
         if not np.isfinite(self.rpm) or self.rpm <= 0.0:
@@ -91,6 +105,65 @@ class OperatingPoint:
             raise PhysicalBoundsError(
                 "The intake valve must close before and the exhaust valve open after firing TDC (0 deg), within 360 deg; "
                 f"got {ivc} and {evo}.")
+        for name, limit in (("egr_mass_fraction", 1.0), ("residual_mass_fraction", 1.0),
+                            ("intake_humidity_kg_per_kg", MAX_HUMIDITY_KG_PER_KG)):
+            value = getattr(self, name)
+            if value is None:
+                continue
+            if not (np.isfinite(value) and 0.0 <= value < limit):
+                raise PhysicalBoundsError(f"{name} must lie in [0, {limit:g}), got {value}.")
+            if value > 0.0 and self.lambda_air is None:
+                raise ValueError(f"{name} needs lambda_air: without it the composition of the charge is unknown.")
+
+    @property
+    def burned_gas_mass_fraction(self) -> float:
+        """Recirculated and residual gas divided by the whole charge [-]; parts that are not stated count as 0.
+
+        $y = 1 - (1 - y_\\mathrm{EGR})(1 - y_\\mathrm{res})$, because the recirculated fraction refers to the
+        gas that enters and the residual fraction to the whole charge.
+        """
+        return 1.0 - (1.0 - (self.egr_mass_fraction or 0.0)) * (1.0 - (self.residual_mass_fraction or 0.0))
+
+    def _known_lambda(self) -> float:
+        if self.lambda_air is None:
+            raise ValueError("lambda_air is required for the composition of the charge.")
+        return self.lambda_air
+
+    def unburned_mixture(self) -> NASAGasMixture:
+        """Gas model of the unburned charge: air, its water, gaseous fuel, recirculated and residual gas."""
+        return make_reactant_mixture(
+            self.fuel, self._known_lambda(), burned_gas_mass_fraction=self.burned_gas_mass_fraction,
+            humidity_kg_per_kg=self.intake_humidity_kg_per_kg or 0.0)
+
+    def burned_mixture(self) -> NASAGasMixture:
+        """Gas model of the complete-combustion products of the charge."""
+        return make_product_mixture(self.fuel, self._known_lambda(),
+                                    humidity_kg_per_kg=self.intake_humidity_kg_per_kg or 0.0)
+
+    def describe_charge(self) -> str:
+        """Stated composition of the charge in one phrase, for notes and reports."""
+        text = self.fuel.name if self.lambda_air is None else f"{self.fuel.name} at lambda={self.lambda_air:g}"
+        parts = [f"{100.0 * value:.3g} % {label}" for value, label in (
+            (self.egr_mass_fraction, "recirculated gas"), (self.residual_mass_fraction, "residual gas")) if value]
+        if self.intake_humidity_kg_per_kg:
+            parts.append(f"{1e3 * self.intake_humidity_kg_per_kg:.3g} g water per kg dry air")
+        return f"{text} with {', '.join(parts)}" if parts else text
+
+    def trapped_mass_from_flows(self) -> float:
+        """Trapped mass from the fuel mass, $\\lambda$, and the recirculated and residual gas [kg].
+
+        $$m = \\frac{m_f\\,[1 + \\lambda (A/F)_s (1 + \\omega)]}{(1 - y_\\mathrm{EGR})(1 - y_\\mathrm{res})}$$
+
+        All fuel and fresh air are assumed to stay in the cylinder: scavenging losses must be
+        taken out of $\\lambda$ first. The mass includes fuel that is injected after the intake
+        valve closes, as the closed-system analysis does. ``residual_mass_fraction`` must be
+        stated, if only as 0, because every engine without complete scavenging has residual gas.
+        """
+        if self.fuel_mass_per_cycle_kg is None or self.residual_mass_fraction is None:
+            raise ValueError("The trapped mass from the flows needs lambda_air, fuel_mass_per_cycle_kg, and "
+                             "residual_mass_fraction (0 if it is to be neglected).")
+        air = self._known_lambda() * self.fuel.stoichiometric_afr * (1.0 + (self.intake_humidity_kg_per_kg or 0.0))
+        return self.fuel_mass_per_cycle_kg * (1.0 + air) / (1.0 - self.burned_gas_mass_fraction)
 
     @property
     def fuel_energy_per_cycle_j(self) -> float:
@@ -260,7 +333,7 @@ class EngineCase:
             raise ValueError(
                 "Temperature needs a traced temperature or both trapped_mass_kg and lambda_air."
             )
-        r_spec = make_reactant_mixture(op.fuel, op.lambda_air).specific_gas_constant
+        r_spec = op.unburned_mixture().specific_gas_constant
         return np.asarray(
             self.trace.pressure_pa * self.volume_m3() / (op.trapped_mass_kg * r_spec),
             dtype=np.float64,

@@ -113,24 +113,29 @@ class ReactingCharge:
     burned_mixing_entropy_j_per_kg_k: float
 
     @classmethod
-    def from_fuel(cls, fuel: Fuel, lambda_air: float) -> ReactingCharge:
+    def from_fuel(cls, fuel: Fuel, lambda_air: float, *, burned_gas_mass_fraction: float = 0.0,
+                  humidity_kg_per_kg: float = 0.0) -> ReactingCharge:
         """Premixed charge of ``fuel`` and air at $\\lambda$ and its complete-combustion products.
 
         The fuel must be a gas with a ``vapor_species``: without the fuel in the charge the
         elements of both gases differ and their Gibbs energies cannot be compared. For
         liquid fuels use :func:`~combusta.exergy.second_law.compute_exergy_rates`.
+        ``burned_gas_mass_fraction`` is the recirculated and residual gas in the charge and
+        ``humidity_kg_per_kg`` the water per kg dry air, as in :func:`~combusta.thermo.fuels.reactant_moles`.
         """
-        if fuel.vapor_species is None:
+        if not fuel.is_gaseous:
             raise PhysicalBoundsError(
                 f"Fuel '{fuel.name}' has no vapor_species; the exergy of a burning charge needs the fuel vapour in "
                 "the unburned gas. Use compute_exergy_rates with the burned gas as gas_mixture instead."
             )
-        unburned, burned = make_reactant_mixture(fuel, lambda_air), make_product_mixture(fuel, lambda_air)
+        charge = {"burned_gas_mass_fraction": burned_gas_mass_fraction, "humidity_kg_per_kg": humidity_kg_per_kg}
+        unburned = make_reactant_mixture(fuel, lambda_air, **charge)
+        burned = make_product_mixture(fuel, lambda_air, humidity_kg_per_kg=humidity_kg_per_kg)
         return cls(
             unburned=unburned, burned=burned,
-            unburned_mixing_entropy_j_per_kg_k=_mixing_entropy(reactant_moles(fuel, lambda_air),
+            unburned_mixing_entropy_j_per_kg_k=_mixing_entropy(reactant_moles(fuel, lambda_air, **charge),
                                                                unburned.molar_mass_kg_per_mol),
-            burned_mixing_entropy_j_per_kg_k=_mixing_entropy(product_moles(fuel, lambda_air),
+            burned_mixing_entropy_j_per_kg_k=_mixing_entropy(product_moles(fuel, lambda_air, humidity_kg_per_kg=humidity_kg_per_kg),
                                                              burned.molar_mass_kg_per_mol),
         )
 
