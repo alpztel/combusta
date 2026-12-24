@@ -598,6 +598,56 @@ A validation (Section 8) takes $`D`$ and $`u(\bar x)`$ from the recorded cycles:
 
 A cycle can be classified by its gross heat release relative to the median cycle: misfire below one threshold, partial burn below another. Definitions in the literature differ, so both thresholds are required arguments without defaults.
 
+## 16. Compression ratio from the compression stroke
+
+A wrong clearance volume leaves the IMEP unchanged but distorts the heat release and the burn angles. `estimate_compression` estimates it from the pressure between intake valve closing and combustion. The model is a polytropic compression with a pressure offset $`\Delta p`$ and a TDC offset $`\Delta\theta`$ (Klein, Eriksson & Åslund, 2006):
+
+```math
+(p_j + \Delta p)\,\big[V_c + V_s(\theta_j + \Delta\theta)\big]^{\,n} = C,
+\qquad
+r_c = 1 + \frac{V_d}{V_c}
+```
+
+The displaced volume $`V_s`$ follows from bore, stroke, and connecting rod. $`V_c`$, $`n`$, and $`C`$ are always estimated, $`\Delta p`$ and $`\Delta\theta`$ only on request. The fit minimizes the residuals of $`\ln p`$. With an unknown $`\Delta p`$ it minimizes those of $`p`$, because in the logarithm a larger $`\Delta p`$ would make the same noise look smaller and bias the result.
+
+**Uncertainty.** The covariance $`s^2 (J^T J)^{-1}`$ of the fit covers noise that is independent between the samples. `ratio_uncertainty(level_pa=..., tdc_deg=...)` adds the errors of a pressure level and a TDC position that were taken as known (JCGM 100:2008, Eq. 10). These usually dominate: for an engine with $`r_c = 12`$, 5 kPa at an intake pressure of 1 bar change the ratio by 0.44 and 0.5° by 0.28, while 1 kPa of noise at 0.5° resolution scatters it by 0.04 (window −100° to −15°). A clearly positive lag-1 autocorrelation of the residuals means that the compression is not polytropic and that the uncertainty of the fit is too small.
+
+**Which parameters cannot be determined together.** Clearance volume and exponent both change the slope of the compression line, and only its curvature separates them. Their correlation lies between −0.93 and −0.99 for compression ratios from 6 to 22 and windows from −140…−60° to −40…−5°. Offsets of pressure and TDC change nearly the same curvature. For the same manufactured compression with 1 kPa of noise:
+
+| Estimated in addition to $`V_c`$, $`n`$ | Scatter of $`r_c = 12`$ | Correlation of $`r_c`$ and $`n`$ |
+|---|---|---|
+| nothing | 0.04 | −0.971 |
+| $`\Delta p`$ | 0.06 | −0.989 |
+| $`\Delta\theta`$ | 0.17 | −0.996 |
+| $`\Delta p`$ and $`\Delta\theta`$ | 0.27 | −0.999 |
+
+This is the best case, a compression that really is polytropic. In a real one the offsets absorb the error of the model: in manufactured motored cycles with wall heat loss and no offset at all, the fit of all parameters reports 3 to 4 kPa and up to 0.3°. Such offsets are no measurement of the pressure level or of TDC. Determine level and TDC independently, keep them fixed, and state their uncertainty.
+
+**Bias.** The heat capacity of the gas rises with temperature, and the wall takes up heat. The exponent therefore falls during compression, and a constant exponent makes the estimated ratio too low. Klein et al. also find a bias that grows with the compression ratio. For manufactured motored cycles (85 × 90 mm, 1500 rev/min, methane at $`\lambda = 2`$, wall at 400 K, window −100° to −15°):
+
+| True $`r_c`$ | No wall loss | Hohenberg | Twice Hohenberg |
+|---|---|---|---|
+| 7 | −3.4 % | −6.2 % | −8.8 % |
+| 10 | −4.5 % | −7.6 % | −10.3 % |
+| 14 | −5.9 % | −9.2 % | −12.1 % |
+| 18 | −7.0 % | −10.6 % | −13.7 % |
+
+The estimate is not corrected for this. Windows that end earlier have a larger bias and a larger uncertainty.
+
+**Check of a case.** `compare_cases` and `analyze_cycles` (mean cycle), and with them `combusta compare` and `combusta multicycle`, run `check_compression_line` and add a note if the compression line does not fit the stated ratio. The geometry is not changed. The note appears only if both conditions hold:
+
+1. The stated ratio lies outside the estimate by more than twice its uncertainty, assuming 5 kPa for the level and 0.5° for TDC. A stated ratio above the estimate is given another 15 %, because of the bias.
+2. With the stated ratio, the compression line needs an exponent outside 1.25 to 1.35, the usual range given by Randolph (1990).
+
+The four numbers of the first condition and the combination are heuristics of Combusta. The window starts at −100°, or at intake valve closing if that is later, and ends at the ignition timing. Without an ignition timing it ends where the combustion window starts, by default at −40°. An early end costs sensitivity. This is the smallest error of the stated ratio that the check reports in manufactured motored cycles with ratios from 7 to 18, without wall loss and with the Hohenberg correlation; the larger numbers belong to the higher ratios:
+
+| End of the window | Stated ratio too low by | Stated ratio too high by |
+|---|---|---|
+| −15° | 11 to 19 % | 20 to 53 % |
+| −40° | 16 to 32 % | 32 to 178 % |
+
+Smaller errors stay unnoticed, so no note is no confirmation of the ratio. A note is no proof of an error either. Among 384 manufactured motored cycles with the true ratio (ratios 7 to 18, 0.4 to 4 bar, 600 and 3000 rev/min, up to twice the Hohenberg loss), four had a note: all with twice the Hohenberg loss at 600 rev/min, at least 2 bar, a ratio of 14 or 18, and a window that ends at −40°.
+
 ## References
 
 **Engine fundamentals and heat release**
@@ -687,3 +737,7 @@ A cycle can be classified by its gross heat release relative to the median cycle
 62. Burkardt, P., Günther, M., Villforth, J., & Pischinger, S. *Dataset for the publication: Jet-Induced Compression Ignition (JICI)* [Data set]. Zenodo. https://doi.org/10.5281/zenodo.14732518
 63. De Simio, L. (2019). *Dataset for comparison between single and double pilot injection in diesel-natural gas dual fuel engine* [Data set]. Mendeley Data. https://doi.org/10.17632/d8fhndxmtx.1
 64. Lisboa, F. (2026). *Experimental dataset and processing scripts for ultra-lean methane and biogas combustion in an optically accessible single-cylinder engine* [Data set]. Mendeley Data. https://doi.org/10.17632/rg4tyrxv2j.1
+
+**Compression ratio**
+
+65. Klein, M., Eriksson, L., & Åslund, J. (2006). Compression ratio estimation based on cylinder pressure data. *Control Engineering Practice*, 14(3), 197–211. https://doi.org/10.1016/j.conengprac.2005.03.022

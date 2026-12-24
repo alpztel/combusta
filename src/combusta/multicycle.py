@@ -114,7 +114,13 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from combusta.case import CycleTrace, EngineCase
-from combusta.compare import METRIC_SPECS, CycleMetrics, compute_cycle_metrics, metric_spec
+from combusta.compare import (
+    METRIC_SPECS,
+    CycleMetrics,
+    compute_cycle_metrics,
+    metric_spec,
+    with_compression_check,
+)
 from combusta.exceptions import PhysicalBoundsError
 from combusta.thermo.kinematics import SliderCrankGeometry
 
@@ -878,6 +884,9 @@ def analyze_cycles(
     settings are passed to :func:`combusta.compare.compute_cycle_metrics`. Give both ``misfire_fraction`` and
     ``partial_burn_fraction`` (fractions of the median gross heat release,
     ``0 < misfire_fraction < partial_burn_fraction <= 1``) to classify the cycles.
+
+    The notes of the mean cycle say if its compression line does not fit the compression ratio
+    (:func:`combusta.compression.check_compression_line`).
     """
     if (misfire_fraction is None) != (partial_burn_fraction is None):
         raise ValueError("Give both misfire_fraction and partial_burn_fraction, or neither.")
@@ -889,14 +898,15 @@ def analyze_cycles(
     volume = (template.volume_m3 if template.volume_m3 is not None
               and np.array_equal(template.crank_angle_deg, theta) else None)
 
-    def metrics(name: str, pressure: FloatArray) -> CycleMetrics:
-        cycle_case = replace(case, name=name, trace=CycleTrace(crank_angle_deg=theta, pressure_pa=pressure,
-                                                               volume_m3=volume))
-        return compute_cycle_metrics(cycle_case, combustion_window_deg=combustion_window_deg,
+    def cycle_case(name: str, pressure: FloatArray) -> EngineCase:
+        return replace(case, name=name, trace=CycleTrace(crank_angle_deg=theta, pressure_pa=pressure, volume_m3=volume))
+
+    def metrics(one: EngineCase) -> CycleMetrics:
+        return compute_cycle_metrics(one, combustion_window_deg=combustion_window_deg,
                                      gross_window_deg=gross_window_deg, revolutions_per_cycle=revolutions_per_cycle,
                                      variable_composition=variable_composition)
 
-    per_cycle = [metrics(f"{case.name}#{n}", row) for n, row in zip(trace.cycle_numbers, trace.pressure_pa)]
+    per_cycle = [metrics(cycle_case(f"{case.name}#{n}", row)) for n, row in zip(trace.cycle_numbers, trace.pressure_pa)]
     found = {k for m in per_cycle for k in m.values}
     keys = [k for k in METRIC_SPECS if k in found] + sorted(found - set(METRIC_SPECS))
     values = {k: np.array([float(m.values.get(k, math.nan)) for m in per_cycle]) for k in keys}
@@ -920,12 +930,13 @@ def analyze_cycles(
         )
         thresholds = (misfire_fraction, partial_burn_fraction)
 
+    mean = cycle_case(f"{case.name} (mean cycle)", trace.mean_pressure())
     return MultiCycleResult(
         case_name=case.name,
         cycle_numbers=trace.cycle_numbers,
         values=values,
         statistics=statistics,
-        mean_cycle=metrics(f"{case.name} (mean cycle)", trace.mean_pressure()),
+        mean_cycle=with_compression_check(metrics(mean), mean, combustion_window_deg),
         classification=classification,
         thresholds=thresholds,
     )
