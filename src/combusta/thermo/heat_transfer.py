@@ -301,6 +301,9 @@ class WallHeatTransfer:
         -180 deg for a trace that starts earlier.
     swirl_velocity_m_s : float, default=0.0
         Woschni only: swirl velocity $v_u$ [m/s].
+    origin : str | None
+        Where the multiplier comes from, in one line, for notes and reports; for example the
+        data and the load range of :func:`combusta.calibration.calibrate_wall_heat_transfer`.
     """
 
     model: Literal["woschni", "hohenberg"]
@@ -308,8 +311,11 @@ class WallHeatTransfer:
     motored_exponent: float | None = None
     reference_angle_deg: float | None = None
     swirl_velocity_m_s: float = 0.0
+    origin: str | None = None
 
     def __post_init__(self) -> None:
+        if self.origin is not None and (not self.origin.strip() or not self.origin.isprintable()):
+            raise ValueError("origin must be one line of text.")
         if self.model not in ("woschni", "hohenberg"):
             raise ValueError(f"model must be 'woschni' or 'hohenberg', got {self.model!r}.")
         if not math.isfinite(self.multiplier) or self.multiplier <= 0.0:
@@ -369,4 +375,6 @@ class WallHeatTransfer:
         if self.motored_exponent is not None:
             text += f"motored exponent {self.motored_exponent:g}, "
         text += f"wall temperature {wall_temperature_k:g} K"
+        if self.origin is not None:
+            return text + f"; multiplier from {self.origin}."
         return text + ("; original constants, not calibrated for this engine." if self.multiplier == 1.0 else ".")

@@ -122,6 +122,12 @@ from combusta.measurement import (
     perturb_pressure,
     pressure_measurement_uncertainty,
 )
+from combusta.calibration import (
+    CalibrationPoint,
+    CalibrationUncertainty,
+    WallHeatTransferCalibration,
+    calibrate_wall_heat_transfer,
+)
 from combusta.case_validation import (
     CaseValidation,
     ExperimentUncertainty,
@@ -164,6 +170,7 @@ from combusta.prechamber import (
     pre_chamber_metrics,
 )
 from combusta.report import (
+    CalibrationReport,
     ComparisonReport,
     MatchedReport,
     MeasurementReport,
@@ -171,6 +178,7 @@ from combusta.report import (
     PreChamberReport,
     ValidationReport,
     analyze_case_pre_chamber,
+    write_calibration_report,
     write_comparison_report,
     write_matched_report,
     write_measurement_report,
@@ -307,6 +315,12 @@ from combusta.vv import (
 __version__ = "0.6.0"
 
 __all__ = [
+    "CalibrationPoint",
+    "CalibrationReport",
+    "CalibrationUncertainty",
+    "WallHeatTransferCalibration",
+    "calibrate_wall_heat_transfer",
+    "write_calibration_report",
     "CaseValidation",
     "ExperimentUncertainty",
     "IncompleteMetric",

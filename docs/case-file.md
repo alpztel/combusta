@@ -204,6 +204,7 @@ Wall heat loss from a correlation, for traces without a wall heat-loss column. `
 | `motored_exponent` | – | for `woschni` | Polytropic exponent of the motored pressure in the combustion term |
 | `reference_angle_deg` | deg ATDC | no | `woschni` only: reference state between intake valve closing and combustion; default is the start of the trace, or −180 for longer traces |
 | `swirl_velocity_m_s` | m/s | no (0) | `woschni` only |
+| `origin` | – | no | Where the multiplier comes from, in one line; the reports print it |
 
 ```toml
 [wall_heat_transfer]
@@ -211,7 +212,7 @@ model = "hohenberg"
 multiplier = 1.0
 ```
 
-The published constants were fitted to other engines and can be wrong by tens of percent for yours. Use a multiplier only if the wall heat loss is known from another source, and check how much the result depends on it. `compare`, `matched`, `measurement`, and the multi-cycle analysis use this table; `prechamber` does not.
+The published constants were fitted to other engines and can be wrong by tens of percent for yours. Use a multiplier only if the wall heat loss is known from another source or from the fuel energy: [`combusta calibrate`](commands.md#calibrate-the-wall-heat-loss) fits it and writes this table with its `origin`. Check how much the result depends on it. `compare`, `matched`, `measurement`, and the multi-cycle analysis use this table; `prechamber` does not.
 
 ### `[uncertainty]`
 

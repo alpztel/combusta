@@ -1,4 +1,5 @@
-"""Command-line interface: ``combusta inspect``, ``compare``, ``matched``, ``prechamber``, ``measurement``, ``validate``, ``multicycle``.
+"""Command-line interface: ``combusta inspect``, ``compare``, ``matched``, ``prechamber``, ``measurement``, ``validate``, ``multicycle``,
+``calibrate``.
 
 ``combusta inspect FILE`` lists the columns of a CSV export, their units, and the
 canonical fields they are matched to; use it on the first file of a new format and
@@ -25,6 +26,9 @@ metrics for which information is missing (see :mod:`combusta.case_validation`).
 
 ``combusta multicycle CASE`` analyzes a recording of many cycles: pegging as stated in the case
 file, statistics, misfire classification, and convergence of the COV (see :mod:`combusta.multicycle`).
+
+``combusta calibrate CASE [...]`` fits the factor on the wall heat-transfer correlation to the
+fuel energy of the cases and writes a ``[wall_heat_transfer]`` table (see :mod:`combusta.calibration`).
 """
 
 from __future__ import annotations
@@ -35,6 +39,7 @@ import glob
 from pathlib import Path
 import sys
 
+from combusta.calibration import CALIBRATION_SOURCES, CalibrationUncertainty
 from combusta.exceptions import CombustaError
 
 
@@ -198,6 +203,33 @@ def _multicycle(args: argparse.Namespace) -> int:
     return 0
 
 
+def _calibrate(args: argparse.Namespace) -> int:
+    from combusta.report import write_calibration_report
+
+    report = write_calibration_report(
+        args.cases, args.out,
+        uncertainty=CalibrationUncertainty(
+            fuel_mass_relative=args.fuel_mass_uncertainty, trapped_mass_relative=args.trapped_mass_uncertainty,
+            combustion_efficiency=args.combustion_efficiency_uncertainty, wall_temperature_k=args.wall_temperature_uncertainty),
+        shared_errors=() if args.independent_errors else tuple(CALIBRATION_SOURCES),
+        accept_implausible=args.accept_implausible,
+        combustion_window_deg=(float(args.combustion_window[0]), float(args.combustion_window[1])),
+        gross_window_deg=(float(args.gross_window[0]), float(args.gross_window[1])),
+    )
+    result = report.calibration
+    print(result.to_markdown())
+    print(f"\nFactor {result.multiplier:.3f}: {result.origin}")
+    if result.warnings:
+        print("\nFindings:")
+        for w in result.warnings:
+            print(f"  - {w}")
+    written = [str(p) for p in (report.report_path, report.points_path, report.table_path) if p is not None]
+    print(f"\nWrote {', '.join(written)}")
+    if report.table_path is None:
+        print("The factor is implausible, so no [wall_heat_transfer] table was written (--accept-implausible writes it).")
+    return 0
+
+
 def _add_analysis_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--baseline", help="Baseline name (default: the first).")
     p.add_argument("--combustion-window", nargs=2, type=float, default=(-40.0, 90.0),
@@ -319,6 +351,26 @@ def build_parser() -> argparse.ArgumentParser:
     p_c.add_argument("--no-figure", action="store_true", help="Do not write the figure.")
     _add_figure_format(p_c)
     p_c.set_defaults(func=_multicycle)
+
+    p_k = sub.add_parser("calibrate", allow_abbrev=False,  # --wall-temperature must not mean its uncertainty
+                         help="Fit the wall heat loss to the fuel energy of one or more cases.")
+    p_k.add_argument("cases", nargs="+", type=Path,
+                     help="case.toml files or directories with a [wall_heat_transfer] table; points of one engine.")
+    p_k.add_argument("--out", type=Path, default=Path("combusta_calibration"), help="Output directory.")
+    p_k.add_argument("--fuel-mass-uncertainty", type=float, default=0.0, metavar="U",
+                     help="Relative standard uncertainty of the fuel mass [-].")
+    p_k.add_argument("--trapped-mass-uncertainty", type=float, default=0.0, metavar="U",
+                     help="Relative standard uncertainty of the trapped mass [-].")
+    p_k.add_argument("--combustion-efficiency-uncertainty", type=float, default=0.0, metavar="U",
+                     help="Absolute standard uncertainty of the combustion efficiency [-].")
+    p_k.add_argument("--wall-temperature-uncertainty", type=float, default=0.0, metavar="K",
+                     help="Standard uncertainty of the wall temperature [K].")
+    p_k.add_argument("--independent-errors", action="store_true",
+                     help="Treat all input errors as independent between the points (default: common to all points).")
+    p_k.add_argument("--accept-implausible", action="store_true", help="Write the table even if the factor is implausible.")
+    p_k.add_argument("--combustion-window", nargs=2, type=float, default=(-40.0, 90.0), metavar=("START", "END"))
+    p_k.add_argument("--gross-window", nargs=2, type=float, default=(-180.0, 180.0), metavar=("START", "END"))
+    p_k.set_defaults(func=_calibrate)
     return parser
 
 
@@ -356,7 +408,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             reconfigure(errors="replace")
     parser = build_parser()
     args = parser.parse_args(argv)
-    if getattr(args, "command", None) in ("compare", "matched"):
+    if getattr(args, "command", None) in ("compare", "matched", "calibrate"):
         try:
             args.cases = expand_case_patterns(args.cases)
         except FileNotFoundError as exc:

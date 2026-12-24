@@ -11,6 +11,7 @@ Every analysis runs from [case files](case-file.md): a directory per engine case
 | `combusta measurement` | Effect of pressure-measurement errors on every metric | Report, CSV table |
 | `combusta validate` | Validate a simulation against an experiment (ASME V&V 20) | Report, CSV table |
 | `combusta multicycle` | Statistics of a recording of many cycles | Report, CSV tables of the statistics and the cycles, figure |
+| `combusta calibrate` | Fit the wall heat loss to the fuel energy | Report, CSV table, `wall_heat_transfer.toml` |
 
 Files of the same name in the output directory are overwritten.
 
@@ -104,3 +105,16 @@ combusta multicycle bench_case --misfire-fraction 0.1 --partial-burn-fraction 0.
 
 The report gives the pegging offsets, the statistics of every metric with the uncertainty of its mean, corrected for correlated cycles, a warning if the recording contains a drift or a load change, the numbers of the misfiring and partially burning cycles, and the number of cycles from which the COV of IMEP stays within 3 % of its final value ([Section 15](theory.md#15-multi-cycle-analysis)). The thresholds in the example are illustrative; without thresholds the cycles are not classified. A note says if the compression line does not fit the compression ratio of the case ([Section 16](theory.md#16-compression-ratio-from-the-compression-stroke)). All other commands use the mean cycle of such a case. The [case file reference](case-file.md#pegging) describes the layouts and pegging methods.
 
+## Calibrate the wall heat loss
+
+`calibrate` finds the factor on the Woschni or Hohenberg correlation that closes the energy balance of one or more operating points of one engine ([Section 4](theory.md#4-wall-heat-transfer)):
+
+```bash
+combusta calibrate load_3bar load_8bar load_15bar --fuel-mass-uncertainty 0.01 --trapped-mass-uncertainty 0.03 --combustion-efficiency-uncertainty 0.005 --wall-temperature-uncertainty 30 --out calibration
+```
+
+Every case needs a `[wall_heat_transfer]` table with the correlation, the fuel mass, the wall temperature, and a combustion efficiency: from `[emissions_kg_per_cycle]` or `[emissions_ppm]`, or as `combustion_efficiency` (a fraction) in `[scalars]`. It is never assumed to be 1. The options are standard uncertainties; those of the pressure come from `[measurement]`. The values above are illustrative. Input errors count as common to all points unless `--independent-errors` is given.
+
+The report lists the factor and the residual of every point, the scatter of the factors, the share of each input in the uncertainty, and the load range. `wall_heat_transfer.toml` holds the table for your case files, with the origin of the factor; the command does not change the case files. A factor outside 0.5 to 2 is reported, and its table is written only with `--accept-implausible`.
+
+The factor absorbs every other error of the energy balance, such as blow-by or a wrong compression ratio. The report says if the compression line does not fit the compression ratio of a case; this check finds large errors only, and fewer of them without `ignition_timing_deg` ([Section 16](theory.md#16-compression-ratio-from-the-compression-stroke)). Do not use it outside the load range and for other fuels than those of its data. The method has been verified on manufactured cycles, not yet on measured engines.
