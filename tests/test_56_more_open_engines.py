@@ -1,4 +1,4 @@
-"""Three more measured engines, pegging of a single trace, and a heat release that contradicts the fuel energy.
+"""Four more measured engines, pegging of a single trace, and a heat release that contradicts the fuel energy.
 
 The data are excerpts of open data sets (CC BY 4.0, see ``data/open_engines/README.md``).
 """
@@ -6,8 +6,10 @@ The data are excerpts of open data sets (CC BY 4.0, see ``data/open_engines/READ
 from __future__ import annotations
 
 from dataclasses import replace
+import importlib.util
 from pathlib import Path
 import shutil
+from types import ModuleType
 
 import numpy as np
 import pandas as pd
@@ -52,6 +54,21 @@ def trace() -> tuple[np.ndarray, np.ndarray]:
 
 
 @pytest.fixture(scope="module")
+def marine() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("marine_gas_engine", Path(__file__).parents[1] / "examples" / "marine_gas_engine.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture(scope="module")
+def gas_engine(marine) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    points, traces = pd.read_csv(marine.EXCERPT / "points.csv", index_col="point"), pd.read_csv(marine.EXCERPT / "pressure.csv", index_col=0)
+    return points, traces, marine.balance_table(points, traces).set_index("point")
+
+
+@pytest.fixture(scope="module")
 def case() -> EngineCase:
     geometry = SliderCrankGeometry(bore_m=0.085, stroke_m=0.09, conrod_m=0.15, compression_ratio=12.0)
     return manufactured_cycle("exact", geometry, HYDROGEN, lambda_air=2.0, rpm=1500.0).case
@@ -60,6 +77,50 @@ def case() -> EngineCase:
 def _imep(theta: np.ndarray, pressure: np.ndarray, geometry: SliderCrankGeometry) -> tuple[float, float]:
     result = compute_imep(theta, pressure, geometry.evaluate(theta).volume_m3, displaced_volume_m3=geometry.displaced_volume_m3)
     return result.imep_gross_pa, result.imep_net_pa
+
+
+@pytest.mark.strict_audit
+class TestMarineGasEngine:
+    """Kiouranakis et al. (2025, 2026): lean natural gas, 26 points at 1500 rev/min in four sweeps."""
+
+    def test_published_excess_air_and_combustion_efficiency(self, gas_engine) -> None:
+        """Both follow from the exhaust gas and the composition of the gas; the efficiencies are from the text of the article."""
+        table = gas_engine[2]
+        assert len(table) == 26
+        assert table["lambda"].to_numpy() == pytest.approx(table["published lambda"].to_numpy(), abs=0.02)
+        published = {"ST_26": 97.14, "ST_17": 97.62, "Tac_125": 97.1, "Tac_90": 97.56, "Lambda_120": 100.0 - 6.57, "Lambda_85": 100.0 - 1.30}
+        for point, value in published.items():
+            assert table.loc[point, "combustion efficiency [%]"] == pytest.approx(value, abs=0.5)
+
+    def test_oxygen_and_carbon_dioxide_agree(self, marine, gas_engine) -> None:
+        """λ from O2 predicts the CO2 of the dry exhaust gas, which is measured separately.
+
+        Both formulas hold for complete combustion, so the two leanest points, with 5 and 6 % of the fuel unburned, are left out.
+        """
+        points = gas_engine[0][(gas_engine[2]["combustion efficiency [%]"] > 96.0).to_numpy()]
+        assert len(points) == 24
+        lam = points["O2 [%]"].map(lambda o2: marine.excess_air(o2 / 100.0))
+        dry = marine.CO2_YIELD + marine.GAS["N2"] + (lam * (1.0 + marine.N2_PER_O2) - 1.0) * marine.O2_DEMAND
+        assert (100.0 * marine.CO2_YIELD / dry).to_numpy() == pytest.approx(points["CO2 [%]"].to_numpy(), abs=0.12)
+
+    def test_energy_balance(self, gas_engine) -> None:
+        """Closes within the standard uncertainty at every point; the factor needed falls with load, as the published one does."""
+        table = gas_engine[2]
+        assert (table["not explained [%]"].abs() < table["standard uncertainty [%]"]).all()
+        assert np.sqrt((table["not explained [%]"] ** 2).mean()) < 1.3
+        for column in ("wall-loss factor that closes", "published Woschni factor"):
+            assert table.loc[["Load_100", "Load_200", "Load_300", "Load_400", "Load_432"], column].is_monotonic_decreasing
+
+    def test_flows_disagree(self, gas_engine) -> None:
+        """The air meter reads more air than gas flow and exhaust gas give; the documentation states this caveat."""
+        assert gas_engine[2]["measured air / air from gas flow and O2"].between(1.04, 1.15).all()
+
+    def test_published_pressure_level_needs_the_wrong_rod(self, marine, gas_engine) -> None:
+        """Repeating the published pegging changes nothing with the rod of 816 mm, but does with the corrected 380 mm."""
+        table = marine.rod_table(*gas_engine[:2])
+        assert table["offset [kPa], 816 mm"].abs().max() < 1.1
+        assert table["offset [kPa], 380 mm"].min() > 5.0
+        assert (table["gross IMEP [bar], 816 mm"] / table["gross IMEP [bar], 380 mm"]).between(0.95, 0.96).all()
 
 
 @pytest.mark.strict_audit

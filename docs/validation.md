@@ -1,6 +1,6 @@
 # Comparison with measured engine data
 
-Combusta was compared with the published evaluations of nine measured engines, and its TDC and compression checks were tried on motored recordings of two more. The data sets are open (CC BY 4.0), except for one that is published under GPL-3.0 and only downloaded, not distributed.
+Combusta was compared with the published evaluations of ten measured engines, and its TDC and compression checks were tried on motored recordings of two more. The data sets are open (CC BY 4.0), except for one that is published under GPL-3.0 and only downloaded, not distributed.
 
 !!! note "What this comparison shows"
 
@@ -20,6 +20,7 @@ Combusta was compared with the published evaluations of nine measured engines, a
 | RWTH alcohol, [orifice orientation](https://doi.org/10.17632/r7wfyb4bzt.1) and [autoignition](https://doi.org/10.17632/vhkfgzmp4n.1) (Burkardt et al., 2024, 2025) | Single cylinder, 75 × 113.2 mm, compression ratio 16.4 and 17.6, ethanol and methanol, active pre-chamber | 8 operating points with fuel flow, exhaust-gas λ, and emissions; both chamber pressures at 2 of them, 0.1° |
 | [TNO heavy duty](https://doi.org/10.4121/9bcf4ce5-942d-4fd1-819d-3ede4baced6a.v1) (Kiouranakis et al., 2026) | Single cylinder, 170 × 180 mm, compression ratio 14, diesel, and methanol with a diesel pilot | 46 operating points with fuel and air flow and emissions, 1500 rev/min; mean of 50 cycles, 0.1° |
 | [Colorado State diesel](https://doi.org/10.1016/j.dib.2020.106580) (Wan Mansor et al., 2020) | Six cylinders, 106 × 127 mm, compression ratio 17, turbocharged, diesel | 84 of 90 traces: five loads, three tests, six cylinders, 1800 rev/min, 0.25°; fuel flow and emissions |
+| [Delft marine gas engine](https://doi.org/10.4121/b652d737-e6cd-4f9b-91b9-8c400e6dc72b) (Kiouranakis et al., 2026) | Eight cylinders, 170 × 190 mm, compression ratio 12, turbocharged, spark-ignited, lean natural gas | 26 operating points with gas flow and emissions in sweeps of load, λ, spark timing, and intake temperature, 1500 rev/min; mean of 600 cycles of four cylinders, 0.1° |
 | [Pre-chamber, ethanol and hydrogen](https://doi.org/10.17632/zkhcbbgnz8.1) (Santos et al., 2019) | Four-stroke spark-ignition engine, geometry not stated | 27 mean cycles at 4, 5, and 7 bar without, with homogeneous, and with stratified pre-chamber, 2250 rev/min, 1° |
 | [Motored diesel](https://doi.org/10.17632/zbvxn7dpc7.1) (Mishra, 2019) | Single cylinder, 102 × 116 mm, compression ratio 16 | Mean of ten motored cycles, 1500 rev/min, 0.25°; TDC and compression ratio only |
 | [Kansas diesel](https://github.com/depcik/heat-release) (Depcik, Mattson & Alam, [2023](https://www.mdpi.com/1996-1073/16/6/2514)) | Single cylinder, 86 × 75 mm, compression ratio 21.2, diesel with dimethyl ether | 60 motored and 60 fired cycles, 1800 rev/min, 0.2°; GPL-3.0, download only |
@@ -126,6 +127,23 @@ The Colorado State data state the fuel flow and the exhaust gas of a turbocharge
 - **Here one factor does carry over between loads.** The factor fitted to four loads (1.36 to 1.47) leaves −2.7 to +2.0 % of the fuel energy open at the fifth (RMS 1.6 %, uncalibrated 4.3 %). The TNO diesel shows the opposite, so whether a calibration holds over the load range has to be tested for each engine.
 - The charge mass from fuel flow and λ and the pegged pressure give 319 to 363 K at −140°, which is plausible for a charge that is heated in the cylinder.
 
+### A fourth engine: marine natural-gas engine
+
+The Delft data hold 26 operating points of a lean-burn spark-ignition engine, and the article about them ([Kiouranakis et al., 2025](https://doi.org/10.1016/j.applthermaleng.2025.127509)) publishes λ, the combustion efficiency, and a wall-loss factor for its own evaluation. λ and the combustion efficiency were calculated here from the measured exhaust gas and the published gas composition. λ agrees with the published values within 0.02 at all points, and the combustion efficiency within 0.5 points of the fuel energy at the eight points for which the article states it.
+
+| Points | Gross IMEP | λ | Not explained, Hohenberg | Wall-loss factor that closes the balance |
+| :--- | ---: | ---: | ---: | ---: |
+| Load sweep, 5 | 4.5 to 12.6 bar | 1.43 to 1.61 | −3.4 to +2.3 % | 1.19 falling to 0.67 |
+| λ sweep, 8 | 6.7 to 7.0 bar | 1.26 to 1.78 | −0.4 to +2.3 % | 0.96 to 1.18 |
+| Spark-timing sweep, 6 | 6.8 bar | 1.53 to 1.55 | −0.2 to +0.4 % | 0.98 to 1.03 |
+| Intake-temperature sweep, 7 | 6.8 bar | 1.51 to 1.61 | −0.2 to +0.4 % | 0.98 to 1.03 |
+
+- **The balance closes within its standard uncertainty at all 26 points**, with the published constants of the Hohenberg correlation. The root mean square of the residuals is 1.1 % of the fuel energy; the standard uncertainty is 4.6 to 5.7 %. The points of the last two sweeps hardly differ from each other and are not independent tests.
+- **The agreement is partly luck.** The intake air meter reads 5 to 15 % more air than follows from gas flow and exhaust O₂, and the charge mass from these two gives 415 to 460 K at intake valve closing, where the article states 378 to 392 K for the intake-temperature sweep. Both would fit a gas flow that is about 10 % larger. In that case 8 to 13 % of the fuel energy would be missing in the load sweep, and the wall loss would need a factor of 1.9 to 2.3. The article reports difficulties with the air meter and also uses the exhaust O₂ for λ.
+- **The reference state of the gas flow is not stated.** Normal cubic metres (0 °C) were assumed. With them, the published brake efficiencies correspond to generator efficiencies of 0.92 to 0.97; with a reference of 25 °C these would have to be 1.00 to 1.06.
+- **One factor does not carry over between loads.** The factor of the other loads leaves −3.3 to +4.3 % of the fuel energy open (RMS 2.7 %), more than no calibration (2.2 %). The published factors for the Woschni correlation also fall with load, from 1.76 to 1.49 times the original constant. The published factors are larger throughout; the article puts the wall loss at 16.0 to 16.7 % (± 2.1 %) of the fuel energy in the intake-temperature sweep, against 11 % with the Hohenberg correlation here.
+- The mean of the four recorded cylinders stands for all eight. Their gross IMEP differs by 1.5 to 9.5 %, most at the leanest points.
+
 ## Flow into the pre-chamber
 
 During compression, the pre-chamber pressure lags behind the main chamber by up to 7 bar in the methanol recordings. With one discharge coefficient, the orifice model reproduces this difference over the whole compression (right part of the figure). The coefficient is 0.54 to 0.55 for both recordings and for five different fit windows, with residuals of 10 to 28 mbar. The orifices (6 × 0.85 mm) and the volume (1080 mm³) are published with the data.
@@ -165,6 +183,8 @@ The loss angle was measured by Pipitone and Beccari (2007, [doi:10.4271/2007-24-
 **The six-cylinder data contain values that are not measurements.** At 25 % load, the results of the third test are exactly the means of the first two, and its traces contain spikes; it was left out. O₂ and CO₂ of the dry exhaust gas add up to 23.6 % at full load, which is impossible with diesel fuel and air. Their ratio, used here, is not affected if both analysers have the same gain error; otherwise λ is wrong. The BSFC is the same at 25 and 50 % load, although the published efficiencies differ.
 
 **Two motored recordings have a doubtful TDC.** The peak of the motored cycle lies 0.84° after TDC in one recording, which heat loss and blow-by cannot cause, and 2.5° before TDC in the Kansas data, more than the 0.5° to 1° measured elsewhere. `verify_tdc_phasing` rejects both. The fired Kansas cycle releases only 74 % of its fuel energy with the Hohenberg loss, and 85 % if the crank angle is shifted by 2°. The authors shift it by 0.4°; the closed-cycle work is then 224 J, compared with their 226 J.
+
+**The marine gas engine data were referenced with a wrong connecting rod.** The files state a rod of 816 mm for a stroke of 190 mm. A later thesis on this engine reports that the length in use was wrong and corrects it to about 380 mm ([Baan, 2025](https://repository.tudelft.nl/file/File_6b15f4a0-fe5d-4d00-bfad-375696ec8e6f)). The recorded pressures were referenced with a polytropic compression between −100° and −65°. Repeating that with 816 mm changes them by no more than 1 kPa, and with 380 mm by +6 to +18 kPa, so the wrong length went into the published pressures. It also lowers the gross IMEP by 4 to 5 %. Combusta uses 380 mm and references the traces to the measured intake pressure at bottom dead centre, which does not depend on the rod.
 
 **The estimated compression ratio is below the stated one in both motored recordings.** For stated ratios of 16 and 21.2, `estimate_compression` gives 14.0 to 15.2 and 16.4 to 18.5, depending on the window. This agrees in sign with the [bias of the polytropic model](theory.md#16-compression-ratio-from-the-compression-stroke), but the doubtful TDC contributes, and the true ratios were not measured.
 
@@ -209,11 +229,12 @@ The manufactured cycles used so far cover the closed part of the cycle and have 
 4. The TDC check took the peak of a motored trace from the samples next to the highest one. With measured noise, the result scattered by 0.37° between single cycles. It now fits a parabola within ±5°, which reduces the scatter to 0.16°.
 5. The discharge coefficient estimated from the compression stroke was too high, by 12 % to 28 % for pressure differences of several bar. The method used the pressure rise of the main chamber for the pre-chamber, which rises more slowly. It now finds known coefficients within 1 %.
 6. A single trace could not be pegged, although data sets often publish only the mean of many cycles, without a reference level. `peg_single_trace` and `[pegging]` with trace format `csv` now do this, and the error message for a negative pressure names them.
-7. A heat release that contradicts the fuel energy was passed on without a comment, both the 74 % of the Kansas engine and the data set below in which more heat was released than the fuel contains. `compute_cycle_metrics` now adds a note above 105 % and, with a wall loss, below 80 %. All 59 operating points in the two tables of the energy balance lie between these limits.
+7. A heat release that contradicts the fuel energy was passed on without a comment, both the 74 % of the Kansas engine and the data set below in which more heat was released than the fuel contains. `compute_cycle_metrics` now adds a note above 105 % and, with a wall loss, below 80 %. All 85 operating points in the tables of the energy balance lie between these limits.
 
 ## Limits
 
-- No data set has a documented uncertainty of its pressure referencing and TDC position.
+- No data set has a documented uncertainty of its pressure referencing and TDC position. Only the Delft data state the accuracy of the instruments.
+- Nitrogen and CO₂ in a fuel gas cannot be described as part of a `Fuel`. For the Dutch natural gas, with 13 % nitrogen, they were counted in the trapped mass only; they are about 1 % of the charge.
 - The excess-air ratio of the AVL recordings is unclear (the record states λ ≈ 5.5), so their burn angles were not compared.
 - The heat release inside the pre-chamber was not tested. All open recordings are from pre-chambers with a separate fuel supply, which the model does not cover.
 - The energy balance was tested at one speed per engine (1500, 1800, and 2000 rev/min), and not with hydrogen.
@@ -229,6 +250,7 @@ The manufactured cycles used so far cover the closed part of the cycle and have 
 python examples/open_engine_data.py --data open_engine_data --download       # about 250 MB
 python examples/open_energy_balance.py --data open_engine_data --download    # about 315 MB
 python examples/more_open_engines.py --data open_engine_data --download      # about 15 MB
+python examples/marine_gas_engine.py                                         # uses the excerpt in the repository
 ```
 
-The scripts check the checksums. The first repeats the comparison of IMEP, scatter, and burn angles, prints the knock statistics of three fired CFR recordings and the motored one, and writes `results.csv` and its figure. The second repeats the energy balance, the prediction of unused points, and the pre-chamber flow. The third evaluates the six-cylinder diesel, the pre-chamber engine with ethanol and hydrogen, and the motored recordings. On Linux and macOS, unpacking the CNR and TNO archives needs `bsdtar`. Small excerpts of ten data sets are part of the test suite (`tests/test_43_measured_engine_data.py` to `tests/test_45_energy_balance.py`, and `tests/test_56_more_open_engines.py`).
+The scripts check the checksums. The first repeats the comparison of IMEP, scatter, and burn angles, prints the knock statistics of three fired CFR recordings and the motored one, and writes `results.csv` and its figure. The second repeats the energy balance, the prediction of unused points, and the pre-chamber flow. The third evaluates the six-cylinder diesel, the pre-chamber engine with ethanol and hydrogen, and the motored recordings. The fourth evaluates the marine gas engine; with `--rebuild`, it repeats the excerpt from the original files, which it reads one by one (2.4 GB) out of an archive of 47 GB. On Linux and macOS, unpacking the CNR, TNO, and Delft archives needs `bsdtar`. Small excerpts of eleven data sets are part of the test suite (`tests/test_43_measured_engine_data.py` to `tests/test_45_energy_balance.py`, and `tests/test_56_more_open_engines.py`).
