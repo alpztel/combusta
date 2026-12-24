@@ -43,7 +43,7 @@ Combusta, içten yanmalı motor çevrimlerini simülasyon (ör. ANSYS Forte) ve 
 - **Eşleştirilmiş karşılaştırma:** avans taramaları aynı CA50'de ya da her konfigürasyonun kendi MBT avansında karşılaştırılır (`combusta matched`).
 - **Ön yanma odası analizi:** ön oda ve ana oda, orifislerle bağlı iki hacim olarak incelenir; jet zamanlaması, jet kütlesi ve ısı salımı paylaşımı hesaplanır (`combusta prechamber`).
 - **Çok çevrimli kayıtlar:** seviyeleme, IMEP'in COV değeri, tekleme ve kısmi yanma sınıflandırması, ortalamanın belirsizliği (`combusta multicycle`).
-- **Ölçüm belirsizliği:** ÜÖN faz hatası, seviyeleme ofseti, kazanç hatası ve gürültünün metriklere etkisi hesaplanır (`combusta measurement`).
+- **Ölçüm belirsizliği:** ÜÖN faz hatası, seviyeleme ofseti, kazanç hatası ve gürültünün, ayrıca sıkıştırma oranı, duvar ısı kaybı, duvar sıcaklığı, hapsolan kütle ve λ belirsizliklerinin metriklere etkisi hesaplanır (`combusta measurement`).
 - **Emisyon ve doğrulama:** ppm → g/kWh dönüşümü, emisyon indeksi, yanma verimi; simülasyonun deneyle ASME V&V 20 karşılaştırması (E = S − D, u<sub>val</sub>; `combusta validate`).
 
 Tüm modeller analitik çözümlere ve literatür verisine karşı doğrulanmıştır. Okuyucular ve tek bölgeli analiz, bir hidrojen motorunun dört ANSYS Forte koşusuyla ve [yedi gerçek motorun](docs/validation.md) açık ölçüm verileriyle karşılaştırılmıştır: IMEP ve COV uyuşmaktadır, yanma açıları duvar ısı kaybı varsayımına bağlıdır. Kalibre edilmemiş duvar ısı kaybı bağıntısıyla iki motorun enerji dengesi 12 bar IMEP'in üstünde belirsizlik içinde kapanmaktadır, düşük yükte kapanmamaktadır. Planlanan işler [yol haritasında](#roadmap) listelenir.
@@ -58,7 +58,7 @@ Tüm modeller analitik çözümlere ve literatür verisine karşı doğrulanmı�
 | Which configuration is better, and is the difference real? | Side-by-side comparison against a baseline with a significance test against the combined numerical and measurement uncertainty | `combusta compare` |
 | Is the comparison fair? | Spark-timing sweeps compared at the same CA50 or each at its own MBT timing, with numerical, measurement, and MBT-timing uncertainty | `combusta matched` |
 | What does the pre-chamber do? | Two volumes connected by orifices: pressure difference, jet timing and mass, heat release of each volume | `combusta prechamber` |
-| How much does the pressure measurement matter? | Effect of TDC phasing, pegging, gain, noise, and thermal shock on every metric, linear and Monte Carlo | `combusta measurement` |
+| How much do the errors of the measured inputs matter? | Effect of TDC phasing, pegging, gain, noise, and thermal shock on every metric, and of compression ratio, wall heat loss, wall temperature, trapped mass, and λ on heat release and burn angles; linear and Monte Carlo | `combusta measurement` |
 | How large is the discretization error? | Grid Convergence Index, least-squares uncertainty from four or more grids, time-step and iterative error | Python |
 | Does the simulation agree with the experiment? | ASME V&V 20 comparison error and validation uncertainty of every metric, with the origin of each part | `combusta validate`, Python |
 | How repeatable is the engine? | Pegging, COV and lowest normalized value of IMEP, uncertainty of the mean of correlated cycles, misfire classification | `combusta multicycle`, Python |

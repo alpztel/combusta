@@ -59,6 +59,7 @@ from combusta.io.forte_parser import THERMO_FIELDS, parse_thermo_csv
 from combusta.io.cycles_csv import CYCLE_FIELDS, CycleTableData, parse_cycles_csv
 from combusta.io.table import ColumnSpec
 from combusta.io.trace_csv import TRACE_FIELDS, parse_trace_csv
+from combusta.input_uncertainty import AnalysisInputUncertainty
 from combusta.measurement import PressureMeasurementUncertainty
 from combusta.multicycle import MultiCycleTrace, PeggingResult, PeggingSettings, peg_recording
 from combusta.thermal_shock import THERMAL_SHOCK_CORRELATIONS
@@ -101,7 +102,7 @@ FUEL_ALIASES: Final[Mapping[str, Fuel]] = {
 _TOP_LEVEL_KEYS: Final[frozenset[str]] = frozenset({
     "name", "source", "description", "configuration", "geometry", "operating_point", "trace",
     "scalars", "emissions_kg_per_cycle", "emissions_ppm", "uncertainty", "metadata", "pre_chamber",
-    "measurement", "wall_heat_transfer", "experiment", "pegging",
+    "measurement", "wall_heat_transfer", "experiment", "pegging", "input_uncertainty",
 })
 _TRACE_KEYS: Final[frozenset[str]] = frozenset({"file", "format", "wall_heat_loss_sign", "columns", "cycle"})
 _PRE_CHAMBER_KEYS: Final[frozenset[str]] = frozenset({
@@ -169,6 +170,9 @@ class LoadedCase:
         chamber only.
     measurement : PressureMeasurementUncertainty | None
         Standard uncertainties of the pressure measurement from ``[measurement]``.
+    input_uncertainty : AnalysisInputUncertainty | None
+        Standard uncertainties of compression ratio, wall heat loss, wall temperature, trapped
+        mass, and air-excess ratio from ``[input_uncertainty]``.
     experiment : ExperimentUncertainty | None
         Cycle-to-cycle scatter and further systematic uncertainties from ``[experiment]``.
     pegging : PeggingResult | None
@@ -186,6 +190,7 @@ class LoadedCase:
     measurement: PressureMeasurementUncertainty | None = None
     experiment: ExperimentUncertainty | None = None
     pegging: PeggingResult | None = None
+    input_uncertainty: AnalysisInputUncertainty | None = None
 
 
 def _table(data: Mapping[str, Any], key: str, where: str, *, required: bool) -> dict[str, Any]:
@@ -455,6 +460,7 @@ def load_case(path: str | Path) -> LoadedCase:
         measurement=_measurement(data, where),
         experiment=_experiment(data, where, metric_keys(case)),
         pegging=pegging,
+        input_uncertainty=_input_uncertainty(data, where, case),
     )
 
 
@@ -553,6 +559,20 @@ def _measurement(data: Mapping[str, Any], where: str) -> PressureMeasurementUnce
                                 f"{sorted(THERMAL_SHOCK_CORRELATIONS)}, got {shock_key!r}.")
         shock = THERMAL_SHOCK_CORRELATIONS[shock_key]
     return _build(PressureMeasurementUncertainty, _numbers(values, m_where), m_where, thermal_shock=shock)
+
+
+def _input_uncertainty(data: Mapping[str, Any], where: str, case: EngineCase) -> AnalysisInputUncertainty | None:
+    """Read the optional ``[input_uncertainty]`` table and compare it with the inputs that ``case`` has."""
+    table = _table(data, "input_uncertainty", where, required=False)
+    if not table:
+        return None
+    u_where = f"{where} [input_uncertainty]"
+    inputs = _build(AnalysisInputUncertainty, _numbers(table, u_where), u_where)
+    try:
+        inputs.check(case)
+    except (ValueError, CombustaError) as exc:
+        raise CaseFileError(f"{u_where}: {exc}") from exc
+    return inputs
 
 
 def _experiment(data: Mapping[str, Any], where: str, keys: frozenset[str]) -> ExperimentUncertainty | None:

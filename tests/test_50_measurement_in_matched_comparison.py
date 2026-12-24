@@ -22,6 +22,7 @@ from scipy.interpolate import PchipInterpolator
 
 from combusta import (
     HYDROGEN,
+    AnalysisInputUncertainty,
     CycleMetrics,
     MeasurementContributions,
     PressureMeasurementUncertainty,
@@ -292,8 +293,8 @@ def bench_cases():
     return sweeps
 
 
-def bench_sweeps(bench_cases, inputs: PressureMeasurementUncertainty, **kw: int) -> list[Sweep]:
-    return [build_sweep(name, cases, measurement={c.name: measurement_contributions(c, inputs, **kw) for c in cases})
+def bench_sweeps(bench_cases, inputs: PressureMeasurementUncertainty) -> list[Sweep]:
+    return [build_sweep(name, cases, measurement={c.name: measurement_contributions(c, inputs) for c in cases})
             for name, cases in bench_cases.items()]
 
 
@@ -344,6 +345,49 @@ class TestAgainstMonteCarlo:
         assert s == pytest.approx(-float(ca50_error) * point.sensitivities["p_max"], rel=0.05)
 
 
+@pytest.mark.strict_audit
+class TestOtherAnalysisInputs:
+    """Compression ratio, wall heat loss, and the other inputs besides the pressure (issue #76)."""
+
+    # A small step: both ways of forming the difference agree in the limit of no nonlinearity.
+    U = AnalysisInputUncertainty(compression_ratio=0.02)
+
+    def sweep(self, cases) -> Sweep:
+        return build_sweep("slow", cases, measurement={
+            c.name: measurement_contributions(c, None, analysis_inputs=self.U) for c in cases})
+
+    def test_compression_ratio_against_repeated_comparisons(self, bench_cases) -> None:
+        """The matched values change as when every case is analyzed again with the other ratio."""
+        cases = bench_cases["slow"]
+        sweep = self.sweep(cases)
+        s = matched_measurement(sweep, metrics_at(sweep, control="ca50", target=0.0))
+        # Without the traced volume, which belongs to the ratio of 12, the volume follows the geometry.
+        low, high = (metrics_at(build_sweep("slow", [
+            replace(c, geometry=replace(c.geometry, compression_ratio=12.0 + d), trace=replace(c.trace, volume_m3=None))
+            for c in cases]), control="ca50", target=0.0).values
+                     for d in (-0.02, 0.02))
+        for key in ("p_max", "ignition_timing", "ca90", "q_gross"):
+            change = (high[key] - low[key]) / 2.0
+            assert abs(change) > 0.0
+            assert s[key]["compression_ratio"] == pytest.approx(change, rel=2e-3), key
+
+    def test_peak_pressure_without_a_pressure_uncertainty_is_not_tested(self, bench_cases) -> None:
+        a = self.sweep(bench_cases["slow"])
+        b = replace(a, name="b")
+        ca50, mbt = compare_matched([a, b], ca50_deg=0.0), compare_matched([a, b], at_mbt=True, fit_points=3)
+        assert ca50.row("ca90").significant[1] is False and ca50.row("p_max").significant[1] is None
+        assert mbt.row("p_max").measurement_uncertainties == (None, None)  # IMEP, and so MBT, does not change
+        shared = compare_matched([a, b], ca50_deg=0.0, shared_errors=["compression_ratio"]).row("ca90")
+        assert shared.delta_uncertainties[1] == pytest.approx(0.0, abs=1e-12)
+
+    def test_one_value_per_sweep(self, bench_cases) -> None:
+        cases = bench_cases["slow"][:2]
+        given = {c.name: measurement_contributions(c, None, analysis_inputs=AnalysisInputUncertainty(compression_ratio=u))
+                 for c, u in zip(cases, (0.1, 0.2))}
+        with pytest.raises(SweepError, match="one error of the whole sweep"):
+            build_sweep("slow", cases, measurement=given)
+
+
 @pytest.mark.unit
 class TestBuildSweep:
     def test_noise_trials_keep_the_correlation_of_the_metrics(self, bench_cases) -> None:
@@ -382,7 +426,8 @@ def case_paths(bench_cases, tmp_path_factory) -> list[Path]:
             path = write_case_directory(case, root / case.name, trace_format="csv", configuration=name,
                                         uncertainty={"p_max": 2.0e4})
             with path.open("a", encoding="utf-8") as handle:
-                handle.write("\n[measurement]\ntdc_offset_deg = 0.1\ngain_relative = 0.01\nnoise_pa = 500.0\n")
+                handle.write("\n[measurement]\ntdc_offset_deg = 0.1\ngain_relative = 0.01\nnoise_pa = 500.0\n"
+                             "\n[input_uncertainty]\ncompression_ratio = 0.2\n")
             paths.append(path)
     return paths
 
@@ -400,17 +445,18 @@ class TestReport:
         assert not any("[measurement]" in w for w in report.warnings)
         ca50 = write_matched_report(case_paths, tmp_path / "ca50", ca50_deg=0.0, figure=False, measurement=True,
                                     noise_samples=2)
-        assert "slow: MBT timing" not in ca50.markdown and "by which the cases are matched" in ca50.markdown
+        assert "slow: MBT timing" not in ca50.markdown and "at which the cases are matched" in ca50.markdown
 
     def test_unused_table_is_reported(self, case_paths, tmp_path: Path) -> None:
         report = write_matched_report(case_paths, tmp_path / "out", ca50_deg=0.0, figure=False)
-        assert sum("[measurement]" in w and "--measurement" in w for w in report.warnings) == 1
+        for table in ("[measurement]", "[input_uncertainty]"):
+            assert sum(table in w and "--measurement" in w for w in report.warnings) == 1
         assert "## Uncertainty of the differences" not in report.markdown
         with pytest.raises(ValueError, match="measurement=True"):
             write_matched_report(case_paths, tmp_path / "x", ca50_deg=0.0, figure=False, shared_errors=["tdc"])
 
     def test_command_line(self, case_paths, tmp_path: Path, capsys) -> None:
         code = main(["matched", *map(str, case_paths), "--ca50", "0", "--out", str(tmp_path / "cli"), "--no-figure",
-                     "--measurement", "--shared-errors", "tdc", "gain", "--coverage-factor", "1.96",
+                     "--measurement", "--shared-errors", "tdc", "gain", "compression_ratio", "--coverage-factor", "1.96",
                      "--noise-samples", "2"])
         assert code == 0 and "k = 1.96" in capsys.readouterr().out

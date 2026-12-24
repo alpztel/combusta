@@ -41,9 +41,9 @@ in quadrature with the numerical uncertainty $U$ of the cases, both being treate
 95 % intervals of independent errors, $U^2 = U_\\mathrm{num}^2 + U_\\theta^2$; the
 fitted metric itself (gross IMEP) has nearly zero slope at its maximum and gains little.
 
-Errors of the pressure measurement (:mod:`combusta.measurement`) act twice: they change the
-metrics of every case, and they move the matched point, because CA50 and the fitted MBT
-timing come from the same pressure. Let $x_j$ and $y_j$ be the control variable and a metric
+Errors of the pressure measurement and of the other analysis inputs
+(:mod:`combusta.measurement`) act twice: they change the metrics of every case, and they move
+the matched point, because CA50 and the fitted MBT timing come from the same analysis. Let $x_j$ and $y_j$ be the control variable and a metric
 of case $j$, and $s^x_{j,i}$, $s^y_{j,i}$ their signed standard uncertainties from source $i$.
 With $P(x^*; \\mathbf{x}, \\mathbf{y})$ the interpolant at the target, the signed contribution
 of a systematic source is the central difference
@@ -53,7 +53,7 @@ $$s_i = \\tfrac{1}{2}\\left[P(x^*_+; \\mathbf{x} + \\mathbf{s}^x_i, \\mathbf{y} 
 
 where $x^*_\\pm$ is the target CA50 or the MBT timing fitted again to the disturbed IMEP. A
 systematic error is taken as one and the same error in all cases of a sweep (one
-transducer, one TDC setting, one pegging procedure). Noise is independent between the
+transducer, one TDC setting, one pegging procedure, one engine geometry). Noise is independent between the
 cases; its variance is the sum over the cases of the variance of $P$ when only that case
 is disturbed, with the joint samples of $x_j$ and $y_j$. At MBT the noise acts at a fixed
 timing, because the scatter it causes in the fit is already part of
@@ -192,12 +192,14 @@ def build_sweep(
 
 def _check_one_measurement_chain(name: str, contributions: Mapping[str, MeasurementContributions]) -> None:
     """The systematic errors of a sweep are common to its cases, so their inputs must agree."""
+    def systematic(c: MeasurementContributions) -> tuple[object, object]:
+        return replace(c.inputs, noise_pa=0.0), c.analysis_inputs
+
     first, *others = contributions.values()
-    systematic = replace(first.inputs, noise_pa=0.0)
-    differing = [c.case_name for c in others if replace(c.inputs, noise_pa=0.0) != systematic]
+    differing = [c.case_name for c in others if systematic(c) != systematic(first)]
     if differing:
         raise SweepError(
-            f"Sweep '{name}': the TDC, pegging, gain, and thermal-shock uncertainties of {differing} differ from those "
+            f"Sweep '{name}': the uncertainties of {differing}, except the noise, differ from those "
             f"of '{first.case_name}'. A systematic error is one error of the whole sweep; give equal values."
         )
 
@@ -529,13 +531,17 @@ def matched_measurement(
         return _interpolate_all((x + dy[:, i_control])[order], disturbed[order], target, sweep.name)
 
     result: dict[str, dict[str, float]] = {k: {} for k in keys}
-    for source in sweep.measurement[0].inputs.budget_sources():
+    first = sweep.measurement[0]
+    inputs = () if first.analysis_inputs is None else first.analysis_inputs.stated()
+    for source in (*first.inputs.budget_sources(), *inputs):
+        # The thermal-shock residual scales the gross work of all cases alike, which does not
+        # move the maximum of the IMEP.
+        moved = source != "thermal_shock" and any(source in c.values.get(matching[-1], {}) for c in sweep.measurement)
         s = np.array([[c.values.get(k, {}).get(source, 0.0) for k in keys] for c in sweep.measurement])
         change = (at_match(s) - at_match(-s)) / 2.0
         for i, k in enumerate(keys):
-            # The thermal-shock residual scales the gross work of all cases alike. It moves neither
-            # CA50 nor the IMEP maximum, and says nothing about the other metrics.
-            if source != "thermal_shock" or any(source in c.values.get(k, {}) for c in sweep.measurement):
+            # A source that neither acts on the metric nor moves the matched point says nothing about it.
+            if moved or any(source in c.values.get(k, {}) for c in sweep.measurement):
                 result[k][source] = float(change[i])
 
     noisy = [j for j, c in enumerate(sweep.measurement) if c.noise_deviations]
@@ -719,8 +725,9 @@ def compare_matched(
 
     Measurement errors are included for the sweeps that carry them (``measurement`` of
     :func:`build_sweep`). ``shared_errors`` names the sources among ``"tdc"``, ``"offset"``,
-    ``"gain"``, and ``"thermal_shock"`` that are one and the same error in all measured
-    sweeps; ``coverage_factor`` is the factor $k$ from standard to expanded measurement
+    ``"gain"``, ``"thermal_shock"``, and the inputs of
+    :class:`combusta.input_uncertainty.AnalysisInputUncertainty` that are one and the same error
+    in all measured sweeps; ``coverage_factor`` is the factor $k$ from standard to expanded measurement
     uncertainty, as in :func:`combusta.compare.compare_cases`.
     """
     if (ca50_deg is None) == (not at_mbt):

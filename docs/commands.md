@@ -8,7 +8,7 @@ Every analysis runs from [case files](case-file.md): a directory per engine case
 | `combusta compare` | Compare cases with a baseline | Report, CSV table, `table.tex`, figure |
 | `combusta matched` | Compare spark-timing sweeps at the same CA50 or at MBT | Report, CSV table, `table.tex`, figure |
 | `combusta prechamber` | Analyze a pre-chamber engine as two volumes | Report, CSV table, figure |
-| `combusta measurement` | Effect of pressure-measurement errors on every metric | Report, CSV table |
+| `combusta measurement` | Effect of errors of the pressure and of the other analysis inputs on every metric | Report, CSV table |
 | `combusta validate` | Validate a simulation against an experiment (ASME V&V 20) | Report, CSV table |
 | `combusta multicycle` | Statistics of a recording of many cycles | Report, CSV tables of the statistics and the cycles, figure |
 | `combusta calibrate` | Fit the wall heat loss to the fuel energy | Report, CSV table, `wall_heat_transfer.toml` |
@@ -45,7 +45,7 @@ combusta matched open/*/ prechamber/*/ --mbt --out matched_mbt
 
 Wildcard patterns such as `open/*/` also work in PowerShell and `cmd`, which pass them on unexpanded: Combusta expands them itself. Metrics are interpolated within each sweep (no extrapolation); the MBT timing comes from a quadratic fit of gross IMEP around the sweep maximum, and its uncertainty is carried into every metric at MBT ([Section 9](theory.md#9-case-comparison)).
 
-For test-bench sweeps, `--measurement` adds the errors of the `[measurement]` tables, including the shift of CA50 or of the MBT timing that they cause. Name the errors that are the same in all configurations, for example those of one transducer that recorded all of them:
+For test-bench sweeps, `--measurement` adds the errors of the `[measurement]` and `[input_uncertainty]` tables, including the shift of CA50 or of the MBT timing that they cause. Name the errors that are the same in all configurations, for example those of one transducer that recorded all of them:
 
 ```bash
 combusta matched open/*/ prechamber/*/ --ca50 8 --measurement --shared-errors tdc gain --out matched
@@ -79,6 +79,14 @@ To use these uncertainties in a comparison, put them in the case files and add `
 combusta compare bench_a bench_b --measurement --shared-errors gain --out report
 ```
 
+The heat release and the burn angles also depend on the compression ratio, the wall heat loss, the wall temperature, the trapped mass, and $`\lambda`$. State how well they are known in the [`[input_uncertainty]`](case-file.md#input_uncertainty) table, or on the command line:
+
+```bash
+combusta measurement bench_case --compression-ratio-uncertainty 0.1 --wall-heat-loss-uncertainty 0.3 --out meas
+```
+
+`compare --measurement` and `validate` read the same table. Cases of one engine have the same error of the compression ratio, so add `--shared-errors compression_ratio` there. The numbers are illustrative.
+
 ## Validate a simulation against an experiment
 
 `validate` compares a simulation with a test-bench case at the same operating point, following ASME V&V 20 ([Section 8](theory.md#8-validation-asme-vv-20)):
@@ -87,7 +95,7 @@ combusta compare bench_a bench_b --measurement --shared-errors gain --out report
 combusta validate cfd_case bench_case --out validation
 ```
 
-The numerical uncertainty comes from `[uncertainty]` of the simulation, the experimental uncertainty from `[measurement]` and `[experiment]` (cycle-to-cycle scatter and other systematic errors) of the bench case. The report gives $`E = S - D`$, $`u_\mathrm{val}`$, $`|E|/u_\mathrm{val}`$, and the interval of the model error for every metric, the parts of $`u_\mathrm{val}`$, and the differences between the two cases that enter $`E`$. A metric for which a part was not stated gets no verdict; the report lists what is missing. The [case file reference](case-file.md#experiment) describes the tables.
+The numerical uncertainty comes from `[uncertainty]` of the simulation, the experimental uncertainty from `[measurement]`, `[input_uncertainty]`, and `[experiment]` (cycle-to-cycle scatter and other systematic errors) of the bench case. The report gives $`E = S - D`$, $`u_\mathrm{val}`$, $`|E|/u_\mathrm{val}`$, and the interval of the model error for every metric, the parts of $`u_\mathrm{val}`$, and the differences between the two cases that enter $`E`$. A metric for which a part was not stated gets no verdict; the report lists what is missing. The [case file reference](case-file.md#experiment) describes the tables.
 
 If the bench case is a recording of many cycles, the measured values and their scatter come from its cycles, and no `[experiment.standard_deviation]` is needed.
 
@@ -119,7 +127,7 @@ The report gives the pegging offsets, the statistics of every metric with the un
 combusta calibrate load_3bar load_8bar load_15bar --fuel-mass-uncertainty 0.01 --trapped-mass-uncertainty 0.03 --combustion-efficiency-uncertainty 0.005 --wall-temperature-uncertainty 30 --out calibration
 ```
 
-Every case needs a `[wall_heat_transfer]` table with the correlation, the fuel mass, the wall temperature, and a combustion efficiency: from `[emissions_kg_per_cycle]` or `[emissions_ppm]`, or as `combustion_efficiency` (a fraction) in `[scalars]`. It is never assumed to be 1. The options are standard uncertainties; those of the pressure come from `[measurement]`. The values above are illustrative. Input errors count as common to all points unless `--independent-errors` is given.
+Every case needs a `[wall_heat_transfer]` table with the correlation, the fuel mass, the wall temperature, and a combustion efficiency: from `[emissions_kg_per_cycle]` or `[emissions_ppm]`, or as `combustion_efficiency` (a fraction) in `[scalars]`. It is never assumed to be 1. The options are standard uncertainties; those of the pressure come from `[measurement]`, and values for the trapped mass and the wall temperature in `[input_uncertainty]` of a case replace the options. The values above are illustrative. Input errors count as common to all points unless `--independent-errors` is given.
 
 The report lists the factor and the residual of every point, the scatter of the factors, the share of each input in the uncertainty, and the load range. `wall_heat_transfer.toml` holds the table for your case files, with the origin of the factor; the command does not change the case files. A factor outside 0.5 to 2 is reported, and its table is written only with `--accept-implausible`.
 
