@@ -34,6 +34,7 @@ from combusta import (
     PreChamberGeometry,
     SliderCrankGeometry,
     WallHeatTransfer,
+    blend_fuels,
     compute_cycle_metrics,
     estimate_pressure_offset,
     make_reactant_mixture,
@@ -198,9 +199,11 @@ def heavy_duty_points(root: Path) -> list[Point]:
                 lost += row["c_THC_3"] * 1e-6 / METHANOL_FID_RESPONSE * exhaust * 32.04 * METHANOL.lhv_j_per_kg
             else:
                 lost += row["qm_THC_3"] / 1e3 * DIESEL_LHV
+            fuel = blend_fuels([(METHANOL, methanol / (methanol + diesel)), (DIESEL_SURROGATE, diesel / (methanol + diesel))],
+                               "mass", name="methanol with diesel pilot") if burns_methanol else DIESEL_SURROGATE
             points.append(Point(
                 f"{table.stem} {trace.stem}", "TNO, methanol and diesel" if burns_methanol else "TNO, diesel", theta[part],
-                np.asarray(signal.data, dtype=float)[part].mean(axis=1) * 1e5, METHANOL if burns_methanol else DIESEL_SURROGATE,
+                np.asarray(signal.data, dtype=float)[part].mean(axis=1) * 1e5, fuel,
                 geometry, rpm, energy / cycles, (methanol + diesel) / cycles, air / cycles, air / stoichiometric,
                 1.0 - lost / energy, float("nan"), float("nan")))
     return points
@@ -212,12 +215,12 @@ def _geometry(ratio: float) -> SliderCrankGeometry:
 
 def balance(point: Point, model: WallHeatTransfer | None, *, fuel: float = 1.0, mass: float = 1.0, gain: float = 1.0,
             level: float = 0.0, tdc: float = 0.0, wall: float = 0.0) -> dict[str, float]:
-    """Heat release and wall loss as fractions of the fuel energy (3 % residual gas, wall 450 K)."""
+    """Heat release and wall loss as fractions of the fuel energy (residual gas 3 % of the fresh charge, wall 450 K)."""
     case = EngineCase(
         name=point.name, source="test_bench", geometry=point.geometry, wall_heat_transfer=model,
         operating_point=OperatingPoint(rpm=point.rpm, fuel=point.fuel, lambda_air=point.lambda_air, intake_valve_closing_deg=-140.0,
                                        exhaust_valve_opening_deg=130.0, wall_temperature_k=450.0 + wall,
-                                       trapped_mass_kg=1.03 * mass * (point.fuel_mass + point.air_mass)),
+                                       residual_mass_fraction=0.03 / 1.03, trapped_mass_kg=1.03 * mass * (point.fuel_mass + point.air_mass)),
         trace=CycleTrace(point.theta + tdc, point.pressure * gain + level))
     values = compute_cycle_metrics(case, combustion_window_deg=(-25.0, 125.0)).values
     energy = fuel * point.fuel_energy
