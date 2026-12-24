@@ -518,7 +518,47 @@ The burned mass changes by inflow and by combustion, $`m\,dy = (y_f - y)\,dm + m
 dQ_{ch} = \frac{\Delta h_c}{D}\,L - \Delta h_c\,(y_f - y)\,dm
 ```
 
-The second term keeps burned gas brought in by the jet from being counted as heat release of the receiving volume. $`y`$ follows from $`dy = L/(mD)`$, integrated from $`y = 0`$ in both volumes and found by fixed-point iteration, since the properties (and, without exported masses, the zone masses) depend on it. These relations follow from the First Law and the ideal-gas law; they extend the composition factor of Section 3 to open zones (derived for Combusta). Both volumes must share one charge (a passive or homogeneously fuelled pre-chamber), and residual gas at the first crank angle counts as unburned charge. On a manufactured hydrogen cycle at $`\lambda = 2`$ with burned gas in the jet, the frozen unburned-charge model (`burned_mixture=None`, or `variable_composition=False` in reports) misses the heat release of the main chamber by about 6 % and that of the pre-chamber by 2–6 %, depending on the mass source; the composition model recovers it within 0.02 % from exported masses or temperatures and within 0.2 % with the orifice model.
+The second term keeps burned gas brought in by the jet from being counted as heat release of the receiving volume. $`y`$ follows from $`dy = L/(mD)`$, integrated from $`y = 0`$ in both volumes and found by fixed-point iteration, since the properties (and, without exported masses, the zone masses) depend on it. These relations follow from the First Law and the ideal-gas law; they extend the composition factor of Section 3 to open zones (derived for Combusta). In this form both volumes share one charge (a passive or homogeneously fuelled pre-chamber), and residual gas at the first crank angle counts as unburned charge. On a manufactured hydrogen cycle at $`\lambda = 2`$ with burned gas in the jet, the frozen unburned-charge model (`burned_mixture=None`, or `variable_composition=False` in reports) misses the heat release of the main chamber by about 6 % and that of the pre-chamber by 2–6 %, depending on the mass source; the composition model recovers it within 0.02 % from exported masses or temperatures and within 0.2 % with the orifice model.
+
+**Pre-chamber with its own fuel supply.** An active pre-chamber is richer than the main chamber, and its mixture changes while the main charge flows in. With a `[pre_chamber.injection]` table, `analyze_fuelled_pre_chamber` describes each volume by four constituents instead of $`y`$: main charge and its products ($`a,u`$; $`a,b`$), and vapour of the injected fuel and its products ($`f,u`$; $`f,b`$). The products of the injected fuel are counted as the CO₂ and H₂O it forms minus the oxygen it takes from the main charge. For $`\lambda \ge 1`$ complete combustion is linear in both masses, so this split is exact. With the mass fractions $`Y_j`$, all mass-specific properties mix linearly, and the First Law of a volume becomes
+
+```math
+\frac{V\,dp}{\gamma - 1} + \frac{\gamma\,p\,dV}{\gamma - 1} + \sum_j e_j\,dm_j - h_f\,dm - h_\mathrm{inj}\,dm_\mathrm{inj} + \delta Q_{ht} = m D\,d\xi,
+\qquad
+e_j = u_j(T) - c_v T\,\frac{R_j}{R}
+```
+
+$`dm_j`$ is the mass of constituent $`j`$ that the flow and the injection bring in. Both fuels burn in the proportion in which the unburned gas holds them, $`\sigma = Y_{f,u}/(Y_{a,u} + Y_{f,u})`$:
+
+```math
+D = (1 - \sigma)(e_{a,u} - e_{a,b}) + \sigma\,(e_{f,u} - e_{f,b}),
+\qquad
+dQ_{ch} = m\left[(1 - \sigma)\,\Delta h_a + \sigma\,\Delta h_f\right]d\xi
+```
+
+Without injected fuel, these are the relations above. The fuel enters at a constant rate; its enthalpy $`h_\mathrm{inj}`$ is that of the vapour at the stated temperature minus the latent heat, and a liquid is assumed to evaporate at once. A fuel without gas data in Combusta gets the specific heat of air; for methanol, whose data are known, this lowers the pre-chamber heat release by 2 %.
+
+λ of a volume follows from its fuel and air, burned or not. The stated `lambda_air` is that of the whole engine, as an exhaust-gas analysis gives it, with the fuel of both volumes. The main charge is therefore leaner. With the trapped mass $`m`$, its burned-gas fraction $`y_r`$, the humidity $`\omega`$, and the injected mass $`m_{f,p}`$, the main fuel mass and its air-excess ratio are
+
+```math
+m_{f,a} = \frac{m(1 - y_r) - m_{f,p}\left[1 + \lambda(1 + \omega)(A/F)_{s,p}\right]}{1 + \lambda(1 + \omega)(A/F)_{s,a}},
+\qquad
+\lambda_a = \lambda\,\frac{m_{f,a}(A/F)_{s,a} + m_{f,p}(A/F)_{s,p}}{m_{f,a}(A/F)_{s,a}}
+```
+
+The relations are derived for Combusta. A separate forward model, which integrates the absolute energy and the species masses of both volumes, returns the pre-chamber heat release within 0.03 % from zone masses or temperatures and within 0.15 % from the orifice model, and the main-chamber heat release within 0.01 %. Limits: each volume is mixed uniformly, so a rich cloud near the spark plug is not resolved. The pre-chamber may be rich before ignition, but an error is raised if more than 5 % of its mass (a heuristic that leaves room for noise) burns in a rich mixture, because the products then contain CO and H₂. The [comparison with a measured engine](validation.md#heat-release-in-the-pre-chamber) shows the size of the effect.
+
+**Wall heat loss.** Exported losses of the two volumes have priority. Without them, the main chamber uses the correlation of the case ([Section 4](#4-wall-heat-transfer)) with its own temperature, pressure, and volume. The Woschni and Hohenberg correlations do not fit the pre-chamber, because they take the gas velocity from the piston speed. A pre-chamber form with the orifice velocity and the turbulent kinetic energy exists (Bardis et al., 2018; Macián et al., 2021, Eq. 14 and 15), but it needs a turbulence model and three constants, whose values the second paper does not state; the full text of the first was not available. The size of the pre-chamber loss is therefore an input, the fraction $`\varphi`$ of the gross heat release over the analysis window:
+
+```math
+\int \frac{dQ_{w,pc}}{d\theta}\,d\theta = \varphi \int \frac{dQ_{ch,pc}}{d\theta}\,d\theta,
+\qquad
+\frac{dQ_{w,pc}}{d\theta} \propto p^{0.8}\,T^{-0.53}\,(T - T_w)
+```
+
+Its course follows the gas state with the exponents that Woschni (1967) uses for cylinders and Macián et al. (2021) for pre-chambers; the gas velocity is taken as constant, which is a simplification of Combusta. Both losses depend on the result, so the analysis is repeated until they agree. On manufactured hydrogen cycles that lose 17 to 20 % of the heat release in each volume, both heat releases are recovered within 0.02 % from exported masses or temperatures and within 0.04 % with the orifice model. Without the losses, each heat release is 19 to 21 % too low and its CA50 0.6 to 1.0° too early. With fuel injected into the pre-chamber the losses are found in the same way. On a methanol cycle with such an injection, from the separate forward model above but with these losses, both heat releases are recovered within 0.03 %, with zone temperatures and with the orifice model.
+
+The pre-chamber share changes mainly if the two volumes lose different fractions. On the cycle with 20 % loss, a stated fraction of 10 % or 30 % instead gives a pre-chamber heat release that is 12 % too low or 15 % too high. The course of the loss affects the timing. A wall 200 K colder moves the pre-chamber CA50 by 0.05°, a loss that is proportional to the heat release by 0.6°, and both change the heat release by less than 0.4 %. The pressure difference and the start and end of the jet follow from the two pressures and do not depend on the loss.
 
 **Offset between the two pressure traces.** Without exported masses, the mass exchange follows from a small difference of two large pressures, so a constant offset $`\delta`$ between the traces matters. `estimate_pressure_offset` finds it from the compression stroke. Before combustion the pre-chamber is a rigid volume that fills through the orifices, and its pressure rise fixes the inflow without using the pressure difference:
 
@@ -528,7 +568,7 @@ The second term keeps burned gas brought in by the jet from being counted as hea
 p_{pc} - p_{mc} = \delta + \Delta p_m(\dot m; C_D)
 ```
 
-$`\Delta p_m`$ is the pressure difference with which the orifice model passes $`\dot m`$. A least-squares fit over a window between intake valve closing and ignition gives $`\delta`$ and the effective $`C_D`$; the declared $`C_D`$ is not used. The derivation is Combusta's own; it neglects wall heat transfer in the pre-chamber. On manufactured hydrogen cycles $`C_D`$ is found within 1 % and the offset within 20 Pa for pressure differences below 1 bar. In two measured recordings with differences of up to 7 bar, one $`C_D`$ describes the whole compression ([comparison](https://alpztel.github.io/combusta/validation/#flow-into-the-pre-chamber)). An offset of 200 Pa changed the pre-chamber heat release by 43 % there; after the correction the error was 2.4 %.
+$`\Delta p_m`$ is the pressure difference with which the orifice model passes $`\dot m`$. A least-squares fit over a window between intake valve closing and ignition gives $`\delta`$ and the effective $`C_D`$; the declared $`C_D`$ is not used. Fuel injected into the pre-chamber raises its pressure without a flow through the orifices and cools it by evaporation, so the window must end before the injection starts; on manufactured cycles, windows that contain the injection or follow it gave a false offset of 30 to 550 mbar. The derivation is Combusta's own; it neglects wall heat transfer in the pre-chamber. On manufactured hydrogen cycles $`C_D`$ is found within 1 % and the offset within 20 Pa for pressure differences below 1 bar. In two measured recordings with differences of up to 7 bar, one $`C_D`$ describes the whole compression ([comparison](https://alpztel.github.io/combusta/validation/#flow-into-the-pre-chamber)). An offset of 200 Pa changed the pre-chamber heat release by 43 % there; after the correction the error was 2.4 %.
 
 ## 11. Auto-ignition
 
@@ -948,3 +988,8 @@ RI = \frac{\Delta p^2\,c}{2\,\gamma\,p_\mathrm{max}}
 72. Draper, C. S. (1935). *The Physical Effects of Detonation in a Closed Cylindrical Chamber*. NACA Technical Report 493. https://ntrs.nasa.gov/citations/19930091567
 73. Bares, P., Selmanaj, D., Guardiola, C., & Onder, C. (2018). A new knock event definition for knock detection and control optimization. *Applied Thermal Engineering*, 131, 80–88. https://doi.org/10.1016/j.applthermaleng.2017.11.138
 74. Clopper, C. J., & Pearson, E. S. (1934). The use of confidence or fiducial limits illustrated in the case of the binomial. *Biometrika*, 26(4), 404–413. https://doi.org/10.2307/2331986
+
+**Wall heat loss of pre-chambers**
+
+75. Bardis, K., Xu, G., Kyrtatos, P., Wright, Y. M., & Boulouchos, K. (2018). A zero dimensional turbulence and heat transfer phenomenological model for pre-chamber gas engines. *SAE Technical Paper* 2018-01-1453. https://doi.org/10.4271/2018-01-1453
+76. Macián, V., Salvador, F. J., De la Morena, J., & Pagano, V. (2021). Combustion analysis of a stratified pre-chamber ignition system by means of a zero-dimensional turbulence and flame speed model. *Combustion and Flame*, 232, 111526. https://doi.org/10.1016/j.combustflame.2021.111526

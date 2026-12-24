@@ -24,17 +24,18 @@ from dataclasses import dataclass, fields, replace
 import math
 from pathlib import Path
 import re
-from typing import Final, Literal
+from typing import Final, Literal, TypeAlias
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.integrate import solve_ivp
+from scipy.integrate import solve_ivp, trapezoid
+from scipy.optimize import root_scalar
 
 from combusta.case import CycleTrace, EngineCase, OperatingPoint
 from combusta.exceptions import PhysicalBoundsError
 from combusta.grid_study import Discretization
 from combusta.multicycle import MultiCycleTrace, PeggingSettings
-from combusta.prechamber import PreChamberGeometry, transfer_rate
+from combusta.prechamber import PreChamberGeometry, PreChamberWallLoss, transfer_rate
 from combusta.thermo.fuels import FUEL_LIBRARY, Fuel, make_product_mixture, make_reactant_mixture
 from combusta.thermo.heat_release import REFERENCE_TEMPERATURE_K
 from combusta.thermo.heat_transfer import WallHeatTransfer
@@ -452,7 +453,7 @@ class ManufacturedPreChamberCycle:
     All arrays share ``crank_angle_deg``. Heat-release rates are those prescribed in
     the forward integration [J/deg]; ``transfer_rate_kg_per_deg`` is the orifice mass
     transfer from pre-chamber to main chamber [kg/deg]. The burned mass fractions are
-    ``None`` for a frozen-composition cycle.
+    ``None`` for a frozen-composition cycle, and the wall losses [J/deg] for an adiabatic volume.
     """
 
     crank_angle_deg: FloatArray
@@ -473,6 +474,8 @@ class ManufacturedPreChamberCycle:
     rpm: float
     pre_chamber_burned_fraction: FloatArray | None = None
     main_chamber_burned_fraction: FloatArray | None = None
+    pre_chamber_wall_loss_j_per_deg: FloatArray | None = None
+    main_chamber_wall_loss_j_per_deg: FloatArray | None = None
 
 
 ODE_FIRST_STEP_DEG: Final[float] = 0.01
@@ -534,6 +537,18 @@ class _ScalarWallLoss:
         return self.model.multiplier * h * area * (t - self.t_wall) / (6.0 * self.rpm)
 
 
+_PreWallLoss: TypeAlias = Callable[[float, float], float]
+"""Pre-chamber wall loss [J/deg] from pressure and temperature."""
+
+_MainWallLoss: TypeAlias = Callable[[float, float, float], float]
+"""Main-chamber wall loss [J/deg] from pressure, volume, and temperature."""
+
+
+def _no_loss(p: float, v: float, t: float) -> float:  # noqa: ARG001
+    """Adiabatic main chamber."""
+    return 0.0
+
+
 class _ScalarSliderCrank:
     """Plain-float offset slider-crank volume and dV/dtheta (same formulas as SliderCrankGeometry.evaluate)."""
 
@@ -575,6 +590,9 @@ def manufactured_pre_chamber_cycle(
     composition: Literal["frozen", "burned_unburned"] = "frozen",
     combustion_efficiency: float = 1.0,
     burned_gas_mass_fraction: float = 0.0,
+    wall_heat_transfer: WallHeatTransfer | None = None,
+    wall_temperature_k: float | None = None,
+    pre_chamber_wall_loss: PreChamberWallLoss | None = None,
 ) -> ManufacturedPreChamberCycle:
     """Integrate a two-volume cycle with prescribed Wiebe heat release in each volume.
 
@@ -598,6 +616,11 @@ def manufactured_pre_chamber_cycle(
     solution for code verification, not a model of a real engine. Both volumes start with the
     share ``burned_gas_mass_fraction`` of recirculated and residual gas in their charge.
 
+    ``wall_heat_transfer`` with ``wall_temperature_k`` adds the wall heat loss of the main chamber,
+    with the start of the trace as reference state of the Woschni correlation, and
+    ``pre_chamber_wall_loss`` that of the pre-chamber. The size of the latter is relative to a heat
+    release that is prescribed here, so the cycle is integrated repeatedly until it fits.
+
     Raises
     ------
     PhysicalBoundsError
@@ -611,6 +634,10 @@ def manufactured_pre_chamber_cycle(
         raise PhysicalBoundsError("pc_energy_fraction must lie in (0, 1).")
     if not 0.0 < combustion_efficiency <= 1.0:
         raise PhysicalBoundsError("combustion_efficiency must lie in (0, 1].")
+    if (wall_heat_transfer is None) != (wall_temperature_k is None):
+        raise ValueError("wall_heat_transfer and wall_temperature_k belong together.")
+    if wall_heat_transfer is not None and wall_heat_transfer.reference_angle_deg not in (None, theta_range_deg[0]):
+        raise ValueError("The reference state of a manufactured cycle is its first crank angle.")
     theta = np.arange(theta_range_deg[0], theta_range_deg[1] + 0.5 * resolution_deg, resolution_deg)
     kin = geometry.evaluate(theta)
     mix = make_reactant_mixture(fuel, lambda_air, burned_gas_mass_fraction=burned_gas_mass_fraction)
@@ -639,7 +666,42 @@ def manufactured_pre_chamber_cycle(
     crank = _ScalarSliderCrank(geometry)
     area_cd = pre_chamber.discharge_coefficient * pre_chamber.flow_area_m2
 
-    def rhs(th: float, y: FloatArray) -> list[float]:
+    main_loss: _MainWallLoss = _no_loss
+    if wall_heat_transfer is not None and wall_temperature_k is not None:
+        main_loss = _ScalarWallLoss(wall_heat_transfer, geometry, rpm=rpm, wall_temperature_k=wall_temperature_k,
+                                    p_ref_pa=p_ivc_pa, v_ref_m3=float(kin.volume_m3[0]), t_ref_k=t_ivc_k)
+    burns = ((pc_start_deg, pc_duration_deg, q_pc), (mc_start_deg, mc_duration_deg, q_mc))
+    if composition not in ("frozen", "burned_unburned"):
+        raise ValueError('composition must be "frozen" or "burned_unburned".')
+
+    def with_losses(cycle: ManufacturedPreChamberCycle, pc_loss: _PreWallLoss) -> ManufacturedPreChamberCycle:
+        """The cycle with its wall losses on the crank-angle grid."""
+        main = pre = None
+        if wall_heat_transfer is not None:
+            main = np.array([main_loss(float(p), float(v), float(t)) for p, v, t in zip(
+                cycle.main_chamber_pressure_pa, cycle.main_chamber_volume_m3, cycle.main_chamber_temperature_k)])
+        if pre_chamber_wall_loss is not None:
+            pre = np.array([pc_loss(float(p), float(t)) for p, t in zip(
+                cycle.pre_chamber_pressure_pa, cycle.pre_chamber_temperature_k)])
+        return replace(cycle, main_chamber_wall_loss_j_per_deg=main, pre_chamber_wall_loss_j_per_deg=pre)
+
+    def integrate(coefficient: float) -> ManufacturedPreChamberCycle:
+        """The cycle with the pre-chamber loss ``coefficient * p**0.8 * T**-0.53 * (T - T_w)``."""
+        t_wall_pc = 0.0 if pre_chamber_wall_loss is None else pre_chamber_wall_loss.wall_temperature_k
+
+        def pc_loss(p: float, t: float) -> float:
+            return coefficient * p**0.8 * t**-0.53 * (t - t_wall_pc)
+
+        if composition == "burned_unburned":
+            cycle = _blended_pre_chamber_cycle(
+                theta, kin.volume_m3, kin.dv_dtheta_m3_per_deg, crank, pre_chamber,
+                gas, _ScalarNasa(make_product_mixture(fuel, lambda_air)), rpm,
+                p_ivc_pa, m_total, m_pc0, wiebe_rate, burns, pc_loss, main_loss)
+        else:
+            cycle = frozen_cycle(pc_loss)
+        return with_losses(cycle, pc_loss)
+
+    def rhs(th: float, y: FloatArray, pc_loss: _PreWallLoss) -> list[float]:
         p_pc, p_mc, m_pc = float(y[0]), float(y[1]), float(y[2])
         v_mc, dv = crank(th)
         t_pc = p_pc * v_pc / (m_pc * r)
@@ -656,52 +718,64 @@ def manufactured_pre_chamber_cycle(
         g_pc, g_mc = gas.gamma(t_pc), gas.gamma(t_mc)
         b_pc = gas.enthalpy(t_pc) - r * t_pc - gas.cv(t_pc) * t_pc - h_flow
         b_mc = gas.enthalpy(t_mc) - r * t_mc - gas.cv(t_mc) * t_mc - h_flow
-        dq_pc = wiebe_rate(th, pc_start_deg, pc_duration_deg, q_pc)
-        dq_mc = wiebe_rate(th, mc_start_deg, mc_duration_deg, q_mc)
+        dq_pc = wiebe_rate(th, pc_start_deg, pc_duration_deg, q_pc) - pc_loss(p_pc, t_pc)
+        dq_mc = wiebe_rate(th, mc_start_deg, mc_duration_deg, q_mc) - main_loss(p_mc, v_mc, t_mc)
         dp_pc = (g_pc - 1.0) / v_pc * (dq_pc - b_pc * (-x))
         dp_mc = (g_mc - 1.0) / v_mc * (dq_mc - g_mc / (g_mc - 1.0) * p_mc * dv - b_mc * x)
         return [dp_pc, dp_mc, -x]
 
-    if composition == "burned_unburned":
-        return _blended_pre_chamber_cycle(
-            theta, kin.volume_m3, kin.dv_dtheta_m3_per_deg, crank, pre_chamber,
-            _ScalarNasa(mix), _ScalarNasa(make_product_mixture(fuel, lambda_air)), rpm,
-            p_ivc_pa, m_total, m_pc0, wiebe_rate,
-            ((pc_start_deg, pc_duration_deg, q_pc), (mc_start_deg, mc_duration_deg, q_mc)),
+    def frozen_cycle(pc_loss: _PreWallLoss) -> ManufacturedPreChamberCycle:
+        sol = solve_ivp(rhs, (float(theta[0]), float(theta[-1])), [p_ivc_pa, p_ivc_pa, m_pc0],
+                        t_eval=theta, args=(pc_loss,), method=PRE_CHAMBER_ODE_METHOD, rtol=1e-10, atol=[1e-4, 1e-4, 1e-15],
+                        max_step=ODE_MAX_STEP_DEG, first_step=ODE_FIRST_STEP_DEG)
+        if not sol.success:  # pragma: no cover
+            raise RuntimeError(f"Forward integration failed: {sol.message}")
+        p_pc, p_mc, m_pc = (np.asarray(sol.y[i], dtype=np.float64) for i in range(3))
+        m_mc = m_total - m_pc
+        t_pc = p_pc * v_pc / (m_pc * r)
+        t_mc = p_mc * kin.volume_m3 / (m_mc * r)
+        x = transfer_rate(p_pc, t_pc, p_mc, t_mc, mixture_pc=mix, mixture_mc=mix, geometry=pre_chamber, rpm=rpm)
+        dq_pc = np.array([wiebe_rate(float(t), pc_start_deg, pc_duration_deg, q_pc) for t in theta])
+        dq_mc = np.array([wiebe_rate(float(t), mc_start_deg, mc_duration_deg, q_mc) for t in theta])
+        return ManufacturedPreChamberCycle(
+            crank_angle_deg=theta,
+            pre_chamber_pressure_pa=p_pc,
+            main_chamber_pressure_pa=p_mc,
+            main_chamber_volume_m3=kin.volume_m3,
+            main_chamber_dv_dtheta_m3_per_deg=kin.dv_dtheta_m3_per_deg,
+            pre_chamber_mass_kg=m_pc,
+            main_chamber_mass_kg=m_mc,
+            pre_chamber_temperature_k=t_pc,
+            main_chamber_temperature_k=t_mc,
+            transfer_rate_kg_per_deg=x,
+            dq_pc_j_per_deg=dq_pc,
+            dq_mc_j_per_deg=dq_mc,
+            q_pc_total_j=q_pc,
+            q_mc_total_j=q_mc,
+            trapped_mass_kg=m_total,
+            rpm=rpm,
         )
-    if composition != "frozen":
-        raise ValueError('composition must be "frozen" or "burned_unburned".')
 
-    sol = solve_ivp(rhs, (float(theta[0]), float(theta[-1])), [p_ivc_pa, p_ivc_pa, m_pc0],
-                    t_eval=theta, method=PRE_CHAMBER_ODE_METHOD, rtol=1e-10, atol=[1e-4, 1e-4, 1e-15],
-                    max_step=ODE_MAX_STEP_DEG, first_step=ODE_FIRST_STEP_DEG)
-    if not sol.success:  # pragma: no cover
-        raise RuntimeError(f"Forward integration failed: {sol.message}")
-    p_pc, p_mc, m_pc = (np.asarray(sol.y[i], dtype=np.float64) for i in range(3))
-    m_mc = m_total - m_pc
-    t_pc = p_pc * v_pc / (m_pc * r)
-    t_mc = p_mc * kin.volume_m3 / (m_mc * r)
-    x = transfer_rate(p_pc, t_pc, p_mc, t_mc, mixture_pc=mix, mixture_mc=mix, geometry=pre_chamber, rpm=rpm)
-    dq_pc = np.array([wiebe_rate(float(t), pc_start_deg, pc_duration_deg, q_pc) for t in theta])
-    dq_mc = np.array([wiebe_rate(float(t), mc_start_deg, mc_duration_deg, q_mc) for t in theta])
-    return ManufacturedPreChamberCycle(
-        crank_angle_deg=theta,
-        pre_chamber_pressure_pa=p_pc,
-        main_chamber_pressure_pa=p_mc,
-        main_chamber_volume_m3=kin.volume_m3,
-        main_chamber_dv_dtheta_m3_per_deg=kin.dv_dtheta_m3_per_deg,
-        pre_chamber_mass_kg=m_pc,
-        main_chamber_mass_kg=m_mc,
-        pre_chamber_temperature_k=t_pc,
-        main_chamber_temperature_k=t_mc,
-        transfer_rate_kg_per_deg=x,
-        dq_pc_j_per_deg=dq_pc,
-        dq_mc_j_per_deg=dq_mc,
-        q_pc_total_j=q_pc,
-        q_mc_total_j=q_mc,
-        trapped_mass_kg=m_total,
-        rpm=rpm,
-    )
+    if pre_chamber_wall_loss is None or pre_chamber_wall_loss.fraction == 0.0:
+        return integrate(0.0)
+    window = (theta >= pre_chamber_wall_loss.window_deg[0]) & (theta <= pre_chamber_wall_loss.window_deg[1])
+    target = pre_chamber_wall_loss.fraction * float(trapezoid(
+        [wiebe_rate(float(th), pc_start_deg, pc_duration_deg, q_pc) for th in theta[window]], theta[window]))
+    cycles: dict[float, ManufacturedPreChamberCycle] = {}
+
+    def excess(log_coefficient: float) -> float:
+        """Relative excess of the pre-chamber loss over the stated one."""
+        cycle = cycles[log_coefficient] = integrate(math.exp(log_coefficient))
+        assert cycle.pre_chamber_wall_loss_j_per_deg is not None
+        return float(trapezoid(cycle.pre_chamber_wall_loss_j_per_deg[window], theta[window])) / target - 1.0
+
+    adiabatic = integrate(0.0)
+    p, t = adiabatic.pre_chamber_pressure_pa[window], adiabatic.pre_chamber_temperature_k[window]
+    first = math.log(target / float(trapezoid(p**0.8 * t**-0.53 * (t - pre_chamber_wall_loss.wall_temperature_k), theta[window])))
+    solution = root_scalar(excess, method="secant", x0=first, x1=first + 0.1, xtol=1e-7)
+    if not solution.converged:
+        raise PhysicalBoundsError("No cycle has the stated wall heat loss of the pre-chamber.")
+    return cycles[float(solution.root)] if float(solution.root) in cycles else integrate(math.exp(solution.root))
 
 
 def _blended_pre_chamber_cycle(
@@ -718,6 +792,8 @@ def _blended_pre_chamber_cycle(
     m_pc0: float,
     wiebe_rate: Callable[[float, float, float, float], float],
     burns: tuple[tuple[float, float, float], tuple[float, float, float]],
+    pc_loss: _PreWallLoss,
+    main_loss: _MainWallLoss,
 ) -> ManufacturedPreChamberCycle:
     """Forward two-volume cycle with burned/unburned composition (see manufactured_pre_chamber_cycle)."""
     r_u, r_b = gas_u.r, gas_b.r
@@ -762,13 +838,14 @@ def _blended_pre_chamber_cycle(
         dmb_pc = -x * y_f + dqc_pc / dh_c
         dmb_mc = x * y_f + dqc_mc / dh_c
         dp = []
-        for (t, _, cv, g, u, d, y, m), p, v, dv_k, dm, dmb in (
-            (zp, float(state[0]), v_pc, 0.0, -x, dmb_pc),
-            (zm, float(state[1]), v_mc, dv, x, dmb_mc),
+        p_pc, p_mc = float(state[0]), float(state[1])
+        for (t, _, cv, g, u, d, y, m), p, v, dv_k, dm, dmb, loss in (
+            (zp, p_pc, v_pc, 0.0, -x, dmb_pc, pc_loss(p_pc, zp[0])),
+            (zm, p_mc, v_mc, dv, x, dmb_mc, main_loss(p_mc, v_mc, zm[0])),
         ):
             dy = (dmb - y * dm) / m
             # L = m D dy (module docstring of combusta.prechamber), solved for dp.
-            dp.append((g - 1.0) / v * (m * d * dy - (u - cv * t - h_f) * dm - g / (g - 1.0) * p * dv_k))
+            dp.append((g - 1.0) / v * (m * d * dy - loss - (u - cv * t - h_f) * dm - g / (g - 1.0) * p * dv_k))
         return [dp[0], dp[1], -x, dmb_pc, dmb_mc]
 
     sol = solve_ivp(rhs, (float(theta[0]), float(theta[-1])), [p_ivc_pa, p_ivc_pa, m_pc0, 0.0, 0.0],
@@ -821,13 +898,18 @@ def write_pre_chamber_case_directory(
     lambda_air: float,
     include_temperatures: bool = True,
     configuration: str | None = None,
+    wall_heat_transfer: WallHeatTransfer | None = None,
+    wall_temperature_k: float | None = None,
+    pre_chamber_wall_loss: PreChamberWallLoss | None = None,
 ) -> Path:
     """Write a manufactured pre-chamber cycle as ``case.toml``, ``thermo.csv``, and ``prechamber.csv``.
 
     ``thermo.csv`` holds the main chamber (crank angle, pressure in MPa, volume in cm^3,
     and optionally temperature), ``prechamber.csv`` the pre-chamber (crank angle,
     pressure in bar, optionally temperature). Without temperatures the analysis uses
-    the orifice model with the trapped mass written to the case file.
+    the orifice model with the trapped mass written to the case file. The three wall
+    settings are those of :func:`manufactured_pre_chamber_cycle`; the case file states them
+    as models, not as traces.
     """
     out = Path(directory)
     out.mkdir(parents=True, exist_ok=True)
@@ -861,7 +943,9 @@ def write_pre_chamber_case_directory(
         f"fuel = {_toml_value(fuel_key)}",
         f"lambda_air = {float(lambda_air)!r}",
         f"trapped_mass_kg = {cycle.trapped_mass_kg!r}",
+        *([] if wall_temperature_k is None else [f"wall_temperature_k = {float(wall_temperature_k)!r}"]),
         "",
+        *([] if wall_heat_transfer is None else [*wall_heat_transfer_table(wall_heat_transfer), ""]),
         "[trace]",
         'file = "thermo.csv"',
         'format = "forte_thermo"',
@@ -872,6 +956,9 @@ def write_pre_chamber_case_directory(
         f"orifice_diameter_m = {pre_chamber.orifice_diameter_m!r}",
         f"discharge_coefficient = {pre_chamber.discharge_coefficient!r}",
         'file = "prechamber.csv"',
+        *([] if pre_chamber_wall_loss is None else [
+            f"wall_heat_loss_fraction = {float(pre_chamber_wall_loss.fraction)!r}",
+            f"wall_temperature_k = {float(pre_chamber_wall_loss.wall_temperature_k)!r}"]),
         "",
         "[pre_chamber.columns]",
         'pressure = "PC Pressure"',
