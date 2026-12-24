@@ -10,6 +10,7 @@ Every analysis runs from [case files](case-file.md): a directory per engine case
 | `combusta prechamber` | Analyze a pre-chamber engine as two volumes | Report, CSV table, figure |
 | `combusta measurement` | Effect of errors of the pressure and of the other analysis inputs on every metric | Report, CSV table |
 | `combusta validate` | Validate a simulation against an experiment (ASME V&V 20) | Report, CSV table |
+| `combusta validate-sweep` | The same at several operating points, with the mean and the trend of the error | Report, CSV tables, figure |
 | `combusta multicycle` | Statistics of a recording of many cycles | Report, CSV tables of the statistics and the cycles, figure |
 | `combusta grid` | Numerical uncertainty from runs with different grids or time steps | Report, CSV table, `uncertainty.toml`, figure |
 | `combusta calibrate` | Fit the wall heat loss to the fuel energy | Report, CSV table, `wall_heat_transfer.toml` |
@@ -119,6 +120,20 @@ combusta validate cfd_case bench_case --out validation
 The numerical uncertainty comes from `[uncertainty]` of the simulation, the experimental uncertainty from `[measurement]`, `[input_uncertainty]`, and `[experiment]` (cycle-to-cycle scatter and other systematic errors) of the bench case. The report gives $`E = S - D`$, $`u_\mathrm{val}`$, $`|E|/u_\mathrm{val}`$, and the interval of the model error for every metric, the parts of $`u_\mathrm{val}`$, and the differences between the two cases that enter $`E`$. A metric for which a part was not stated gets no verdict; the report lists what is missing. The [case file reference](case-file.md#experiment) describes the tables.
 
 If the bench case is a recording of many cycles, the measured values and their scatter come from its cycles, and no `[experiment.standard_deviation]` is needed.
+
+### Several operating points
+
+A model can agree with one operating point and still follow a load, speed, or λ sweep wrongly. `validate-sweep` validates several pairs of cases at once. Name the operating point in every case file, with the same `validation_point` for the simulation and its experiment:
+
+```toml
+validation_point = "2000rpm_8bar"
+```
+
+```bash
+combusta validate-sweep --simulations cfd/* --experiments bench/* --over rpm --out validation_sweep
+```
+
+The report has a table and a figure panel for every metric: $`E`$, the interval of the model error, and the verdict at every point over the varied quantity. The mean and the slope of $`E`$ describe an offset that is similar everywhere and a trend that the model misses. Errors that all points share, such as those of the transducer gain, the TDC position, or the compression ratio, do not average out, and the uncertainties of mean and slope take this into account. There is no verdict for the sweep as a whole. The [case file reference](case-file.md#validation-at-several-operating-points) lists the options.
 
 ## Analyze a recording of many cycles
 

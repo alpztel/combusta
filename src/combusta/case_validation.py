@@ -138,6 +138,9 @@ class MetricValidation:
         :data:`CONTRIBUTION_LABELS`.
     result : ValidationResult
         $E$, $u_{num}$, $u_D$, $u_{val}$, and the interval of the model error.
+    signed_contributions : Mapping[str, float]
+        The parts from the pressure measurement and the other analysis inputs with the sign of their
+        effect on $D$. Errors common to several operating points add up with these signs.
     """
 
     key: str
@@ -149,6 +152,7 @@ class MetricValidation:
     correction: float
     contributions: Mapping[str, float]
     result: ValidationResult
+    signed_contributions: Mapping[str, float] = field(default_factory=dict)
 
     @property
     def error_ratio(self) -> float:
@@ -433,6 +437,7 @@ def validate_cases(
             simulation=s, experiment=d, correction=correction,
             contributions={"numerical": numerical, **parts, "cycle_scatter": u_mean[key]},
             result=validate(s, d, u_num=numerical, u_d=u_d, coverage_factor=coverage_factor),
+            signed_contributions=dict(sources),
         ))
     if cycles is not None:
         used = {m.key: recorded["imep_gross" if gross_work_exponent(m.key) == -1 else m.key]

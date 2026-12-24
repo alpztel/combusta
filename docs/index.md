@@ -41,6 +41,7 @@ python -m pip install combusta
 | What does the pre-chamber do? | [`combusta prechamber`](commands.md#analyze-a-pre-chamber-case) |
 | How much do the errors of the pressure, compression ratio, wall loss, and trapped mass matter? | [`combusta measurement`](commands.md#estimate-the-uncertainty-from-the-pressure-measurement) |
 | Does the simulation agree with the experiment (ASME V&V 20)? | [`combusta validate`](commands.md#validate-a-simulation-against-an-experiment) |
+| Does it follow a speed, load, or λ sweep? | [`combusta validate-sweep`](commands.md#several-operating-points) |
 | How repeatable is the engine over many cycles? | [`combusta multicycle`](commands.md#analyze-a-recording-of-many-cycles) |
 | How large is the grid or time-step error? | [`combusta grid`](commands.md#estimate-the-grid-and-time-step-error) |
 | Ignition delay, sprays, exergy? | [Package overview](reference/index.md) |

@@ -37,6 +37,7 @@ format = "forte_thermo"           # forte_thermo | converge_thermo | csv | csv_c
 | `source` | string | yes | Provenance: `cfd`, `test_bench`, `model_1d`, or `synthetic`. Reports with a `synthetic` case carry a warning banner. |
 | `description` | string | no | Stored in the case metadata. |
 | `configuration` | string | no | Engine configuration the case belongs to (for example `open_chamber`). Cases with the same value form one spark-timing sweep for `combusta matched`; required there. |
+| `validation_point` | string | no | Name of the operating point, for example `2000rpm_8bar`. `combusta validate-sweep` compares the simulation and the experiment that have the same value; required there. |
 
 ### `[geometry]`
 
@@ -476,6 +477,21 @@ The model error lies in $E \pm k\,u_{val}$ with $k$ from `--coverage-factor` (de
 With recorded cycles, $D$ is the mean of the single-cycle values. ISFC and specific emissions follow from the mean work instead, because the mean of single-cycle ratios is not the fuel or emission divided by the work of all cycles.
 
 Output: `validation_report.md` (results, parts of $u_{val}$, metrics without enough information and what is missing, differences between the cases that enter $E$) and `validation.csv`. The options `--combustion-window`, `--gross-window`, and `--revolutions` work as for `compare`.
+
+### Validation at several operating points
+
+```bash
+combusta validate-sweep --simulations cfd/* --experiments bench/* --out validation_sweep
+```
+
+Every case needs a `validation_point`. Each value must occur once among the simulations and once among the experiments; a point without a counterpart is an error. Each pair is validated as by `combusta validate`, with the same tables and options.
+
+| Option | Meaning |
+| :--- | :--- |
+| `--over QUANTITY` | The quantity on the horizontal axis, taken from the experiment: `rpm`, `lambda_air`, `fuel_mass_per_cycle_kg`, `trapped_mass_kg`, `intake_pressure_pa`, `intake_temperature_k`, `burned_gas_mass_fraction`, `ignition_timing_deg`, `compression_ratio`, or `imep_gross` (the measured load). Without it, the only input that varies by more than 2 % (spark timing: 0.1°) is used; if several vary, the command stops and names them. |
+| `--independent-errors SOURCE …` | Errors of the experiment that differ from point to point. By default all of `[measurement]` and `[input_uncertainty]` are errors common to all points. |
+
+Output: `validation_sweep_report.md` (mean and slope of $E$ for every metric, a table per metric with $E$, the interval of the model error, and the verdict at every point, missing information), `validation_sweep.csv` (one row per point and metric), `validation_trends.csv` (mean and slope with their standard uncertainties), and `validation_sweep.png`. [Section 8](theory.md#8-validation-asme-vv-20) gives the equations.
 
 ### Recordings of many cycles
 
