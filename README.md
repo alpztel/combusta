@@ -60,7 +60,7 @@ Tüm modeller analitik çözümlere ve literatür verisine karşı doğrulanmı�
 | What does the pre-chamber do? | Two volumes connected by orifices: pressure difference, jet timing and mass, heat release of each volume | `combusta prechamber` |
 | How much do the errors of the measured inputs matter? | Effect of TDC phasing, pegging, gain, noise, and thermal shock on every metric, and of compression ratio, wall heat loss, wall temperature, trapped mass, and λ on heat release and burn angles; linear and Monte Carlo | `combusta measurement` |
 | How large is the discretization error? | Grid Convergence Index, least-squares uncertainty from four or more grids, time-step and iterative error | `combusta grid`, Python |
-| Does the simulation agree with the experiment? | ASME V&V 20 comparison error and validation uncertainty of every metric, with the origin of each part | `combusta validate`, Python |
+| Does the simulation agree with the experiment? | ASME V&V 20 comparison error and validation uncertainty of every metric, with the origin of each part; at several operating points also the mean and the trend of the error | `combusta validate`, `combusta validate-sweep`, Python |
 | How repeatable is the engine? | Pegging, COV and lowest normalized value of IMEP, uncertainty of the mean of correlated cycles, misfire classification, knock statistics (MAPO) | `combusta multicycle`, Python |
 | Ignition, sprays, Second Law? | Ignition-delay correlations, spray penetration and liquid length, exergy budget, standard atmosphere | Python |
 

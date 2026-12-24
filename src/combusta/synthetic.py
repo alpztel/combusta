@@ -308,6 +308,7 @@ def write_case_directory(
     cycle_layout: Literal["columns", "rows"] = "columns",
     pegging: PeggingSettings | None = None,
     discretization: Discretization | None = None,
+    validation_point: str | None = None,
 ) -> Path:
     """Write ``case.toml`` and a trace CSV for a case; return the case-file path.
 
@@ -339,6 +340,8 @@ def write_case_directory(
         ``[pegging]`` table for ``cycles``; needed with them.
     discretization : Discretization | None
         ``[discretization]`` table.
+    validation_point : str | None
+        Operating point for ``combusta validate-sweep``.
     """
     if (cycles is None) != (pegging is None):
         raise ValueError("cycles and pegging must be given together.")
@@ -394,6 +397,7 @@ def write_case_directory(
         f"name = {_toml_value(case.name)}",
         f"source = {_toml_value(case.source)}",
         *([f"configuration = {_toml_value(configuration)}"] if configuration else []),
+        *([f"validation_point = {_toml_value(validation_point)}"] if validation_point else []),
         "",
         "[geometry]",
         *(f"{f.name} = {float(getattr(geo, f.name))!r}" for f in fields(geo)),
