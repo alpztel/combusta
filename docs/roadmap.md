@@ -22,7 +22,7 @@ Planned work is tracked as [issues on GitHub](https://github.com/alpztel/combust
 | [#78](https://github.com/alpztel/combusta/issues/78) | Exhaust gas recirculation, residual gas, and fuel blends | 30 % recirculated gas changes the heat release by up to 3.6 % |
 | [#77](https://github.com/alpztel/combusta/issues/77) | Mass and enthalpy of directly injected fuel | In a premixed analysis, injected hydrogen counts as 3 to 5 % heat release |
 | [#79](https://github.com/alpztel/combusta/issues/79) | Wall heat loss in the pre-chamber analysis | It is zero unless the trace contains it |
-| [#80](https://github.com/alpztel/combusta/issues/80) | Separately fuelled pre-chambers, tested on measurements | Open data with both pressures and the injected fuel mass are available |
+| [#80](https://github.com/alpztel/combusta/issues/80) | Separately fuelled pre-chambers, tested on measurements | With one charge for both volumes, a measured pre-chamber would release up to 110 % of its fuel energy |
 
 ### Comparison workflow
 

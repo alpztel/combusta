@@ -180,6 +180,11 @@ from combusta.prechamber import (
     orifice_mass_flow,
     pre_chamber_metrics,
 )
+from combusta.prechamber_fuelling import (
+    PreChamberFuelling,
+    analyze_fuelled_pre_chamber,
+    main_charge_lambda,
+)
 from combusta.report import (
     CalibrationReport,
     ComparisonReport,
@@ -388,17 +393,20 @@ __all__ = [
     "ThermalShockImepCorrelation",
     "thermal_shock_pressure_error",
     "ManufacturedPreChamberCycle",
+    "PreChamberFuelling",
     "PreChamberGeometry",
     "PreChamberInput",
     "PreChamberMetrics",
     "PreChamberReport",
     "PreChamberResult",
     "analyze_case_pre_chamber",
+    "analyze_fuelled_pre_chamber",
     "analyze_pre_chamber",
     "critical_pressure_ratio",
     "PressureOffsetEstimate",
     "estimate_discharge_coefficient",
     "estimate_pressure_offset",
+    "main_charge_lambda",
     "manufactured_pre_chamber_cycle",
     "orifice_mass_flow",
     "plot_pre_chamber",

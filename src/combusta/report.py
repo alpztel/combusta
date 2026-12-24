@@ -22,6 +22,8 @@ import math
 from pathlib import Path
 from typing import Final, Literal, TypeAlias
 
+import numpy as np
+
 from combusta.calibration import (
     CALIBRATION_SOURCES,
     CalibrationUncertainty,
@@ -75,8 +77,10 @@ from combusta.prechamber import (
     estimate_pressure_offset,
     pre_chamber_metrics,
 )
+from combusta.prechamber_fuelling import analyze_fuelled_pre_chamber, main_charge_lambda
 from combusta.signal.filtering import savgol_zero_phase
 from combusta.sweep import MatchedComparison, Sweep, build_sweep, compare_matched
+from combusta.thermo.nasa_polynomials import NASAGasMixture
 from combusta.vv.validation import DEFAULT_GCI_COVERAGE_FACTOR, DEFAULT_VALIDATION_COVERAGE_FACTOR
 
 VOLUME_CONSISTENCY_WARNING: Final[float] = 0.01
@@ -678,7 +682,9 @@ def estimate_case_pressure_offset(loaded: LoadedCase, window_deg: tuple[float, f
     """:func:`~combusta.prechamber.estimate_pressure_offset` for a case file with a ``[pre_chamber]`` table.
 
     The trapped mass is ``operating_point.trapped_mass_kg`` or, without it, the mass of both
-    volumes from the temperatures at the first crank angle.
+    volumes from the temperatures at the first crank angle. With an injection into the
+    pre-chamber, the window must end before it: the fuel changes the pressure without a flow
+    through the orifices.
     """
     pc, case, op = loaded.pre_chamber, loaded.case, loaded.case.operating_point
     if pc is None:
@@ -686,18 +692,44 @@ def estimate_case_pressure_offset(loaded: LoadedCase, window_deg: tuple[float, f
     if op.lambda_air is None:
         raise ValueError(f"{case.name}: lambda_air is required for the pre-chamber gas model.")
     if op.direct_injection is not None:
-        raise ValueError(f"{case.name}: the two-volume analysis has no direct injection; both volumes share one premixed charge.")
-    mixture = op.unburned_mixture()
-    volume, mass = case.volume_m3(), op.trapped_mass_kg
+        raise ValueError(f"{case.name}: the two-volume analysis has no direct injection into the main chamber.")
+    if pc.injection is not None and window_deg[1] > pc.injection.start_deg:
+        raise ValueError(f"{case.name}: the window of the pressure offset must end before the injection into the pre-chamber "
+                         f"starts at {pc.injection.start_deg:g} deg, got {window_deg[1]:g} deg.")
+    volume, mass = case.volume_m3(), _mass_before_injection(loaded)
     if mass is None:
-        if pc.temperature_k is None or case.trace.temperature_k is None:
-            raise ValueError(f"{case.name}: the offset estimate needs trapped_mass_kg or both temperatures.")
-        mass = float(case.trace.pressure_pa[0] * volume[0] / case.trace.temperature_k[0]
-                     + pc.pressure_pa[0] * pc.geometry.volume_m3 / pc.temperature_k[0]) / mixture.specific_gas_constant
+        raise ValueError(f"{case.name}: the offset estimate needs trapped_mass_kg or both temperatures.")
+    mixture = _main_charge(loaded, mass)[1]
     return estimate_pressure_offset(
         case.trace.crank_angle_deg, pc.pressure_pa, case.trace.pressure_pa, volume, pc.geometry,
         rpm=op.rpm, mixture=mixture, trapped_mass_kg=mass, window_deg=window_deg,
     )
+
+
+def _mass_before_injection(loaded: LoadedCase) -> float | None:
+    """Gas in both volumes without the fuel injected into the pre-chamber [kg]; ``None`` if the case does not fix it."""
+    pc, case, op = loaded.pre_chamber, loaded.case, loaded.case.operating_point
+    assert pc is not None
+    if op.trapped_mass_kg is not None:
+        return op.trapped_mass_kg - (0.0 if pc.injection is None else pc.injection.mass_kg)
+    if pc.temperature_k is None or case.trace.temperature_k is None:
+        return None
+    return float(case.trace.pressure_pa[0] * case.volume_m3()[0] / case.trace.temperature_k[0]
+                 + pc.pressure_pa[0] * pc.geometry.volume_m3 / pc.temperature_k[0]) / op.unburned_mixture().specific_gas_constant
+
+
+def _main_charge(loaded: LoadedCase, mass_kg: float | None) -> tuple[float, NASAGasMixture, NASAGasMixture]:
+    """Air-excess ratio, unburned gas, and products of the charge that both volumes hold before an injection."""
+    pc, op = loaded.pre_chamber, loaded.case.operating_point
+    assert pc is not None and op.lambda_air is not None
+    if pc.injection is not None:
+        if mass_kg is None:
+            raise ValueError(f"{loaded.case.name}: an injection into the pre-chamber needs trapped_mass_kg or both temperatures.")
+        op = replace(op, lambda_air=main_charge_lambda(
+            op.lambda_air, mass_kg + pc.injection.mass_kg, op.fuel, pc.injection,
+            burned_gas_mass_fraction=op.burned_gas_mass_fraction, humidity_kg_per_kg=op.intake_humidity_kg_per_kg or 0.0))
+    assert op.lambda_air is not None
+    return op.lambda_air, op.unburned_mixture(), op.burned_mixture()
 
 
 def _shift_pre_chamber(loaded: LoadedCase, shift_pa: float) -> LoadedCase:
@@ -715,7 +747,10 @@ def analyze_case_pre_chamber(loaded: LoadedCase, *, variable_composition: bool =
     ``trapped_mass_kg`` (total mass of both volumes). Both volumes share the charge of
     the case's fuel and λ; with ``variable_composition`` (default) each volume tracks
     its burned mass fraction and burned gas carried by the jet, as the single-zone
-    analysis does, otherwise both keep the frozen unburned-charge model. The pressure
+    analysis does, otherwise both keep the frozen unburned-charge model. With a
+    ``[pre_chamber.injection]`` table, each volume has its own mixture
+    (:func:`~combusta.prechamber_fuelling.analyze_fuelled_pre_chamber`), and λ of the
+    operating point is that of the whole engine with the fuel of both volumes. The pressure
     traces are used as given; :func:`write_pre_chamber_report` removes an offset.
     """
     pc = loaded.pre_chamber
@@ -725,11 +760,27 @@ def analyze_case_pre_chamber(loaded: LoadedCase, *, variable_composition: bool =
     if op.lambda_air is None:
         raise ValueError(f"{case.name}: lambda_air is required for the pre-chamber gas model.")
     if op.direct_injection is not None:
-        raise ValueError(f"{case.name}: the two-volume analysis has no direct injection; both volumes share one premixed charge.")
-    mixture = op.unburned_mixture()
-    burned = op.burned_mixture() if variable_composition else None
+        raise ValueError(f"{case.name}: the two-volume analysis has no direct injection into the main chamber.")
     kinematics = case.kinematics()
     temperatures = pc.temperature_k is not None and case.trace.temperature_k is not None
+    dv_dtheta = kinematics.dv_dtheta_m3_per_deg if case.trace.volume_m3 is None else None
+    if pc.injection is not None:
+        if not variable_composition:
+            raise ValueError(f"{case.name}: an injection into the pre-chamber needs variable_composition=True.")
+        main_lambda, unburned, products = _main_charge(loaded, _mass_before_injection(loaded))
+        return analyze_fuelled_pre_chamber(
+            case.trace.crank_angle_deg, pc.pressure_pa, case.trace.pressure_pa, case.volume_m3(), pc.geometry, pc.injection,
+            rpm=op.rpm, main_unburned=unburned, main_burned=products, main_fuel=op.fuel, main_lambda_air=main_lambda,
+            humidity_kg_per_kg=op.intake_humidity_kg_per_kg or 0.0,
+            pre_chamber_temperature_k=pc.temperature_k if temperatures else None,
+            main_chamber_temperature_k=case.trace.temperature_k if temperatures else None,
+            trapped_mass_kg=None if temperatures else op.trapped_mass_kg,
+            wall_heat_loss_pc_j_per_deg=pc.wall_heat_loss_j_per_deg,
+            wall_heat_loss_mc_j_per_deg=case.trace.wall_heat_loss_j_per_deg,
+            main_chamber_dv_dtheta_m3_per_deg=dv_dtheta,
+        )
+    mixture = op.unburned_mixture()
+    burned = op.burned_mixture() if variable_composition else None
     return analyze_pre_chamber(
         case.trace.crank_angle_deg,
         pc.pressure_pa,
@@ -745,9 +796,7 @@ def analyze_case_pre_chamber(loaded: LoadedCase, *, variable_composition: bool =
         trapped_mass_kg=None if temperatures else op.trapped_mass_kg,
         wall_heat_loss_pc_j_per_deg=pc.wall_heat_loss_j_per_deg,
         wall_heat_loss_mc_j_per_deg=case.trace.wall_heat_loss_j_per_deg,
-        main_chamber_dv_dtheta_m3_per_deg=(
-            kinematics.dv_dtheta_m3_per_deg if case.trace.volume_m3 is None else None
-        ),
+        main_chamber_dv_dtheta_m3_per_deg=dv_dtheta,
     )
 
 
@@ -786,6 +835,27 @@ class PreChamberReport:
     figure_path: Path
     pressure_offset: PressureOffsetEstimate | None = None
     offset_sensitivity: Mapping[str, float] | None = None
+
+
+def _injection_lines(loaded: LoadedCase, result: PreChamberResult, jet_start_deg: float) -> list[str]:
+    """Report section on the fuel of the pre-chamber; empty without an injection."""
+    pc, op = loaded.pre_chamber, loaded.case.operating_point
+    if pc is None or pc.injection is None or result.pre_chamber_lambda is None or result.pre_chamber_fuel_fraction is None:
+        return []
+    fuel, main_lambda = pc.injection, _main_charge(loaded, _mass_before_injection(loaded))[0]
+    theta = result.crank_angle_deg
+    rows = [("Injected fuel energy", f"{fuel.mass_kg * fuel.fuel.lhv_j_per_kg:.4g} J"),
+            ("λ of the whole engine (stated)", f"{op.lambda_air:.3f}"),
+            ("λ of the main charge", f"{main_lambda:.3f}"),
+            ("λ in the pre-chamber at the end of the injection", f"{np.interp(fuel.end_deg, theta, result.pre_chamber_lambda):.3f}")]
+    for name, angle in (("the ignition timing", op.ignition_timing_deg), ("jet start", jet_start_deg)):
+        if angle is not None and math.isfinite(angle) and theta[0] <= angle <= theta[-1]:
+            rows.append((f"λ in the pre-chamber at {name} ({angle:.4g} deg ATDC)", f"{np.interp(angle, theta, result.pre_chamber_lambda):.3f}"))
+    return ["## Fuel of the pre-chamber", "",
+            f"{fuel.mass_kg * 1e6:.4g} mg of {fuel.fuel.name} are injected from {fuel.start_deg:g} to {fuel.end_deg:g} deg ATDC at "
+            f"{fuel.fuel_temperature_k:g} K" + (f", latent heat {fuel.latent_heat_j_per_kg / 1e3:g} kJ/kg." if fuel.latent_heat_j_per_kg else "."), "",
+            "| Quantity | Value |", "|---|---|", *(f"| {name} | {value} |" for name, value in rows), "",
+            "λ is that of the uniformly mixed volume. A richer cloud near the spark plug is not resolved.", ""]
 
 
 def _pre_chamber_checks(loaded: LoadedCase, result: PreChamberResult, referenced: bool) -> list[str]:
@@ -906,6 +976,7 @@ def write_pre_chamber_report(
         change = "" if sensitivity is None else f" ±{shown(sensitivity[key], factor)} |"
         lines.append(f"| {label} | {unit} | {shown(values[key], factor)} |{change}")
     lines.append("")
+    lines += _injection_lines(loaded, result, metrics.jet_start_deg)
     if cd_fit is not None:
         lines += [f"Effective discharge coefficient fitted to the traced mass transfer: **{cd_fit:.3f}** "
                   f"(case file: {geo.discharge_coefficient:g}). A large difference means the orifice model "
@@ -921,6 +992,9 @@ def write_pre_chamber_report(
                 ["- Each volume is one zone of uniform state with the frozen unburned-charge gas model; gas "
                  "entering a volume takes on that volume's gas model. With hydrogen this biases the absolute "
                  "heat release; timing quantities are less sensitive."]),
+              *(["- The fuel of the pre-chamber enters at a constant rate, evaporates at once, and mixes with the whole "
+                 "volume. Both fuels burn in the proportion in which the unburned gas holds them."]
+                if pc.injection is not None else []),
               "- Orifice flow is quasi-steady and isentropic with a constant discharge coefficient.", ""]
     if figure:
         lines += ["## Figure", "", _figure_markdown("Pre-chamber analysis", figure_name), ""]
