@@ -41,6 +41,8 @@ def composition_change_factor(
     unburned: NASAGasMixture,
     burned: NASAGasMixture,
     reference_temperature_k: float = REFERENCE_TEMPERATURE_K,
+    *,
+    gamma: FloatArray | None = None,
 ) -> FloatArray:
     """Ratio of the chemical heat release to the classical gross heat release, $f(T, x_b)$.
 
@@ -80,6 +82,9 @@ def composition_change_factor(
         Unburned charge and complete-combustion products.
     reference_temperature_k : float, default=298.15
         Reference temperature $T_0$ of the heat of combustion [K].
+    gamma : NDArray[np.float64] | None, optional
+        $\\gamma$ of the gas in the cylinder, if it is not the blend at $x_b$ because part of the
+        fuel is still to be injected (:class:`FuelInjection`); then $c_v / R = 1/(\\gamma - 1)$.
 
     Returns
     -------
@@ -87,19 +92,70 @@ def composition_change_factor(
         Factor $f$ [-].
     """
     t = np.asarray(temperature_k, dtype=np.float64)
-    props = blend_burned_unburned(t, mass_fraction_burned, unburned, burned)
     r_u, r_b = unburned.specific_gas_constant, burned.specific_gas_constant
     t0 = np.array([reference_temperature_k])
     dh_ref = float((unburned.enthalpy(t0) - burned.enthalpy(t0))[0])
     if dh_ref <= 0.0:
         raise PhysicalBoundsError("Unburned and burned mixtures give no heat of combustion.")
-    d = (
-        unburned.internal_energy(t) - burned.internal_energy(t)
-        + props.cv_j_per_kg_k * t * (r_b - r_u) / props.r_specific_j_per_kg_k
-    )
+    if gamma is None:
+        props = blend_burned_unburned(t, mass_fraction_burned, unburned, burned)
+        moles = props.cv_j_per_kg_k * t * (r_b - r_u) / props.r_specific_j_per_kg_k
+    else:
+        moles = t * (r_b - r_u) / (np.asarray(gamma, dtype=np.float64) - 1.0)
+    d = unburned.internal_energy(t) - burned.internal_energy(t) + moles
     if np.any(d <= 0.0):
         raise PhysicalBoundsError("Composition-change factor undefined: D(T, x_b) <= 0.")
     return np.asarray(dh_ref / d, dtype=np.float64)
+
+
+@dataclass(frozen=True, slots=True)
+class FuelInjection:
+    """Fuel that enters the cylinder during the analysis, for :func:`compute_heat_release`.
+
+    The composition of the closed system stays the reference: with the final mass $m$, the
+    cylinder holds the blend of unburned and burned gas at $x_b$ without the fuel mass $m_r$ that
+    is still to come, so $U = m\\,[(1 - x_b) u_u + x_b u_b] - m_r u_f$. The First Law of the open
+    system then gives
+
+    $$\\frac{dQ_{ch}}{d\\theta} = f \\left[\\frac{\\gamma}{\\gamma-1} p \\frac{dV}{d\\theta}
+      + \\frac{1}{\\gamma-1} V \\frac{dp}{d\\theta} + \\frac{dQ_{ht}}{d\\theta}
+      - \\left(h_{in} - u_f(T) + \\frac{R_f T}{\\gamma - 1}\\right) \\frac{dm_i}{d\\theta}\\right]$$
+
+    with $\\gamma$ of the gas in the cylinder and $dm_i = -dm_r$. Derived for Combusta in
+    ``docs/theory.md``, Section 3.
+
+    Attributes
+    ----------
+    fuel : NASAGasMixture
+        Gas model of the fuel. The unburned mixture must contain this fuel.
+    injected_mass_kg : NDArray[np.float64]
+        Mass injected until each crank angle [kg], from 0, not decreasing.
+    total_mass_kg : float
+        Mass that is injected in total [kg]. It is part of ``trapped_mass_kg``.
+    enthalpy_j_per_kg : float
+        Specific enthalpy $h_{in}$ of the fuel before the injector [J/kg], with the enthalpy of
+        formation of ``fuel``; for an ideal gas ``fuel.enthalpy(temperature)``.
+    """
+
+    fuel: NASAGasMixture
+    injected_mass_kg: FloatArray
+    total_mass_kg: float
+    enthalpy_j_per_kg: float
+
+    def __post_init__(self) -> None:
+        mass = np.asarray(self.injected_mass_kg, dtype=np.float64)
+        if not (np.isfinite(self.total_mass_kg) and self.total_mass_kg > 0.0 and np.isfinite(self.enthalpy_j_per_kg)):
+            raise PhysicalBoundsError("The injected mass must be > 0 kg and its enthalpy finite.")
+        margin = 1e-9 * self.total_mass_kg
+        if mass.ndim != 1 or not np.all(np.isfinite(mass)) or np.any(np.diff(mass) < -margin) or (
+                mass.size and (mass[0] < -margin or mass[-1] > self.total_mass_kg + margin)):
+            raise PhysicalBoundsError("injected_mass_kg must rise from >= 0 kg to at most total_mass_kg.")
+        object.__setattr__(self, "injected_mass_kg", mass)
+
+    @property
+    def remaining_mass_kg(self) -> FloatArray:
+        """Fuel mass $m_r$ that is still to be injected [kg]."""
+        return np.asarray(self.total_mass_kg - self.injected_mass_kg, dtype=np.float64)
 
 
 @dataclass(frozen=True, slots=True)
@@ -251,6 +307,7 @@ def compute_heat_release(
     derivative_method: DerivativeMethod = "auto",
     trapped_mass_kg: float | None = None,
     composition_change: bool = True,
+    injection: FuelInjection | None = None,
 ) -> HeatReleaseResult:
     """Compute single-zone Apparent & Gross Heat Release Rate (Heywood, 2018).
 
@@ -316,6 +373,10 @@ def compute_heat_release(
         gross heat release is then the chemical heat release at 298.15 K, directly
         comparable with $m_f Q_{LHV}$; the net rate is gross minus wall heat loss.
         ``False`` gives the classical rates above. Ignored without ``burned_mixture``.
+    injection : FuelInjection | None, optional
+        Fuel that is injected during the trace. ``trapped_mass_kg`` is then required, also with
+        ``temperature_k``, and includes all injected fuel; ``mixture`` contains it as well.
+        Needs ``composition_change`` with ``burned_mixture``.
 
     Returns
     -------
@@ -337,6 +398,17 @@ def compute_heat_release(
         if gamma is not None:
             raise ValueError("trapped_mass_kg cannot be combined with an explicit gamma.")
     temperature_from_mass = temperature_k is None and trapped_mass_kg is not None
+    if injection is not None:
+        if trapped_mass_kg is None:
+            raise ValueError("injection needs trapped_mass_kg, the mass after the injection.")
+        if burned_mixture is not None and not composition_change:
+            raise ValueError("injection needs composition_change=True.")
+        if injection.injected_mass_kg.shape != theta.shape:
+            raise ValueError("injected_mass_kg must match crank_angle_deg shape.")
+        if injection.total_mass_kg >= trapped_mass_kg:
+            raise PhysicalBoundsError("The injected mass must be smaller than trapped_mass_kg, which includes it.")
+    # Gas constant and heat capacity [J/K] of the fuel that is still to be injected.
+    missing_mr: FloatArray | float = 0.0 if injection is None else injection.remaining_mass_kg * injection.fuel.specific_gas_constant
 
     def check_range(t_vals: FloatArray) -> None:
         outside = ~((t_vals >= GAS_TEMPERATURE_RANGE_K[0]) & (t_vals <= GAS_TEMPERATURE_RANGE_K[1]))
@@ -350,7 +422,13 @@ def compute_heat_release(
 
     def ideal_gas_temperature(r_specific: FloatArray | float) -> FloatArray:
         assert trapped_mass_kg is not None
-        return np.asarray(p_pa * v_m3 / (trapped_mass_kg * r_specific), dtype=np.float64)
+        return np.asarray(p_pa * v_m3 / (trapped_mass_kg * r_specific - missing_mr), dtype=np.float64)
+
+    def gamma_during_injection(t_vals: FloatArray, r_specific: FloatArray | float, cv: FloatArray) -> FloatArray:
+        """$\\gamma$ of the blend with ``r_specific`` and ``cv`` without the fuel that is still to come."""
+        assert injection is not None and trapped_mass_kg is not None
+        capacity = trapped_mass_kg * cv - injection.remaining_mass_kg * injection.fuel.cv(t_vals)
+        return np.asarray(1.0 + (trapped_mass_kg * r_specific - missing_mr) / capacity, dtype=np.float64)
 
     if temperature_from_mass:
         temperature_k = ideal_gas_temperature(mixture.specific_gas_constant)
@@ -364,7 +442,8 @@ def compute_heat_release(
         if t_arr.shape != theta.shape:
             raise ValueError("temperature_k must share the same shape as crank_angle_deg.")
         check_range(t_arr)
-        gamma_arr = mixture.gamma(t_arr)
+        gamma_arr = mixture.gamma(t_arr) if injection is None else gamma_during_injection(
+            t_arr, mixture.specific_gas_constant, mixture.cv(t_arr))
     elif isinstance(gamma, (int, float)):
         if not np.isfinite(gamma) or gamma <= 1.0:
             raise PhysicalBoundsError("Specific heat ratio gamma must be finite and > 1.0.")
@@ -402,8 +481,20 @@ def compute_heat_release(
         net = gamma_vals * inv_gm1 * p_pa * dv_dtheta + inv_gm1 * v_m3 * dp_dtheta
         return net, net + loss
 
+    injection_rate = None if injection is None else compute_derivative(theta, injection.injected_mass_kg, method=derivative_method)
+
+    def injected_energy(t_vals: FloatArray, gamma_vals: FloatArray) -> FloatArray:
+        """Part of the classical gross rate that comes from the injected fuel [J/deg]."""
+        assert injection is not None and injection_rate is not None
+        fuel = injection.fuel
+        return np.asarray(injection_rate * (injection.enthalpy_j_per_kg - fuel.internal_energy(t_vals)
+                                            + fuel.specific_gas_constant * t_vals / (gamma_vals - 1.0)), dtype=np.float64)
+
     dq_ht = wall_loss(None if temperature_k is None else np.asarray(temperature_k, dtype=np.float64))
     dq_net, dq_gross = first_law(gamma_arr, dq_ht)
+    if injection is not None:
+        dq_gross = dq_gross - injected_energy(np.asarray(temperature_k, dtype=np.float64), gamma_arr)
+        dq_net = dq_gross - dq_ht
     x_b_result: FloatArray | None = None
     composition_factor: FloatArray | None = None
     iterations = 0
@@ -424,15 +515,21 @@ def compute_heat_release(
         r_u, r_b = mixture.specific_gas_constant, burned_mixture.specific_gas_constant
         burned_gas = burned_mixture
 
+        def change_factor(t_vals: FloatArray, x_vals: FloatArray, g_vals: FloatArray) -> FloatArray:
+            return composition_change_factor(t_vals, x_vals, mixture, burned_gas, gamma=None if injection is None else g_vals)
+
         def blended_rates(
             t_vals: FloatArray, x_vals: FloatArray, loss: FloatArray
         ) -> tuple[FloatArray, FloatArray, FloatArray]:
-            g_vals = blend_burned_unburned(t_vals, x_vals, mixture, burned_gas).gamma
+            props = blend_burned_unburned(t_vals, x_vals, mixture, burned_gas)
+            g_vals = props.gamma if injection is None else gamma_during_injection(
+                t_vals, props.r_specific_j_per_kg_k, props.cv_j_per_kg_k)
             net, gross = first_law(g_vals, loss)
             if not composition_change:
                 return g_vals, net, gross
-            factor = composition_change_factor(t_vals, x_vals, mixture, burned_gas)
-            gross = factor * gross
+            if injection is not None:
+                gross = gross - injected_energy(t_vals, g_vals)
+            gross = change_factor(t_vals, x_vals, g_vals) * gross
             return g_vals, gross - loss, gross
 
         while iterations < max_property_iterations:
@@ -457,7 +554,7 @@ def compute_heat_release(
             dq_ht = wall_loss(t_arr)
         gamma_arr, dq_net, dq_gross = blended_rates(t_arr, x_b, dq_ht)
         if composition_change:
-            composition_factor = composition_change_factor(t_arr, x_b, mixture, burned_mixture)
+            composition_factor = change_factor(t_arr, x_b, gamma_arr)
         x_b_result = x_b
 
     net_anti = CubicSpline(theta, dq_net, bc_type="not-a-knot").antiderivative()

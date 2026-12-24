@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from combusta.case import CaseSource, CycleTrace, EngineCase, OperatingPoint
+from combusta.case import CaseSource, CycleTrace, DirectInjection, EngineCase, OperatingPoint
 from combusta.casefile import FUEL_ALIASES, LoadedCase, PreChamberInput, load_case
 from combusta.compare import (
     METRIC_SPECS,
@@ -266,6 +266,7 @@ from combusta.thermo import (
     blend_burned_unburned,
     blend_fuels,
     element_moles,
+    make_fuel_gas,
     make_product_mixture,
     make_reactant_mixture,
     product_moles,
@@ -274,6 +275,7 @@ from combusta.thermo import (
     DRY_AIR,
     STOICHIOMETRIC_PRODUCTS,
     BurnFractionMetrics,
+    FuelInjection,
     HeatReleaseResult,
     HeatTransferResult,
     HohenbergCorrelation,
@@ -494,6 +496,7 @@ __all__ = [
     "blend_burned_unburned",
     "blend_fuels",
     "element_moles",
+    "make_fuel_gas",
     "make_product_mixture",
     "make_reactant_mixture",
     "product_moles",
@@ -504,6 +507,8 @@ __all__ = [
     "AltitudeSprayRiskResult",
     "ArrheniusDelayCoefficients",
     "BurnFractionMetrics",
+    "DirectInjection",
+    "FuelInjection",
     "CFDIgnitionMetrics",
     "ConvergenceRegime",
     "DEFAULT_THREE_GRID_FS",

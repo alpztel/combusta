@@ -16,6 +16,7 @@ from combusta.thermo.fuels import (
     blend_burned_unburned,
     blend_fuels,
     element_moles,
+    make_fuel_gas,
     make_product_mixture,
     make_reactant_mixture,
     product_moles,
@@ -24,6 +25,7 @@ from combusta.thermo.fuels import (
 from combusta.thermo.energy_residual import EnergyResidual, closed_cycle_energy_residual
 from combusta.thermo.heat_release import (
     BurnFractionMetrics,
+    FuelInjection,
     HeatReleaseResult,
     IMEPResult,
     KnockMetrics,
@@ -75,6 +77,7 @@ __all__ = [
     "blend_burned_unburned",
     "blend_fuels",
     "element_moles",
+    "make_fuel_gas",
     "make_product_mixture",
     "make_reactant_mixture",
     "product_moles",
@@ -83,6 +86,7 @@ __all__ = [
     "DRY_AIR",
     "STOICHIOMETRIC_PRODUCTS",
     "BurnFractionMetrics",
+    "FuelInjection",
     "HeatReleaseResult",
     "HeatTransferResult",
     "HohenbergCorrelation",

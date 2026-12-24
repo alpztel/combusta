@@ -436,6 +436,13 @@ def make_product_mixture(fuel: Fuel, lambda_air: float, *, humidity_kg_per_kg: f
     return mix_nasa_species(f"products_{fuel.name}_lambda_{lambda_air:.3f}", _nonzero(moles))
 
 
+def make_fuel_gas(fuel: Fuel) -> NASAGasMixture:
+    """NASA ideal-gas model of the pure gaseous fuel or gas blend."""
+    if not fuel.is_gaseous:
+        raise PhysicalBoundsError(f"Fuel '{fuel.name}' has no vapor_species; there is no gas model of the fuel.")
+    return mix_nasa_species(f"fuel_{fuel.name}", fuel.vapor_moles)
+
+
 @dataclass(frozen=True, slots=True)
 class BlendedProperties:
     """Mass-weighted properties of a partially burned single-zone charge.

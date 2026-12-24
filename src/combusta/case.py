@@ -22,10 +22,11 @@ from numpy.typing import ArrayLike, NDArray
 
 from combusta.exceptions import PhysicalBoundsError
 from combusta.io.forte_parser import ForteThermoData
-from combusta.thermo.fuels import MAX_HUMIDITY_KG_PER_KG, Fuel, make_product_mixture, make_reactant_mixture
+from combusta.thermo.fuels import MAX_HUMIDITY_KG_PER_KG, Fuel, make_fuel_gas, make_product_mixture, make_reactant_mixture
+from combusta.thermo.heat_release import FuelInjection
 from combusta.thermo.heat_transfer import WallHeatTransfer
 from combusta.thermo.kinematics import KinematicsState, SliderCrankGeometry
-from combusta.thermo.nasa_polynomials import NASAGasMixture
+from combusta.thermo.nasa_polynomials import GAS_TEMPERATURE_RANGE_K, NASAGasMixture
 
 FloatArray: TypeAlias = NDArray[np.float64]
 CaseSource: TypeAlias = Literal["cfd", "test_bench", "model_1d", "synthetic"]
@@ -34,6 +35,88 @@ CaseSource: TypeAlias = Literal["cfd", "test_bench", "model_1d", "synthetic"]
 def _optional_positive(value: float | None, name: str) -> None:
     if value is not None and (not np.isfinite(value) or value <= 0.0):
         raise PhysicalBoundsError(f"{name} must be finite and > 0 when provided, got {value}.")
+
+
+@dataclass(frozen=True, slots=True)
+class DirectInjection:
+    """Injection of gaseous fuel into the closed cylinder.
+
+    Give either ``start_deg`` and ``duration_deg`` for a constant rate, or a rate table.
+
+    Parameters
+    ----------
+    fuel_temperature_k : float
+        Temperature of the gas at rest before the injector [K]. Its enthalpy is that of the ideal
+        gas, which contains the kinetic energy of the jet and the flow work.
+    start_deg, duration_deg : float | None
+        Start [deg ATDC] and duration [deg] of an injection with a constant mass flow.
+    crank_angle_deg, relative_rate : ArrayLike | None
+        Rate table: crank angles [deg ATDC] and the mass flow in any unit, linear in between and
+        zero outside. It is scaled to the injected mass. Several injections fit into one table.
+    fuel_share : float, default=1.0
+        Injected part of the fuel mass [-]; the rest is premixed.
+    """
+
+    fuel_temperature_k: float
+    start_deg: float | None = None
+    duration_deg: float | None = None
+    crank_angle_deg: tuple[float, ...] | None = None
+    relative_rate: tuple[float, ...] | None = None
+    fuel_share: float = 1.0
+
+    def __post_init__(self) -> None:
+        low, high = GAS_TEMPERATURE_RANGE_K
+        if not (np.isfinite(self.fuel_temperature_k) and low <= self.fuel_temperature_k <= high):
+            raise PhysicalBoundsError(f"fuel_temperature_k must lie in [{low:g}, {high:g}] K, got {self.fuel_temperature_k}.")
+        if not (np.isfinite(self.fuel_share) and 0.0 < self.fuel_share <= 1.0):
+            raise PhysicalBoundsError(f"fuel_share must lie in (0, 1], got {self.fuel_share}.")
+        constant = (self.start_deg, self.duration_deg)
+        table = (self.crank_angle_deg, self.relative_rate)
+        if (None in constant) == (any(v is None for v in table)) or any(v is not None for v in (
+                table if None not in constant else constant)):
+            raise ValueError("Give either start_deg and duration_deg, or crank_angle_deg and relative_rate.")
+        if self.start_deg is not None and self.duration_deg is not None:
+            if not (np.isfinite(self.start_deg) and np.isfinite(self.duration_deg) and self.duration_deg > 0.0):
+                raise PhysicalBoundsError("start_deg must be finite and duration_deg finite and > 0.")
+            return
+        assert self.crank_angle_deg is not None and self.relative_rate is not None
+        angle, rate = (tuple(float(v) for v in values) for values in (self.crank_angle_deg, self.relative_rate))
+        if len(angle) != len(rate) or len(angle) < 2 or not np.all(np.isfinite(angle)) or np.any(np.diff(angle) <= 0.0):
+            raise ValueError("crank_angle_deg and relative_rate must have the same length of at least 2, with increasing crank angles.")
+        if not np.all(np.isfinite(rate)) or min(rate) < 0.0 or max(rate) <= 0.0:
+            raise PhysicalBoundsError("relative_rate must be finite and >= 0, and > 0 somewhere.")
+        object.__setattr__(self, "crank_angle_deg", angle)
+        object.__setattr__(self, "relative_rate", rate)
+
+    @property
+    def window_deg(self) -> tuple[float, float]:
+        """First and last crank angle with a mass flow [deg ATDC]."""
+        if self.start_deg is not None and self.duration_deg is not None:
+            return self.start_deg, self.start_deg + self.duration_deg
+        assert self.crank_angle_deg is not None and self.relative_rate is not None
+        flowing = np.flatnonzero(np.asarray(self.relative_rate) > 0.0)
+        return (self.crank_angle_deg[max(int(flowing[0]) - 1, 0)],
+                self.crank_angle_deg[min(int(flowing[-1]) + 1, len(self.crank_angle_deg) - 1)])
+
+    def injected_fraction(self, crank_angle_deg: ArrayLike) -> FloatArray:
+        """Part of the injected mass that is in the cylinder at each crank angle, from 0 to 1 [-]."""
+        theta = np.asarray(crank_angle_deg, dtype=np.float64)
+        if self.start_deg is not None and self.duration_deg is not None:
+            return np.asarray(np.clip((theta - self.start_deg) / self.duration_deg, 0.0, 1.0), dtype=np.float64)
+        angle, rate = np.asarray(self.crank_angle_deg, dtype=np.float64), np.asarray(self.relative_rate, dtype=np.float64)
+        steps = 0.5 * (rate[1:] + rate[:-1]) * np.diff(angle)
+        total = np.concatenate(([0.0], np.cumsum(steps)))
+        inside = np.clip(theta, angle[0], angle[-1])
+        i = np.clip(np.searchsorted(angle, inside, side="right") - 1, 0, angle.size - 2)
+        dx = inside - angle[i]
+        slope = (rate[i + 1] - rate[i]) / (angle[i + 1] - angle[i])
+        return np.asarray(np.clip((total[i] + dx * (rate[i] + 0.5 * slope * dx)) / total[-1], 0.0, 1.0), dtype=np.float64)
+
+    def describe(self) -> str:
+        """One phrase for notes and reports."""
+        start, end = self.window_deg
+        share = "" if self.fuel_share == 1.0 else f"{100.0 * self.fuel_share:.3g} % of the "
+        return f"{share}fuel injected between {start:g} and {end:g} deg ATDC at {self.fuel_temperature_k:g} K"
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +155,10 @@ class OperatingPoint:
         stated; it is then taken as 0, except by :meth:`trapped_mass_from_flows`, which needs it.
     intake_humidity_kg_per_kg : float | None
         Water in the intake air [kg / kg dry air]; ``None`` is dry air.
+    direct_injection : DirectInjection | None
+        Injection of the gaseous fuel into the closed cylinder. ``None`` treats the charge as
+        premixed; for liquid fuels, ``docs/theory.md``, Section 3, states what that costs.
+        ``trapped_mass_kg`` includes the injected fuel in both cases.
     """
 
     rpm: float
@@ -88,6 +175,7 @@ class OperatingPoint:
     egr_mass_fraction: float | None = None
     residual_mass_fraction: float | None = None
     intake_humidity_kg_per_kg: float | None = None
+    direct_injection: DirectInjection | None = None
 
     def __post_init__(self) -> None:
         if not np.isfinite(self.rpm) or self.rpm <= 0.0:
@@ -114,6 +202,14 @@ class OperatingPoint:
                 raise PhysicalBoundsError(f"{name} must lie in [0, {limit:g}), got {value}.")
             if value > 0.0 and self.lambda_air is None:
                 raise ValueError(f"{name} needs lambda_air: without it the composition of the charge is unknown.")
+        if self.direct_injection is not None:
+            if not self.fuel.is_gaseous:
+                raise ValueError(
+                    f"direct_injection needs a gaseous fuel with a vapor_species, not '{self.fuel.name}'. Leave it out for liquid "
+                    "fuel: treating it as premixed changes the heat release by less than the wall heat loss is uncertain "
+                    "(docs/theory.md, Section 3).")
+            if self.lambda_air is None or self.trapped_mass_kg is None:
+                raise ValueError("direct_injection needs lambda_air and trapped_mass_kg.")
 
     @property
     def burned_gas_mass_fraction(self) -> float:
@@ -140,6 +236,21 @@ class OperatingPoint:
         return make_product_mixture(self.fuel, self._known_lambda(),
                                     humidity_kg_per_kg=self.intake_humidity_kg_per_kg or 0.0)
 
+    def fuel_injection(self, crank_angle_deg: FloatArray) -> FuelInjection | None:
+        """Injected fuel for :func:`~combusta.thermo.heat_release.compute_heat_release`; ``None`` without direct injection.
+
+        The mass is the injected part of the fuel in the charge at ``lambda_air`` and
+        ``trapped_mass_kg``, so that no fuel is left in the gas before the injection.
+        """
+        if self.direct_injection is None:
+            return None
+        assert self.trapped_mass_kg is not None
+        air = self._known_lambda() * self.fuel.stoichiometric_afr * (1.0 + (self.intake_humidity_kg_per_kg or 0.0))
+        total = self.direct_injection.fuel_share * self.trapped_mass_kg * (1.0 - self.burned_gas_mass_fraction) / (1.0 + air)
+        gas = make_fuel_gas(self.fuel)
+        return FuelInjection(fuel=gas, injected_mass_kg=total * self.direct_injection.injected_fraction(crank_angle_deg),
+                             total_mass_kg=total, enthalpy_j_per_kg=float(gas.enthalpy(self.direct_injection.fuel_temperature_k)))
+
     def describe_charge(self) -> str:
         """Stated composition of the charge in one phrase, for notes and reports."""
         text = self.fuel.name if self.lambda_air is None else f"{self.fuel.name} at lambda={self.lambda_air:g}"
@@ -147,7 +258,8 @@ class OperatingPoint:
             (self.egr_mass_fraction, "recirculated gas"), (self.residual_mass_fraction, "residual gas")) if value]
         if self.intake_humidity_kg_per_kg:
             parts.append(f"{1e3 * self.intake_humidity_kg_per_kg:.3g} g water per kg dry air")
-        return f"{text} with {', '.join(parts)}" if parts else text
+        text = f"{text} with {', '.join(parts)}" if parts else text
+        return text if self.direct_injection is None else f"{text}, {self.direct_injection.describe()}"
 
     def trapped_mass_from_flows(self) -> float:
         """Trapped mass from the fuel mass, $\\lambda$, and the recirculated and residual gas [kg].
@@ -324,7 +436,8 @@ class EngineCase:
         """Mass-averaged gas temperature [K].
 
         Uses the traced temperature when available; otherwise applies the ideal-gas law
-        $T = P V / (m R_u)$ with the trapped mass and the unburned-charge gas constant.
+        $T = P V / (m R_u)$ with the trapped mass and the unburned-charge gas constant, without
+        the fuel that is still to be injected.
         """
         if self.trace.temperature_k is not None:
             return self.trace.temperature_k
@@ -334,8 +447,10 @@ class EngineCase:
                 "Temperature needs a traced temperature or both trapped_mass_kg and lambda_air."
             )
         r_spec = op.unburned_mixture().specific_gas_constant
+        injection = op.fuel_injection(self.trace.crank_angle_deg)
+        missing = 0.0 if injection is None else injection.remaining_mass_kg * injection.fuel.specific_gas_constant
         return np.asarray(
-            self.trace.pressure_pa * self.volume_m3() / (op.trapped_mass_kg * r_spec),
+            self.trace.pressure_pa * self.volume_m3() / (op.trapped_mass_kg * r_spec - missing),
             dtype=np.float64,
         )
 

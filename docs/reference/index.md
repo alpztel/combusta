@@ -4,7 +4,7 @@ The names used most are importable from `combusta` directly. Numerical functions
 
 | Module | Content |
 | :--- | :--- |
-| [`combusta.case`](cases.md) | `EngineCase`, `OperatingPoint`, `CycleTrace`; provenance (`cfd`, `test_bench`, `model_1d`, `synthetic`); Forte adapter; volume consistency check |
+| [`combusta.case`](cases.md) | `EngineCase`, `OperatingPoint`, `DirectInjection`, `CycleTrace`; provenance (`cfd`, `test_bench`, `model_1d`, `synthetic`); Forte adapter; volume consistency check |
 | [`combusta.casefile`](cases.md) | `load_case`: engine cases from `case.toml` files with strict key checking and trace provenance (SHA-256) |
 | [`combusta.compare`](comparison.md) | `compute_cycle_metrics`, `compare_cases`, `uncertainty_from_gci`; Markdown, LaTeX, and pandas output |
 | [`combusta.case_validation`](vv.md) | `validate_cases`: ASME V&V 20 validation of every cycle metric of a simulation case against an experiment case, with the parts of the validation uncertainty and the metrics without enough information |
