@@ -47,6 +47,7 @@ from combusta.plotting.publication_plots import (
     plot_case_overlay,
     plot_cycles,
     plot_grid_study,
+    plot_validation_sweep,
     plot_pre_chamber,
     plot_sweep_overview,
 )
@@ -69,6 +70,13 @@ from combusta.multicycle import (
     analyze_cycles,
     cov_convergence,
     sequence_notes,
+)
+from combusta.validation_sweep import (
+    ValidationPoint,
+    ValidationSweep,
+    point_value,
+    validation_sweep,
+    varied_quantity,
 )
 from combusta.prechamber import (
     PRE_CHAMBER_WINDOW_DEG,
@@ -1319,6 +1327,35 @@ def _validation_checks(simulation: LoadedCase, experiment: LoadedCase) -> list[s
     return checks
 
 
+def _validate_pair(
+    simulation: LoadedCase, experiment: LoadedCase, *, coverage_factor: float, numerical_coverage_factor: float,
+    combustion_window_deg: tuple[float, float], gross_window_deg: tuple[float, float], revolutions_per_cycle: int,
+    variable_composition: bool,
+) -> tuple[CaseValidation, list[str]]:
+    """Validation of one simulation with the uncertainties of both case files, and the data checks."""
+    recorded = None if experiment.pegging is None else analyze_cycles(
+        experiment.case, experiment.pegging.trace,
+        combustion_window_deg=combustion_window_deg, gross_window_deg=gross_window_deg,
+        revolutions_per_cycle=revolutions_per_cycle, variable_composition=variable_composition)
+    result = validate_cases(
+        simulation.case, experiment.case,
+        cycles=recorded,
+        numerical_uncertainties=simulation.uncertainties,
+        measurement=experiment.measurement,
+        analysis_inputs=experiment.input_uncertainty,
+        experiment_uncertainty=experiment.experiment,
+        coverage_factor=coverage_factor,
+        numerical_coverage_factor=numerical_coverage_factor,
+        combustion_window_deg=combustion_window_deg,
+        gross_window_deg=gross_window_deg,
+        revolutions_per_cycle=revolutions_per_cycle,
+        variable_composition=variable_composition,
+    )
+    reported = {m.key for m in (*result.metrics, *result.incomplete)}
+    warnings = _data_checks((simulation, replace(experiment, uncertainties={})), reported, significance_test=False)
+    return result, warnings + _validation_checks(simulation, experiment)
+
+
 def write_validation_report(
     simulation_path: str | Path,
     experiment_path: str | Path,
@@ -1341,28 +1378,11 @@ def write_validation_report(
     from combusta import __version__
 
     simulation, experiment = load_case(simulation_path), load_case(experiment_path)
-    recorded = None if experiment.pegging is None else analyze_cycles(
-        experiment.case, experiment.pegging.trace,
+    loaded = (simulation, experiment)
+    result, warnings = _validate_pair(
+        simulation, experiment, coverage_factor=coverage_factor, numerical_coverage_factor=numerical_coverage_factor,
         combustion_window_deg=combustion_window_deg, gross_window_deg=gross_window_deg,
         revolutions_per_cycle=revolutions_per_cycle, variable_composition=variable_composition)
-    result = validate_cases(
-        simulation.case, experiment.case,
-        cycles=recorded,
-        numerical_uncertainties=simulation.uncertainties,
-        measurement=experiment.measurement,
-        analysis_inputs=experiment.input_uncertainty,
-        experiment_uncertainty=experiment.experiment,
-        coverage_factor=coverage_factor,
-        numerical_coverage_factor=numerical_coverage_factor,
-        combustion_window_deg=combustion_window_deg,
-        gross_window_deg=gross_window_deg,
-        revolutions_per_cycle=revolutions_per_cycle,
-        variable_composition=variable_composition,
-    )
-    loaded = (simulation, experiment)
-    reported = {m.key for m in (*result.metrics, *result.incomplete)}
-    warnings = _data_checks((simulation, replace(experiment, uncertainties={})), reported, significance_test=False)
-    warnings += _validation_checks(simulation, experiment)
 
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     lines = ["# Validation of a simulation against an experiment", "",
@@ -1419,6 +1439,191 @@ def write_validation_report(
     result.to_dataframe().to_csv(metrics_path, index=False)
     return ValidationReport(validation=result, simulation=simulation, experiment=experiment, markdown=markdown,
                             report_path=report_path, metrics_path=metrics_path, warnings=tuple(warnings))
+
+
+VALIDATION_SWEEP_REPORT_FILE: Final[str] = "validation_sweep_report.md"
+VALIDATION_SWEEP_METRICS_FILE: Final[str] = "validation_sweep.csv"
+VALIDATION_SWEEP_TRENDS_FILE: Final[str] = "validation_trends.csv"
+VALIDATION_SWEEP_FIGURE_FILE: Final[str] = "validation_sweep.png"
+
+
+@dataclass(frozen=True, slots=True)
+class ValidationSweepReport:
+    """Result of :func:`write_validation_sweep_report`.
+
+    Attributes
+    ----------
+    sweep : ValidationSweep
+        Validation of every point, and mean and slope of the comparison error.
+    pairs : Mapping[str, tuple[LoadedCase, LoadedCase]]
+        Simulation and experiment of every operating point.
+    markdown : str
+        Report text.
+    report_path, metrics_path, trends_path : Path
+        Written report, table of all points, and table of means and slopes.
+    figure_path : Path | None
+        Written figure; ``None`` without a figure or a metric with a verdict.
+    warnings : tuple[str, ...]
+        Data checks that failed, with the name of the operating point.
+    """
+
+    sweep: ValidationSweep
+    pairs: Mapping[str, tuple[LoadedCase, LoadedCase]]
+    markdown: str
+    report_path: Path
+    metrics_path: Path
+    trends_path: Path
+    figure_path: Path | None
+    warnings: tuple[str, ...]
+
+
+def _match_points(
+    simulations: Sequence[LoadedCase], experiments: Sequence[LoadedCase],
+) -> dict[str, tuple[LoadedCase, LoadedCase]]:
+    """Pairs of cases with the same ``validation_point``; nothing is left out or matched by order."""
+    sides: list[dict[str, LoadedCase]] = []
+    for role, cases in (("simulations", simulations), ("experiments", experiments)):
+        side: dict[str, LoadedCase] = {}
+        for item in cases:
+            if item.validation_point is None:
+                raise ValueError(f"No validation_point in {_display_path(item.case_file)}; it names the operating point by "
+                                 "which simulation and experiment are matched.")
+            if item.validation_point in side:
+                raise ValueError(f"Two {role} have the validation_point '{item.validation_point}': "
+                                 f"{side[item.validation_point].case.name} and {item.case.name}.")
+            side[item.validation_point] = item
+        sides.append(side)
+    s, d = sides
+    if set(s) != set(d):
+        alone = [f"'{k}' has no experiment" for k in s if k not in d] + [f"'{k}' has no simulation" for k in d if k not in s]
+        raise ValueError(f"The operating points do not match: {', '.join(alone)}.")
+    return {k: (s[k], d[k]) for k in s}
+
+
+def write_validation_sweep_report(
+    simulation_paths: Sequence[str | Path],
+    experiment_paths: Sequence[str | Path],
+    out_dir: str | Path,
+    *,
+    over: str | None = None,
+    independent_errors: Collection[str] = (),
+    coverage_factor: float = DEFAULT_VALIDATION_COVERAGE_FACTOR,
+    numerical_coverage_factor: float = DEFAULT_GCI_COVERAGE_FACTOR,
+    figure: bool = True,
+    figure_format: FigureFormat = "png",
+    combustion_window_deg: tuple[float, float] = (-40.0, 90.0),
+    gross_window_deg: tuple[float, float] = (-180.0, 180.0),
+    revolutions_per_cycle: int = 2,
+    variable_composition: bool = True,
+) -> ValidationSweepReport:
+    """Validate a simulation at several operating points and write the report.
+
+    A simulation and an experiment belong together if their case files have the same ``validation_point``. Every
+    pair is validated as by :func:`write_validation_report`; :func:`combusta.validation_sweep.validation_sweep`
+    describes the mean and the slope of the errors. Writes ``validation_sweep_report.md``, ``validation_sweep.csv``
+    (one row per point and metric), ``validation_trends.csv``, and ``validation_sweep.png`` (or ``.pdf`` / ``.svg``).
+
+    Parameters
+    ----------
+    simulation_paths, experiment_paths : Sequence[str | Path]
+        Case files or their directories, in any order.
+    out_dir : str | Path
+        Output directory.
+    over : str | None
+        Varied quantity (:data:`combusta.validation_sweep.SWEEP_QUANTITIES` or ``"imep_gross"``); by default the
+        only input that differs between the experiments.
+    independent_errors : Collection[str]
+        Error sources of the experiment that differ from point to point.
+    """
+    from combusta import __version__
+
+    figure_name = figure_file_name(VALIDATION_SWEEP_FIGURE_FILE, figure_format)
+    pairs = _match_points([load_case(p) for p in simulation_paths], [load_case(p) for p in experiment_paths])
+    quantity = varied_quantity([d.case for _, d in pairs.values()]) if over is None else over
+    points, warnings = [], []
+    for name, (simulation, experiment) in pairs.items():
+        result, checks = _validate_pair(
+            simulation, experiment, coverage_factor=coverage_factor, numerical_coverage_factor=numerical_coverage_factor,
+            combustion_window_deg=combustion_window_deg, gross_window_deg=gross_window_deg,
+            revolutions_per_cycle=revolutions_per_cycle, variable_composition=variable_composition)
+        points.append(ValidationPoint(name, point_value(quantity, experiment.case, result), result))
+        warnings += [f"{name}: {check}" for check in checks]
+    sweep = validation_sweep(points, quantity=quantity, independent_errors=independent_errors)
+    pairs = {p.name: pairs[p.name] for p in sweep.points}
+
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    lines = ["# Validation of a simulation at several operating points", "",
+             f"Generated by Combusta {__version__} on {stamp}. Method: ASME V&V 20-2009, applied to every point.", ""]
+    if any(p.validation.contains_synthetic for p in sweep.points):
+        lines += ["> [!WARNING]",
+                  "> This validation contains **synthetic verification data**. The numbers are not engineering results.",
+                  ""]
+    axis = sweep.axis
+    unit = "" if axis.unit == "-" else f" [{axis.unit}]"
+    lines += ["## Operating points", "", f"| Point | {axis.label}{unit} | Simulation | Experiment |", "|---|---|---|---|",
+              *(f"| {p.name} | {p.value * axis.si_to_display:.4g} | {pairs[p.name][0].case.name} "
+                f"(`{_display_path(pairs[p.name][0].case_file)}`) | {pairs[p.name][1].case.name} "
+                f"(`{_display_path(pairs[p.name][1].case_file)}`) |" for p in sweep.points), "",
+              *_provenance_table([item for pair in pairs.values() for item in pair]), ""]
+    lines += ["## Data checks", "", *([f"- {w}" for w in warnings] or ["- All checks passed."]), ""]
+    lines += ["## Mean and trend of the error", "", sweep.to_markdown(), ""]
+    figure_path = None
+    if figure and sweep.metrics:
+        figure_path = Path(out_dir) / figure_name
+        lines += [_figure_markdown("Comparison error and interval of the model error over the varied quantity", figure_name), ""]
+    lines += ["## Results per metric", ""]
+    for m in sweep.metrics:
+        lines += [f"### {m.label}" + (f" [{m.display_unit}]" if m.display_unit else ""), "", sweep.metric_markdown(m.key), ""]
+    lines += ["\"Model error resolved\" means \\|E\\| > k·u_val with k = " + f"{coverage_factor:g}. \"Within the uncertainty\" does "
+              "not show that the model is correct, only that its error cannot be told apart from the uncertainty. "
+              f"`{VALIDATION_SWEEP_METRICS_FILE}` lists the parts of u_val at every point.", ""]
+    missing: dict[tuple[str, tuple[str, ...]], list[str]] = {}
+    for p in sweep.points:
+        for i in p.validation.incomplete:
+            missing.setdefault((i.label, i.missing), []).append(p.name)
+    if missing:
+        lines += ["## Not enough information", "",
+                  "No verdict is given here: without the missing part u_val would be too small. State a negligible part as 0.",
+                  "", "| Metric | Points | Missing |", "|---|---|---|",
+                  *(f"| {label} | {'all' if len(names) == len(sweep.points) else ', '.join(names)} | {'; '.join(parts)} |"
+                    for (label, parts), names in missing.items()), ""]
+    notes: dict[str, list[str]] = {}
+    for p in sweep.points:
+        for note in p.validation.notes:
+            notes.setdefault(note, []).append(p.name)
+    lines += ["## Assumptions", "",
+              "- u_input = 0: the uncertainty of the simulation inputs is not evaluated. The interval of the model error "
+              "therefore also contains the effect of input errors.",
+              f"- The numerical uncertainties of the case files are expanded values and were divided by "
+              f"{numerical_coverage_factor:g} to obtain standard uncertainties.",
+              "- At each point, all parts of u_val are independent of each other.",
+              "- D is the mean of the single-cycle values where the experiment is a recording of many cycles, and otherwise "
+              "the value of the trace in the case file.",
+              *(f"- {note}" + ("" if len(names) == len(sweep.points) else f" (point {', '.join(names)})")
+                for note, names in notes.items()), ""]
+    settings = {"over": quantity, "independent_errors": sweep.independent_errors, "coverage_factor": coverage_factor,
+                "numerical_coverage_factor": numerical_coverage_factor, "combustion_window_deg": combustion_window_deg,
+                "gross_window_deg": gross_window_deg, "revolutions_per_cycle": revolutions_per_cycle,
+                "variable_composition": variable_composition}
+    lines += ["## Analysis settings", "", *(f"- `{k}` = `{v}`" for k, v in settings.items()), ""]
+    lines += ["## Analysis notes", ""]
+    for p in sweep.points:
+        for metrics in (p.validation.simulation, p.validation.experiment):
+            lines += [f"**{p.name}, {metrics.case_name}**", "", *(f"- {note}" for note in metrics.notes), ""]
+    markdown = "\n".join(lines)
+
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    report_path, metrics_path, trends_path = (
+        out / name for name in (VALIDATION_SWEEP_REPORT_FILE, VALIDATION_SWEEP_METRICS_FILE, VALIDATION_SWEEP_TRENDS_FILE))
+    report_path.write_text(markdown + "\n", encoding="utf-8")
+    sweep.to_dataframe().to_csv(metrics_path, index=False)
+    sweep.trends_dataframe().to_csv(trends_path, index=False)
+    if figure_path is not None:
+        plot_validation_sweep(sweep, save_path=figure_path)
+    return ValidationSweepReport(sweep=sweep, pairs=pairs, markdown=markdown, report_path=report_path,
+                                 metrics_path=metrics_path, trends_path=trends_path, figure_path=figure_path,
+                                 warnings=tuple(warnings))
 
 
 MULTICYCLE_REPORT_FILE: Final[str] = "multicycle_report.md"

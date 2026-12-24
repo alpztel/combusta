@@ -109,6 +109,7 @@ _TOP_LEVEL_KEYS: Final[frozenset[str]] = frozenset({
     "name", "source", "description", "configuration", "geometry", "operating_point", "trace",
     "scalars", "emissions_kg_per_cycle", "emissions_ppm", "uncertainty", "metadata", "pre_chamber",
     "measurement", "wall_heat_transfer", "experiment", "pegging", "discretization", "input_uncertainty",
+    "validation_point",
 })
 _TRACE_KEYS: Final[frozenset[str]] = frozenset({"file", "format", "wall_heat_loss_sign", "columns", "cycle"})
 _PRE_CHAMBER_KEYS: Final[frozenset[str]] = frozenset({
@@ -196,6 +197,9 @@ class LoadedCase:
         added to them; the trace of ``case`` is then the mean cycle.
     discretization : Discretization | None
         Cell size and time step of a simulation from ``[discretization]``, used by ``combusta grid``.
+    validation_point : str | None
+        Operating point (``validation_point`` key) by which ``combusta validate-sweep`` matches a
+        simulation with its experiment.
     """
 
     case: EngineCase
@@ -210,6 +214,7 @@ class LoadedCase:
     pegging: PeggingResult | None = None
     discretization: Discretization | None = None
     input_uncertainty: AnalysisInputUncertainty | None = None
+    validation_point: str | None = None
 
 
 def _table(data: Mapping[str, Any], key: str, where: str, *, required: bool) -> dict[str, Any]:
@@ -351,6 +356,9 @@ def load_case(path: str | Path) -> LoadedCase:
     configuration = data.get("configuration")
     if configuration is not None and (not isinstance(configuration, str) or not configuration.strip()):
         raise CaseFileError(f"{where}: 'configuration' must be a non-empty string.")
+    validation_point = data.get("validation_point")
+    if validation_point is not None and (not isinstance(validation_point, str) or not validation_point.strip()):
+        raise CaseFileError(f"{where}: 'validation_point' must be a non-empty string.")
     source = data.get("source")
     if source not in ("cfd", "test_bench", "model_1d", "synthetic"):
         raise CaseFileError(
@@ -518,6 +526,7 @@ def load_case(path: str | Path) -> LoadedCase:
         trace_file=trace_file,
         trace_sha256=digest,
         configuration=None if configuration is None else configuration.strip(),
+        validation_point=None if validation_point is None else validation_point.strip(),
         pre_chamber=pre_chamber,
         measurement=_measurement(data, where),
         experiment=_experiment(data, where, metric_keys(case)),

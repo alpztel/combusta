@@ -23,6 +23,7 @@ from numpy.typing import NDArray
 
 from combusta.grid_study import GridStudy, RefinementAxis
 from combusta.thermo.heat_release import BurnFractionMetrics, HeatReleaseResult
+from combusta.validation_sweep import ValidationSweep
 from combusta.vv.gci import GCIResult
 
 # Ensure headless compatibility when pyplot is not used interactively
@@ -1187,6 +1188,69 @@ def plot_grid_study(
             if number > len(study.results) - columns:
                 ax.set_xlabel("Size relative to the finest run [-]")
         fig.legend(list(handles.values()), list(handles), loc="outside lower center", ncols=min(len(handles), 3))
+        if title:
+            fig.suptitle(title, fontsize=11.0)
+        return _finalize_and_save(fig, save_path, dpi)
+
+
+def plot_validation_sweep(
+    sweep: ValidationSweep,
+    *,
+    columns: int = 3,
+    title: str | None = None,
+    save_path: str | Path | None = None,
+    dpi: int = 300,
+) -> Figure:
+    """Comparison error of every metric over the varied quantity, with the interval of the model error.
+
+    The bars are $E \\pm k\\,u_{val}$. Filled markers show a resolved model error ($|E| > k\\,u_{val}$), open markers
+    an error within the uncertainty. The dashed line is the least-squares line of $E$, where it is defined.
+
+    Parameters
+    ----------
+    sweep : ValidationSweep
+        Result of :func:`combusta.validation_sweep.validation_sweep` with at least one metric.
+    columns : int, default=3
+        Panels per row.
+    title, save_path, dpi
+        Figure title, output file, and resolution.
+    """
+    if not sweep.metrics:
+        raise ValueError("The sweep has no metric with a verdict to plot.")
+    columns = min(columns, len(sweep.metrics))
+    rows = math.ceil(len(sweep.metrics) / columns)
+    axis = sweep.axis
+    values = np.array([p.value for p in sweep.points]) * axis.si_to_display
+    margin = 0.08 * float(np.ptp(values)) or 0.5
+    with matplotlib.rc_context({**_SAE_IEEE_RCPARAMS, "axes.titlesize": 9.0, "axes.labelsize": 9.0,
+                                "xtick.labelsize": 8.5, "ytick.labelsize": 8.5}):
+        fig = Figure(figsize=(max(3.1 * columns, 4.6), 2.35 * rows + 0.6), dpi=dpi, constrained_layout=True)
+        handles: dict[str, Any] = {}
+        for number, m in enumerate(sweep.metrics, start=1):
+            ax = fig.add_subplot(rows, columns, number)
+            f, x, error = m.si_to_display, m.x * axis.si_to_display, m.errors
+            ax.axhline(0.0, color="#555555", lw=0.8, zorder=1)
+            half = np.array([sweep.coverage_factor * float(p.result.u_val) for p in m.points])
+            handles["interval of the model error"] = ax.errorbar(
+                x, error * f, yerr=half * f, fmt="none", ecolor=_PALETTE[0], elinewidth=1.3, capsize=3.5, zorder=2)
+            resolved = np.array(m.resolved)
+            for chosen, face, label in ((resolved, _PALETTE[0], "E, model error resolved"), (~resolved, "white", "E, within the uncertainty")):
+                if np.any(chosen):
+                    handles[label], = ax.plot(x[chosen], error[chosen] * f, "o", ms=5.5, mfc=face, mec=_PALETTE[0], ls="none", zorder=4)
+            if math.isfinite(m.slope):
+                ends = np.array([m.x.min(), m.x.max()])
+                handles["least-squares line of E"], = ax.plot(
+                    ends * axis.si_to_display, (m.mean_error + m.slope * (ends - m.x.mean())) * f, color=_PALETTE[1], lw=1.2, ls="--", zorder=3)
+            unit = f" [{m.display_unit}]".replace(" ", "\u00a0")[1:] if m.display_unit else ""
+            ax.set_title(textwrap.fill(f"{m.label} {unit}", 38))
+            ax.set_xlim(values.min() - margin, values.max() + margin)
+            ax.margins(y=0.12)
+            ax.grid(True, lw=0.4, alpha=0.5)
+            if (number - 1) % columns == 0:
+                ax.set_ylabel("E = S − D")
+            if number > len(sweep.metrics) - columns:
+                ax.set_xlabel(axis.label + ("" if axis.unit == "-" else f" [{axis.unit}]"))
+        fig.legend(list(handles.values()), list(handles), loc="outside lower center", ncols=2)
         if title:
             fig.suptitle(title, fontsize=11.0)
         return _finalize_and_save(fig, save_path, dpi)
