@@ -53,3 +53,13 @@ python examples/check_open_data.py open_data_validation open_energy_balance
 ```
 
 Compare Combusta with the published evaluations of seven measured engines and check the results against `open_data_expected/`. The page [Comparison with measured engine data](../docs/validation.md) cites the data sets and discusses the results. `open_data.py` downloads the files listed in `open_data_files.csv` and checks them.
+
+## `more_open_engines.py`, `marine_gas_engine.py`, and `hydrogen_engine.py` — further measured engines
+
+```bash
+python examples/more_open_engines.py --data open_engine_data --download   # about 15 MB
+python examples/marine_gas_engine.py                                      # no download, excerpt in the repository
+python examples/hydrogen_engine.py                                        # no download, excerpt in the repository
+```
+
+Compare Combusta with six more engines on the same page. The first downloads its data sets and verifies their checksums. These results are not part of `check_open_data.py`.

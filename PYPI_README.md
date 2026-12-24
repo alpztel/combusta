@@ -2,7 +2,7 @@
 
 Combusta is a Python library for the analysis of internal combustion engine cycles from simulation (for example ANSYS Forte) and test-bench data. It reduces crank-angle-resolved pressure traces to standard cycle metrics, compares engine configurations side by side, and reports whether the differences exceed their numerical uncertainty. Thermodynamic properties are fuel-agnostic: any CxHyOz fuel, including hydrogen, at any air-excess ratio, in SI units.
 
-**Status: alpha.** Every model is verified against closed-form solutions, manufactured solutions, and published reference data. The analysis was compared with [open data of seven measured engines](https://alpztel.github.io/combusta/validation/): IMEP and its cycle-to-cycle scatter agree, and burn angles depend on the assumed wall heat loss. With an uncalibrated wall heat-loss correlation, the energy balance of two engines closes within its uncertainty above 12 bar IMEP, but **not at low load**. Treat results that depend on the wall heat loss as research-grade.
+**Status: alpha.** Every model is verified against closed-form solutions, manufactured solutions, and published reference data. The analysis was compared with [open data of eleven measured engines](https://alpztel.github.io/combusta/validation/): IMEP and its cycle-to-cycle scatter agree, and burn angles depend on the assumed wall heat loss. With an uncalibrated wall heat-loss correlation, the energy balance of three engines closes within its uncertainty above 12 bar IMEP, but **not at low load** in one of them. Treat results that depend on the wall heat loss as research-grade.
 
 ## What it does
 

@@ -64,6 +64,7 @@ def parse_trace_csv(
     source: Path | str | IO[str],
     *,
     columns: ColumnMap | None = None,
+    absolute_pressure: bool = True,
 ) -> TraceTableData:
     """Read a crank-angle trace table and convert it to SI units.
 
@@ -74,6 +75,9 @@ def parse_trace_csv(
         (``"Pressure [bar]"``) or a header row followed by a unit row.
     columns : ColumnMap | None, optional
         Explicit header (and unit) per canonical field of :data:`TRACE_FIELDS`.
+    absolute_pressure : bool, default=True
+        ``False`` accepts a pressure of 0 Pa or less, for a signal that is still to be pegged
+        (:func:`~combusta.multicycle.peg_single_trace`).
 
     Returns
     -------
@@ -87,7 +91,7 @@ def parse_trace_csv(
     UnitDetectionError
         Missing or unknown unit of a used column.
     PhysicalBoundsError
-        Non-positive pressure, volume, or temperature.
+        Non-positive pressure (unless ``absolute_pressure`` is ``False``), volume, or temperature.
     """
     spec = check_column_map(columns, TRACE_FIELDS)
     data = read_columns(source)
@@ -110,8 +114,9 @@ def parse_trace_csv(
     )
     assert ca_deg is not None and p_pa is not None and ca_unit is not None and p_unit is not None
 
-    if np.any(p_pa <= 0.0):
-        raise PhysicalBoundsError("Converted cylinder pressure contains values <= 0 Pa.")
+    if absolute_pressure and np.any(p_pa <= 0.0):
+        raise PhysicalBoundsError("Converted cylinder pressure contains values <= 0 Pa. If the signal has no reference level, peg it "
+                                  "with the [pegging] table of a case file or with peg_single_trace.")
     if v_m3 is not None and np.any(v_m3 <= 0.0):
         raise PhysicalBoundsError("Converted cylinder volume contains values <= 0 m^3.")
     if t_k is not None and np.any(t_k <= 0.0):
