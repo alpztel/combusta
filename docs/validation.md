@@ -1,6 +1,6 @@
 # Comparison with measured engine data
 
-Combusta was compared with the published evaluations of ten measured engines, and its TDC and compression checks were tried on motored recordings of two more. The data sets are open (CC BY 4.0), except for one that is published under GPL-3.0 and only downloaded, not distributed.
+Combusta was compared with the published evaluations of eleven measured engines, and its TDC and compression checks were tried on motored recordings of two more. The data sets are open (CC BY 4.0), except for one that is published under GPL-3.0 and only downloaded, not distributed.
 
 !!! note "What this comparison shows"
 
