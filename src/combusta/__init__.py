@@ -114,6 +114,7 @@ from combusta.plotting import (
     plot_pv_log_diagram,
     plot_thermo_diagnostics,
 )
+from combusta.input_uncertainty import AnalysisInputUncertainty, perturb_input
 from combusta.measurement import (
     MeasurementContributions,
     MeasurementUncertaintyResult,
@@ -353,6 +354,8 @@ __all__ = [
     "plot_cycles",
     "plot_grid_study",
     "write_multicycle_report",
+    "AnalysisInputUncertainty",
+    "perturb_input",
     "MeasurementReport",
     "MeasurementContributions",
     "MeasurementUncertaintyResult",

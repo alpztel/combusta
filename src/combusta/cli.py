@@ -18,7 +18,9 @@ matched CA50 or at their own MBT timing (see :mod:`combusta.sweep`).
 with a ``[pre_chamber]`` table (see :mod:`combusta.prechamber`).
 
 ``combusta measurement CASE`` propagates pressure-measurement errors (TDC phasing,
-pegging offset, gain, noise, optionally thermal shock) into the cycle metrics (see :mod:`combusta.measurement`).
+pegging offset, gain, noise, optionally thermal shock) and the uncertainty
+of compression ratio, wall heat loss, wall temperature, trapped mass, and air-excess ratio into the cycle metrics (see
+:mod:`combusta.measurement`).
 
 ``combusta validate SIMULATION EXPERIMENT`` compares a simulation with an experiment following
 ASME V&V 20: comparison error, validation uncertainty with the origin of every part, and the
@@ -139,6 +141,7 @@ def _prechamber(args: argparse.Namespace) -> int:
 
 
 def _measurement(args: argparse.Namespace) -> int:
+    from combusta.input_uncertainty import AnalysisInputUncertainty
     from combusta.measurement import PressureMeasurementUncertainty
     from combusta.report import write_measurement_report
 
@@ -150,8 +153,16 @@ def _measurement(args: argparse.Namespace) -> int:
     if args.thermal_shock is not None:
         given["thermal_shock"] = THERMAL_SHOCK_CORRELATIONS[args.thermal_shock]
     inputs = PressureMeasurementUncertainty(**given) if given else None  # type: ignore[arg-type]
+    stated = {
+        "compression_ratio": args.compression_ratio_uncertainty,
+        "wall_heat_loss_relative": args.wall_heat_loss_uncertainty,
+        "wall_temperature_k": args.wall_temperature_uncertainty,
+        "trapped_mass_relative": args.trapped_mass_uncertainty,
+        "lambda_air_relative": args.lambda_uncertainty,
+    }
+    analysis_inputs = AnalysisInputUncertainty(**stated) if any(v is not None for v in stated.values()) else None
     report = write_measurement_report(
-        args.case, args.out, inputs=inputs, n_samples=args.samples, seed=args.seed,
+        args.case, args.out, inputs=inputs, analysis_inputs=analysis_inputs, n_samples=args.samples, seed=args.seed,
         savgol_window=args.savgol,
         combustion_window_deg=(float(args.combustion_window[0]), float(args.combustion_window[1])),
         gross_window_deg=(float(args.gross_window[0]), float(args.gross_window[1])),
@@ -294,10 +305,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_compare.add_argument("--out", type=Path, default=Path("combusta_report"), help="Output directory.")
     _add_analysis_options(p_compare)
     p_compare.add_argument("--measurement", action="store_true",
-                           help="Include the [measurement] tables of the cases in the significance test.")
+                           help="Include the [measurement] and [input_uncertainty] tables of the cases in the "
+                                "significance test.")
     p_compare.add_argument("--shared-errors", nargs="+", default=[], metavar="SOURCE",
-                           choices=("tdc", "offset", "gain", "thermal_shock"),
-                           help="Measurement errors common to all cases: tdc, offset, gain, thermal_shock.")
+                           choices=("tdc", "offset", "gain", "thermal_shock", "compression_ratio", "wall_heat_loss",
+                                    "wall_temperature", "trapped_mass", "lambda_air"),
+                           help="Errors common to all cases: tdc, offset, gain, thermal_shock, compression_ratio, "
+                                "wall_heat_loss, wall_temperature, trapped_mass, lambda_air.")
     p_compare.add_argument("--coverage-factor", type=float, default=2.0, metavar="K",
                            help="Factor from standard to expanded measurement uncertainty (default 2).")
     p_compare.add_argument("--noise-samples", type=int, default=200, metavar="M",
@@ -333,7 +347,8 @@ def build_parser() -> argparse.ArgumentParser:
     _add_figure_format(p_pc)
     p_pc.set_defaults(func=_prechamber)
 
-    p_m = sub.add_parser("measurement", help="Uncertainty of cycle metrics from pressure-measurement errors.")
+    p_m = sub.add_parser("measurement", help="Uncertainty of cycle metrics from errors of the pressure and of the "
+                                             "other analysis inputs.")
     p_m.add_argument("case", type=Path, help="case.toml or a directory containing one.")
     p_m.add_argument("--tdc", type=float, help="Standard uncertainty of TDC phasing [deg].")
     p_m.add_argument("--offset", type=float, help="Standard uncertainty of the pegging offset [Pa].")
@@ -341,6 +356,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_m.add_argument("--noise", type=float, help="Standard deviation of sample noise [Pa].")
     p_m.add_argument("--thermal-shock", choices=("rai1999_kistler_6123", "rai1999_kistler_6125a"),
                      help="Gross-IMEP thermal-shock correlation of the transducer (Rai et al., 1999).")
+    p_m.add_argument("--compression-ratio-uncertainty", type=float, metavar="U",
+                     help="Standard uncertainty of the compression ratio [-].")
+    p_m.add_argument("--wall-heat-loss-uncertainty", type=float, metavar="U",
+                     help="Relative standard uncertainty of the wall heat loss [-] (0.3 = 30 %%).")
+    p_m.add_argument("--wall-temperature-uncertainty", type=float, metavar="K",
+                     help="Standard uncertainty of the wall temperature [K].")
+    p_m.add_argument("--trapped-mass-uncertainty", type=float, metavar="U",
+                     help="Relative standard uncertainty of the trapped mass [-].")
+    p_m.add_argument("--lambda-uncertainty", type=float, metavar="U",
+                     help="Relative standard uncertainty of the air-excess ratio [-].")
     p_m.add_argument("--samples", type=int, default=500, help="Monte Carlo trials (0 = linear only).")
     p_m.add_argument("--seed", type=int, default=0, help="Random seed.")
     p_m.add_argument("--savgol", type=int, metavar="WINDOW",
