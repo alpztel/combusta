@@ -17,6 +17,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+from numpy.typing import NDArray
 from open_engine_data import _get, _store, read_xlsx  # pyrefly: ignore[missing-import]
 import pandas as pd
 
@@ -214,18 +215,18 @@ def imep_table(root: Path, loads: list[Load]) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------------------- motored traces
-def _mean_trace(path: Path) -> tuple[np.ndarray, np.ndarray]:
+def _mean_trace(path: Path) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Mean of the 60 cycles of a text file of the Kansas data [deg ATDC, Pa]; doubled angles are dropped."""
     data = np.asarray(np.loadtxt(path), dtype=np.float64)
     data = data[np.r_[True, np.diff(data[:, 0]) > 0.0]]
-    return data[:, 0], data[:, 1:].mean(axis=1) * 1e5
+    return data[:, 0], np.asarray(data[:, 1:].mean(axis=1) * 1e5, dtype=np.float64)
 
 
 def motored_table(root: Path) -> pd.DataFrame:
     """Peak position and estimated compression ratio of the two motored recordings."""
     sheet = read_xlsx(root / MOTORED / MENDELEY_FILES[MOTORED])["Mot"]
     motored = np.array([value for row in sheet if isinstance(value := row.get(1), float)])
-    traces = (("102 × 116 mm, 1500 rev/min", MOTORED_GEOMETRY, -144.5 + 0.25 * np.arange(motored.size), motored),
+    traces = (("102 × 116 mm, 1500 rev/min", MOTORED_GEOMETRY, np.asarray(-144.5 + 0.25 * np.arange(motored.size), dtype=np.float64), motored),
               ("Yanmar, 1800 rev/min", KANSAS_GEOMETRY, *_mean_trace(root / KANSAS / "YanmarL100vMotoringv2014.txt")))
     rows = []
     for name, geometry, theta, pressure in traces:
