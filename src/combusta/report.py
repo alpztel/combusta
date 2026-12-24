@@ -685,6 +685,8 @@ def estimate_case_pressure_offset(loaded: LoadedCase, window_deg: tuple[float, f
         raise ValueError(f"{case.name}: the case file has no [pre_chamber] table.")
     if op.lambda_air is None:
         raise ValueError(f"{case.name}: lambda_air is required for the pre-chamber gas model.")
+    if op.direct_injection is not None:
+        raise ValueError(f"{case.name}: the two-volume analysis has no direct injection; both volumes share one premixed charge.")
     mixture = op.unburned_mixture()
     volume, mass = case.volume_m3(), op.trapped_mass_kg
     if mass is None:
@@ -722,6 +724,8 @@ def analyze_case_pre_chamber(loaded: LoadedCase, *, variable_composition: bool =
     case, op = loaded.case, loaded.case.operating_point
     if op.lambda_air is None:
         raise ValueError(f"{case.name}: lambda_air is required for the pre-chamber gas model.")
+    if op.direct_injection is not None:
+        raise ValueError(f"{case.name}: the two-volume analysis has no direct injection; both volumes share one premixed charge.")
     mixture = op.unburned_mixture()
     burned = op.burned_mixture() if variable_composition else None
     kinematics = case.kinematics()
@@ -1131,6 +1135,8 @@ def _validation_checks(simulation: LoadedCase, experiment: LoadedCase) -> list[s
     timing = s.operating_point.ignition_timing_deg, d.operating_point.ignition_timing_deg
     if timing[0] is not None and timing[1] is not None and abs(timing[0] - timing[1]) > IGNITION_TIMING_TOLERANCE_DEG:
         differences.append(f"spark timing ({timing[0]:g} and {timing[1]:g} deg ATDC)")
+    if s.operating_point.direct_injection != d.operating_point.direct_injection:
+        differences.append("direct injection ([operating_point.direct_injection])")
     if s.operating_point.fuel != d.operating_point.fuel:
         differences.append(f"fuel ({s.operating_point.fuel.name} and {d.operating_point.fuel.name})")
     if differences:
