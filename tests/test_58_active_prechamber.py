@@ -14,7 +14,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from scipy.integrate import solve_ivp
+from scipy.integrate import solve_ivp, trapezoid
 
 from combusta import (
     HYDROGEN,
@@ -199,7 +199,7 @@ def lambda_from_oxygen(main_fuel: Fuel, lam: float, main_charge_kg: float, extra
 
 
 def total(theta: np.ndarray, rate: np.ndarray) -> float:
-    return float(np.trapezoid(rate, theta))
+    return float(trapezoid(rate, theta))
 
 
 @pytest.mark.strict_audit
