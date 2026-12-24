@@ -796,6 +796,40 @@ The four numbers of the first condition and the combination are heuristics of Co
 
 Smaller errors stay unnoticed, so no note is no confirmation of the ratio. A note is no proof of an error either. Among 384 manufactured motored cycles with the true ratio (ratios 7 to 18, 0.4 to 4 bar, 600 and 3000 rev/min, up to twice the Hohenberg loss), four had a note: all with twice the Hohenberg loss at 600 rev/min, at least 2 bar, a ratio of 14 or 18, and a window that ends at −40°.
 
+## 17. Knock statistics
+
+`analyze_knock` and `combusta multicycle --knock-band` evaluate the pressure oscillation of every recorded cycle.
+
+**Acoustic modes.** Knock excites the acoustic modes of the combustion chamber. For a flat cylinder (Draper, 1935), the mode with $`m`$ nodal diameters and $`n`$ nodal circles oscillates at
+
+```math
+f_{m,n} = \frac{\alpha_{m,n}\,c}{\pi B},
+\qquad
+c = \sqrt{\gamma R T}
+```
+
+$`B`$ is the bore, and $`\alpha_{m,n}`$ are the zeros of the derivative of the Bessel function $`J_m`$. The four lowest are 1.841 (1,0), 3.054 (2,0), 3.832 (0,1), and 4.201 (3,0). The speed of sound $`c`$ is that of the burned gas of the case at the highest mean gas temperature of the mean cycle in the window. This is an upper estimate: the gas cools while it oscillates, and dissociation is not modelled. In the opposite direction, burned gas is hotter than the mean while unburned gas is left.
+
+**MAPO.** The maximum amplitude of pressure oscillations of a cycle is the largest absolute value of the band-pass filtered pressure (Bares et al., 2018, Eq. 2), here within a crank-angle window. The filter is a Butterworth filter of 4th order, applied forwards and backwards, so it halves the amplitude at the limits of the band. The window is the combustion window. Three effects make MAPO smaller than the true amplitude:
+
+- *Onset.* An oscillation that starts suddenly has a spectrum wider than the band. For 6 kHz in a band of 4 to 20 kHz, a start within one sample costs 17 to 19 % if the oscillation decays with a time constant of 0.5 ms, and 5 to 6 % for 2 ms.
+- *Sampling.* The highest of $`s`$ samples per period can lie up to the fraction $`1 - \cos(\pi/s)`$ below the peak: 5 % for 10 samples, 13 % for 6. A note appears above 5 % for the first mode.
+- *Position.* A transducer on a node of a mode does not see it. The (1,0), (2,0), and (3,0) modes have a node on the cylinder axis.
+
+**Band.** The limits are given in Hz, or `--knock-band-auto` derives them from the modes: from 0.6 times the lowest to 1.05 times the highest of the four frequencies. These margins are a heuristic of Combusta. With them, a first mode 14 % below its expected frequency keeps at least 97 % of its amplitude. For a bore of 86 mm and 2860 K they give 4.2 to 16.8 kHz; Bares et al. (2018) use 4 to 20 kHz. If the band reaches half the sampling frequency, or if the crank-angle steps are uneven, the analysis stops with an error. It never changes the band and never replaces the measured oscillation by a correlation. Modes outside the band or above half the sampling frequency are named in a note.
+
+**Percentiles and share of knocking cycles.** The median is always given, a higher percentile only if at least five cycles lie above it (heuristic), which takes 100 cycles for the 95th and 500 for the 99th. A cycle counts as knocking if its MAPO exceeds the threshold. Thresholds differ between engines and transducers (Bares et al. use 0.4 bar), so there is no default. The 95 % interval of the share is that of Clopper & Pearson (1934). It holds for independent cycles; for correlated cycles, which a note reports, it is too narrow. Drift and correlation are tested as in [Section 15](#15-multi-cycle-analysis).
+
+**Ringing intensity.** Eng (2002, Eq. 5 and 7) gives the intensity of the pressure waves. Here $`\Delta p`$ is the MAPO and $`p_\mathrm{max}`$ the peak pressure of the cycle, and $`\gamma`$ and $`c`$ are the same for all cycles:
+
+```math
+RI = \frac{\Delta p^2\,c}{2\,\gamma\,p_\mathrm{max}}
+```
+
+`compute_knock_metrics` evaluates one cycle. With `use_prr_correlation=True` it estimates $`\Delta p = \beta\,(dp/dt)_\mathrm{max}`$ from the pressure-rise rate instead, with Eng's $`\beta`$ = 0.05 ms.
+
+**CFD.** MAPO needs the pressure at one point of the wall. The mean pressure of the cylinder does not contain the transverse modes, whose average over the volume is zero, so its MAPO has no meaning. Reports of CFD cases say so. Record a monitor point at the position of the transducer.
+
 ## References
 
 **Engine fundamentals and heat release**
@@ -898,3 +932,9 @@ Smaller errors stay unnoticed, so no note is no confirmation of the ratio. A not
 69. Depcik, C., Mattson, J., & Alam, S. S. (2023). Open-source energy, entropy, and exergy 0D heat release model for internal combustion engines. *Energies*, 16(6), 2514. https://doi.org/10.3390/en16062514
 70. Brunt, M., & Platts, K. (1999). Calculation of heat release in direct injection diesel engines. *SAE Technical Paper* 1999-01-0187. https://doi.org/10.4271/1999-01-0187
 71. Bell, I. H., Wronski, J., Quoilin, S., & Lemort, V. (2014). Pure and pseudo-pure fluid thermophysical property evaluation and the open-source thermophysical property library CoolProp. *Industrial & Engineering Chemistry Research*, 53(6), 2498–2508. https://doi.org/10.1021/ie4033999
+
+**Knock**
+
+72. Draper, C. S. (1935). *The Physical Effects of Detonation in a Closed Cylindrical Chamber*. NACA Technical Report 493. https://ntrs.nasa.gov/citations/19930091567
+73. Bares, P., Selmanaj, D., Guardiola, C., & Onder, C. (2018). A new knock event definition for knock detection and control optimization. *Applied Thermal Engineering*, 131, 80–88. https://doi.org/10.1016/j.applthermaleng.2017.11.138
+74. Clopper, C. J., & Pearson, E. S. (1934). The use of confidence or fiducial limits illustrated in the case of the binomial. *Biometrika*, 26(4), 404–413. https://doi.org/10.2307/2331986

@@ -10,4 +10,6 @@
 
 ::: combusta.multicycle
 
+::: combusta.knock
+
 ::: combusta.compression

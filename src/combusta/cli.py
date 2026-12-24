@@ -27,7 +27,8 @@ ASME V&V 20: comparison error, validation uncertainty with the origin of every p
 metrics for which information is missing (see :mod:`combusta.case_validation`).
 
 ``combusta multicycle CASE`` analyzes a recording of many cycles: pegging as stated in the case
-file, statistics, misfire classification, and convergence of the COV (see :mod:`combusta.multicycle`).
+file, statistics, misfire classification, and convergence of the COV (see :mod:`combusta.multicycle`),
+on request also knock statistics (see :mod:`combusta.knock`).
 
 ``combusta grid RUN RUN RUN [...]`` evaluates a grid or time-step study: runs of one operating
 point with a ``[discretization]`` table. It reports the convergence of every metric and writes
@@ -203,16 +204,20 @@ def _validate(args: argparse.Namespace) -> int:
 def _multicycle(args: argparse.Namespace) -> int:
     from combusta.report import write_multicycle_report
 
+    band = None if args.knock_band is None else (float(args.knock_band[0]), float(args.knock_band[1]))
     report = write_multicycle_report(
         args.case, args.out,
         misfire_fraction=args.misfire_fraction, partial_burn_fraction=args.partial_burn_fraction,
         cov_tolerance=args.cov_tolerance,
+        knock_band_hz="auto" if args.knock_band_auto else band, knock_threshold_pa=args.knock_threshold,
         figure=not args.no_figure, figure_format=args.figure_format,
         combustion_window_deg=(float(args.combustion_window[0]), float(args.combustion_window[1])),
         gross_window_deg=(float(args.gross_window[0]), float(args.gross_window[1])),
         revolutions_per_cycle=int(args.revolutions),
     )
     print(report.result.to_markdown())
+    if report.knock is not None:
+        print(f"\nKnock:\n\n{report.knock.to_markdown()}")
     if report.warnings:
         print("\nData checks:")
         for w in report.warnings:
@@ -407,6 +412,13 @@ def build_parser() -> argparse.ArgumentParser:
                      help="Partial burn below this fraction of the median gross heat release (no default).")
     p_c.add_argument("--cov-tolerance", type=float, default=0.03, metavar="T",
                      help="Relative band for the convergence of the COV of IMEP (default 0.03).")
+    knock = p_c.add_mutually_exclusive_group()
+    knock.add_argument("--knock-band", nargs=2, type=float, metavar=("LOW", "HIGH"),
+                       help="Add knock statistics (MAPO) of the oscillation in this frequency band [Hz].")
+    knock.add_argument("--knock-band-auto", action="store_true",
+                       help="The same in a band derived from the bore and the gas temperature.")
+    p_c.add_argument("--knock-threshold", type=float, metavar="PA",
+                     help="MAPO above which a cycle counts as knocking [Pa] (no default).")
     p_c.add_argument("--combustion-window", nargs=2, type=float, default=(-40.0, 90.0), metavar=("START", "END"))
     p_c.add_argument("--gross-window", nargs=2, type=float, default=(-180.0, 180.0), metavar=("START", "END"))
     p_c.add_argument("--revolutions", type=int, choices=(1, 2), default=2)

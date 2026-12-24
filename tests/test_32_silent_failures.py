@@ -175,14 +175,25 @@ class TestGridConvergence:
 
 
 @pytest.mark.unit
-def test_knock_result_names_the_method(cycle) -> None:
+def test_knock_method_is_never_replaced(cycle) -> None:
+    """A trace that is too coarse for the band-pass filter gave Eng's estimate from the pressure-rise rate instead."""
     tr = cycle.case.trace
-    coarse = compute_knock_metrics(tr.crank_angle_deg, tr.pressure_pa, tr.temperature_k, 2000.0)
-    assert coarse.method == "pressure_rise_correlation" and coarse.knock_pressure_pa is None
-    theta = np.arange(-60.0, 60.0, 0.1)
-    fine = compute_knock_metrics(theta, np.interp(theta, tr.crank_angle_deg, tr.pressure_pa),
-                                 np.interp(theta, tr.crank_angle_deg, tr.temperature_k), 2000.0)
-    assert fine.method == "bandpass" and fine.knock_pressure_pa is not None
+    gas = make_product_mixture(cycle.case.operating_point.fuel, cycle.case.operating_point.lambda_air)
+    theta, p, t = tr.crank_angle_deg, tr.pressure_pa, tr.temperature_k
+    with pytest.raises(ValueError, match="holds no frequencies above"):
+        compute_knock_metrics(theta, p, t, 2000.0, mixture=gas, band_hz=(4e3, 2e4))
+    with pytest.raises(ValueError, match="not both"):
+        compute_knock_metrics(theta, p, t, 2000.0, mixture=gas)
+    with pytest.raises(ValueError, match="not both"):
+        compute_knock_metrics(theta, p, t, 2000.0, mixture=gas, band_hz=(1e3, 2e3), use_prr_correlation=True)
+    estimate = compute_knock_metrics(theta, p, t, 2000.0, mixture=gas, use_prr_correlation=True)
+    assert estimate.method == "pressure_rise_correlation" and estimate.knock_pressure_pa is None
+    fine = np.arange(-60.0, 60.0, 0.1)
+    p, t = np.interp(fine, theta, p), np.interp(fine, theta, t)
+    measured = compute_knock_metrics(fine, p, t, 2000.0, mixture=gas, band_hz=(4e3, 2e4))
+    assert measured.method == "bandpass" and measured.knock_pressure_pa is not None
+    with pytest.raises(ValueError, match="uneven"):
+        compute_knock_metrics(fine + 0.02 * np.sin(fine), p, t, 2000.0, mixture=gas, band_hz=(4e3, 2e4))
 
 
 class TestOrificeModelPressureOffset:

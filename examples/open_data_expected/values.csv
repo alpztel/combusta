@@ -6,6 +6,26 @@ mendeley_3bgvkdd4t3,"mean CA50 of the fired cycles, compression ratio 6.8",deg,3
 mendeley_3bgvkdd4t3,"fired cycles with burn angles, of 3000, compression ratio 8.4",cycles,3000
 mendeley_3bgvkdd4t3,"motored cycles with burn angles, of 200, compression ratio 8.4",cycles,0
 mendeley_3bgvkdd4t3,"mean CA50 of the fired cycles, compression ratio 8.4",deg,6.26778262
+mendeley_3bgvkdd4t3,"Dial_250 Motored Trace, MAPO: lower limit of the band",kHz,2.92155444
+mendeley_3bgvkdd4t3,"Dial_250 Motored Trace, MAPO: upper limit of the band",kHz,11.6661648
+mendeley_3bgvkdd4t3,"Dial_250 Motored Trace, MAPO: median",bar,0.0180868678
+mendeley_3bgvkdd4t3,"Dial_250 Motored Trace, MAPO: 95th percentile",bar,0.0294097652
+mendeley_3bgvkdd4t3,"Dial_250 Motored Trace, MAPO: cycles above 1 bar",%,0
+mendeley_3bgvkdd4t3,"PRF92 RON cycles 001, MAPO: lower limit of the band",kHz,4.368718
+mendeley_3bgvkdd4t3,"PRF92 RON cycles 001, MAPO: upper limit of the band",kHz,17.444886
+mendeley_3bgvkdd4t3,"PRF92 RON cycles 001, MAPO: median",bar,1.48355505
+mendeley_3bgvkdd4t3,"PRF92 RON cycles 001, MAPO: 95th percentile",bar,2.58671699
+mendeley_3bgvkdd4t3,"PRF92 RON cycles 001, MAPO: cycles above 1 bar",%,80.7
+mendeley_3bgvkdd4t3,"PRF95 RON cycles 001, MAPO: lower limit of the band",kHz,4.34521562
+mendeley_3bgvkdd4t3,"PRF95 RON cycles 001, MAPO: upper limit of the band",kHz,17.3510378
+mendeley_3bgvkdd4t3,"PRF95 RON cycles 001, MAPO: median",bar,1.11267194
+mendeley_3bgvkdd4t3,"PRF95 RON cycles 001, MAPO: 95th percentile",bar,1.7987893
+mendeley_3bgvkdd4t3,"PRF95 RON cycles 001, MAPO: cycles above 1 bar",%,61.1
+mendeley_3bgvkdd4t3,"DIPM85 RON cycles 001, MAPO: lower limit of the band",kHz,4.34970594
+mendeley_3bgvkdd4t3,"DIPM85 RON cycles 001, MAPO: upper limit of the band",kHz,17.3689682
+mendeley_3bgvkdd4t3,"DIPM85 RON cycles 001, MAPO: median",bar,1.26326643
+mendeley_3bgvkdd4t3,"DIPM85 RON cycles 001, MAPO: 95th percentile",bar,2.45024415
+mendeley_3bgvkdd4t3,"DIPM85 RON cycles 001, MAPO: cycles above 1 bar",%,68.3
 mendeley_3bgvkdd4t3,motored: largest pegging difference,Pa,0.131607056
 mendeley_3bgvkdd4t3,motored: peak pressure before TDC,deg,0.539702856
 mendeley_3bgvkdd4t3,motored: compression ratio from the compression line,-,8.32934692

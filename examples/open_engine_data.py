@@ -38,6 +38,7 @@ from combusta import (
     SliderCrankGeometry,
     WallHeatTransfer,
     analyze_cycles,
+    analyze_knock,
     compute_cycle_metrics,
     estimate_compression,
     extract_burn_fractions,
@@ -281,7 +282,7 @@ def cfr_recording(args: tuple[Path, str]) -> dict[str, Any]:
     n, motored = len(pressure), name == CFR_MOTORED
     # The files hold every table twice.
     published = {k: channels[f"/'Cycle Based'/'Cylinder 1 {k}'"][:n].astype(float) / 100.0 for k in ("IMEP", "NMEP")}
-    trace, results = MultiCycleTrace(CFR_ANGLE, pressure), {}
+    trace, results, knock = MultiCycleTrace(CFR_ANGLE, pressure), {}, {}
     for ratio in (6.8, 8.4):
         case = EngineCase(
             name=name, source="test_bench", geometry=cfr_geometry(ratio),
@@ -289,10 +290,12 @@ def cfr_recording(args: tuple[Path, str]) -> dict[str, Any]:
                                            intake_valve_closing_deg=-146.0, exhaust_valve_opening_deg=140.0),
             trace=CycleTrace(CFR_ANGLE, trace.mean_pressure()))
         results[ratio] = analyze_cycles(case, trace, combustion_window_deg=(-13.0, 90.0)).values
+        knock[ratio] = analyze_knock(case, trace, band_hz="auto", threshold_pa=1.0e5, window_deg=(-13.0, 90.0))
     own = results[6.8]
     return {"gross": own["imep_gross"] / 1e5 - published["IMEP"], "net": own["imep_net"] / 1e5 - published["NMEP"],
             # The published pumping work treats the volume as zero after the last sample.
             "end_error": pressure[:, -1] / (2.0 * 5.8) / 1e5, "motored": motored,
+            "name": name, "knock": knock[6.8],
             **{f"ca50_{ratio}": r["ca50"] for ratio, r in results.items()}}
 
 
@@ -384,6 +387,14 @@ def compare(root: Path, data_sets: Collection[str] = DATA_SETS) -> tuple[pd.Data
                 values += [_value(CFR, f"fired cycles with burn angles, of {fired.size}, {at}", "cycles", np.isfinite(fired).sum()),
                            _value(CFR, f"motored cycles with burn angles, of {idle.size}, {at}", "cycles", np.isfinite(idle).sum()),
                            _value(CFR, f"mean CA50 of the fired cycles, {at}", "deg", float(np.nanmean(fired)))]
+            for c in cfr:
+                k = c["knock"]
+                recording = f"{c['name']}, MAPO"
+                values += [_value(CFR, f"{recording}: lower limit of the band", "kHz", k.band.low_hz / 1e3),
+                           _value(CFR, f"{recording}: upper limit of the band", "kHz", k.band.high_hz / 1e3),
+                           _value(CFR, f"{recording}: median", "bar", k.percentile(50.0) / 1e5),
+                           _value(CFR, f"{recording}: 95th percentile", "bar", k.percentile(95.0) / 1e5),
+                           _value(CFR, f"{recording}: cycles above 1 bar", "%", 100.0 * k.share)]
             values += cfr_motored(root)
     return pd.DataFrame(rows), pd.DataFrame(values, columns=["data_set", "quantity", "unit", "value"]), arrays
 

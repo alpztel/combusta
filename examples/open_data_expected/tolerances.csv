@@ -23,6 +23,9 @@ values,value,cycles,0
 values,value,deg,0.01
 values,value,Pa,0.01
 values,value,-,0.001
+values,value,bar,0.001
+values,value,kHz,0.01
+values,value,%,0.1
 energy,lambda,,0.001
 energy,gross IMEP [bar],,0.01
 energy,net efficiency [%],,0.01
