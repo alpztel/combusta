@@ -14,7 +14,7 @@ The [first tutorial](tutorial.md) uses manufactured cycles that fit the model. M
 
 Every block below is executed, in order, by `tests/test_61_tutorial_measured_data.py`, and the outputs shown are compared with the real ones. Long outputs are cut to the rows and columns that the text discusses; the full reports are in `reports/`. Run the blocks in an empty directory, with Combusta installed.
 
-Some options and notes used here are newer than version 0.6.0. If `combusta calibrate --help` reports an unknown command, install the current state: `python -m pip install "combusta @ git+https://github.com/alpztel/combusta.git"`.
+Some options and notes used here are newer than version 0.6.0. If `combusta calibrate --help` reports an invalid choice, install the current state: `python -m pip install "combusta @ git+https://github.com/alpztel/combusta.git"`.
 
 ## 1. Get the data
 
