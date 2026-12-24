@@ -98,6 +98,16 @@ class TestOpticalEngine:
         own = cycle_statistics("imep_net", analysis.values["imep_net"][fired]).cov
         assert own == pytest.approx(cycle_statistics("imep_net", published[fired]).cov, abs=5e-4)
 
+    def test_change_from_motored_to_fired_is_not_scatter(self, result, tmp_path) -> None:
+        """The six motored and ten fired cycles hold little more information than two operating points."""
+        analysis, published = result
+        mixed = analysis.statistics["imep_net"]
+        assert mixed.n_effective < 5.0 and mixed.u_mean > 2.0 * mixed.u_mean_type_a
+        fired = cycle_statistics("imep_net", analysis.values["imep_net"][published > 0.0])
+        assert fired.u_mean == pytest.approx(fired.u_mean_type_a, rel=0.2)
+        report = write_multicycle_report(DATA / "avl_optical", tmp_path, figure=False, combustion_window_deg=(-30.0, 90.0))
+        assert any("effective cycles" in w and "Net IMEP" in w for w in report.warnings)
+
     def test_motored_cycles_are_misfires(self, result) -> None:
         analysis, published = result
         assert [c == "misfire" for c in analysis.classification] == list(published < 0.0)

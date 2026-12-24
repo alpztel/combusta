@@ -11,7 +11,7 @@ Combusta is a Python library for the analysis of internal combustion engine cycl
 - Cycle metrics: IMEP, indicated efficiency, burn angles (CA10/50/90), pressure-rise rate, emissions, combustion efficiency.
 - Case comparison with a significance test against numerical and measurement uncertainty; comparison at matched CA50 or at MBT timing, with the MBT-timing uncertainty propagated.
 - Two-volume pre-chamber analysis with orifice flow and burned/unburned composition in both volumes.
-- Recordings of many cycles: pressure pegging, COV and lowest normalized value of IMEP, Type A uncertainty, misfire classification.
+- Recordings of many cycles: pressure pegging, COV and lowest normalized value of IMEP, uncertainty of the mean of correlated cycles, misfire classification.
 - Readers for ANSYS Forte and CONVERGE cylinder averages and for generic crank-angle tables.
 - Verification and validation: Grid Convergence Index, least-squares grid uncertainty (Eça & Hoekstra, 2014), time-step uncertainty, ASME V&V 20 validation, pressure-measurement uncertainty including transducer thermal shock.
 - Reports from TOML case files on the command line (`combusta compare`, `matched`, `prechamber`, `measurement`, `validate`, `multicycle`), with PNG, PDF, or SVG figures and LaTeX tables.

@@ -311,7 +311,7 @@ class TestReport:
             trace = MultiCycleTrace(case.trace.crank_angle_deg, gain[:, None] * case.trace.pressure_pa)
             path = write_case_directory(case, tmp_path / name, cycles=trace, pegging=PeggingSettings("none"))
             text = " ".join(write_multicycle_report(path, tmp_path / name / "out", figure=False).warnings)
-            assert ("autocorrelation" in text) == (name == "drift")
+            assert ("autocorrelation" in text) == ("not stationary" in text) == (name == "drift")
         assert cycle_statistics("imep_gross", gains["drift"]).correlated
         # The limit is 2/sqrt(n).
         assert not replace(cycle_statistics("p_max", gains["drift"]), lag1_autocorrelation=0.36).correlated
@@ -379,8 +379,13 @@ class TestValidation:
     """D, s, and n of a recording come from its cycles."""
 
     def test_closed_form(self, recording) -> None:
-        """Every cycle is the same trace times a known gain, so mean and scatter are known."""
+        """Every cycle is the same trace times a known gain, so mean and scatter are known.
+
+        The gains are independent, but by chance their autocorrelation is positive at the first lags."""
         mean, trace, gain, truth = recording
+        d = gain - gain.mean()
+        r = [float(d[:-k] @ d[k:] / (d @ d)) for k in range(1, 25)]
+        n_eff = 25.0 / (1.0 + 2.0 * sum(r[:next(i for i, v in enumerate(r) if v <= 0.0)]))
         simulation = replace(mean, name="cfd")
         result = validate_cases(simulation, mean, numerical_uncertainties={"p_max": 0.0, "imep_gross": 0.0},
                                 measurement=PressureMeasurementUncertainty(gain_relative=0.01),
@@ -389,7 +394,7 @@ class TestValidation:
         for key in ("p_max", "imep_gross"):
             m = result.metric(key)
             assert m.experiment == pytest.approx(float(np.mean(gain)) * truth[key], rel=1e-9)
-            scatter = float(np.std(gain, ddof=1)) / 5.0 * truth[key]
+            scatter = math.sqrt(float(d @ d) / (25.0 * (n_eff - 1.0))) * truth[key]
             assert m.contributions["cycle_scatter"] == pytest.approx(scatter, rel=1e-7)
 
     def test_mean_of_the_cycles_not_metric_of_the_mean_cycle(self, case, paths, tmp_path: Path, expected) -> None:
@@ -463,5 +468,8 @@ class TestValidation:
         result = validate_cases(replace(case, name="cfd"), case, cycles=analyze_cycles(case, trace),
                                 numerical_uncertainties={"p_max": 0.0},
                                 measurement=PressureMeasurementUncertainty(gain_relative=0.01))
-        assert any("autocorrelation" in n and "Peak cylinder pressure" in n for n in result.notes)
+        for text in ("autocorrelation", "not stationary"):
+            assert any(text in n and "Peak cylinder pressure" in n for n in result.notes)
+        scatter = result.metric("p_max").contributions["cycle_scatter"]
+        assert scatter > 2.0 * analyze_cycles(case, trace).statistics["p_max"].u_mean_type_a
         assert math.isfinite(result.metric("p_max").error_ratio)
