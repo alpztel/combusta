@@ -220,6 +220,7 @@ from combusta.sweep import (
     build_sweep,
     compare_matched,
     find_mbt,
+    matched_measurement,
     metrics_at,
 )
 from combusta.synthetic import (
@@ -386,6 +387,7 @@ __all__ = [
     "build_sweep",
     "compare_matched",
     "find_mbt",
+    "matched_measurement",
     "metrics_at",
     "plot_sweep_overview",
     "write_matched_report",

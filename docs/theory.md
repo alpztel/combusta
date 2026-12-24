@@ -356,6 +356,21 @@ U^2 = U_\mathrm{num}^2 + U_\theta^2,
 
 with the slope taken from the PCHIP interpolant and the Student factor for the $`n - 3`$ residual degrees of freedom of the fit (JCGM 100:2008, Annex G; 4.30 for five fit points). The two 95 % contributions are combined in quadrature as independent errors, the same assumption the comparison already makes between cases. Gross IMEP itself has nearly zero slope at its maximum and gains little; phasing metrics such as CA50 gain most. A three-point fit has no residual variance, and nothing is propagated.
 
+**Measured sweeps.** `combusta matched --measurement` adds the errors of the pressure measurement (Section 8). They act twice: they change the metrics of every case, and they move the matched point, because CA50 and the fitted MBT timing come from the same pressure. Let $`x_j`$ and $`y_j`$ be the control variable (CA50 or spark timing) and a metric of case $`j`$, $`s^x_{j,i}`$ and $`s^y_{j,i}`$ their signed standard uncertainties from source $`i`$, and $`P(x^*;\ \mathbf{x}, \mathbf{y})`$ the interpolant at the target $`x^*`$. The contribution of a systematic source is the central difference
+
+```math
+s_i = \tfrac{1}{2}\left[P\left(x^*_+;\ \mathbf{x} + \mathbf{s}^x_i,\ \mathbf{y} + \mathbf{s}^y_i\right) - P\left(x^*_-;\ \mathbf{x} - \mathbf{s}^x_i,\ \mathbf{y} - \mathbf{s}^y_i\right)\right]
+\approx s^y_i - \frac{\mathrm{d}y}{\mathrm{d}x}\,s^x_i + \frac{\mathrm{d}y}{\mathrm{d}x}\,s^*_i,
+```
+
+where $`x^*_\pm`$ is the fixed target CA50 ($`s^*_i = 0`$) or the MBT timing fitted again to the disturbed IMEP. The $`s_i`$ enter $`U_\Delta`$ as in the comparison of single cases, with the numerical and the MBT-timing part added in quadrature.
+
+- A systematic error is one error of the whole sweep: one transducer, one TDC setting, one pegging procedure. `--shared-errors` names those that are also common to all measured configurations.
+- Noise is independent between the cases. Its variance is the sum over the cases of the variance of $`P`$ when only that case is disturbed, using the joint samples of $`x_j`$ and $`y_j`$. At MBT it acts at a fixed timing, because the scatter it causes in the fit is already part of $`u(\theta_\mathrm{MBT})`$; in a three-point fit, which has no such estimate, it moves the timing as well.
+- The error of a metric that does not come from the pressure, such as an emission index, is not known here. The shift of the matched point enlarges a stated uncertainty of such a metric but does not replace a missing one. The spark timing is taken as exact; at matched CA50 the shift is its whole uncertainty.
+
+The shift can be the larger effect. In two manufactured hydrogen sweeps a TDC error of 0.2° changes the peak pressure of each case by less than 0.004 bar, but the peak pressure at matched CA50 by 0.3 bar, because CA50 moves by 0.12° to 0.31°. With 0.2° TDC, 4 kPa offset, and 1 % gain uncertainty, $`U_\Delta`$ of the gross IMEP at matched CA50 is 0.37 bar with independent and 0.007 bar with shared errors.
+
 ## 10. Pre-chamber two-volume analysis
 
 The pre-chamber (constant volume $`V_{pc}`$) and the main chamber ($`V_{mc}(\theta)`$) are two single-zone open systems connected by the orifices (pre-chamber jet ignition systems are reviewed by Toulson et al., 2010). The orifice mass flow is quasi-steady isentropic flow through a restriction with discharge coefficient $`C_D`$ and total area $`A`$, from the zone with the higher pressure (stagnation state $`p_0, T_0`$) to the other ($`p_T`$) (Heywood, 2018, App. C):
