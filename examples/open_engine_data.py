@@ -83,7 +83,7 @@ def read_xlsx(path: Path) -> dict[str, list[dict[int, Any]]]:
                 if value is not None and value.text is not None:
                     kind = cell.get("t")
                     row[column(str(cell.get("r")))] = (shared[int(value.text)] if kind == "s"
-                                                       else value.text if kind == "str" else float(value.text))
+                                                       else value.text if kind in ("str", "e") else float(value.text))  # "e": error such as #VALUE!
             rows.append(row)
             element.clear()
         sheets[str(sheet.get("name"))] = rows

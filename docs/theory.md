@@ -195,6 +195,8 @@ A traced wall heat loss is always preferred. Without one, a case can name a corr
 
 The constants were fitted to other engines. A multiplier scales $`h`$; its default of 1 means *not calibrated*, and the reports say so. As an indication, on two ANSYS Forte runs of an open-chamber hydrogen engine ($`\lambda = 2`$, 1500 rpm) both correlations gave 25–50 % less wall heat loss than the solver, for wall temperatures of 400–500 K. The gross heat release was then 5–13 % below the value with the solver's own loss, against 19–27 % when the loss was left out.
 
+**Heat release and fuel energy.** The gross heat release cannot exceed the fuel energy. `compute_cycle_metrics` adds a note if it exceeds 105 % of it, or if it is below 80 % although a wall loss is included. The limits are a heuristic of Combusta: 5 % allows for measurement errors, and 80 % lies just below the smallest value of 59 [measured operating points](validation.md#energy-balance) with the uncalibrated Hohenberg correlation (81 %). A heat release between the limits does not confirm the inputs, because errors can cancel.
+
 **Calibration from the fuel energy.** The heat-transfer sub-model of a one-zone analysis is calibrated for the engine at hand (Cheung & Heywood, 1993). `calibrate_wall_heat_transfer` uses the First Law of the closed cycle for this: the factor $`C_i`$ of operating point $`i`$ makes the gross heat release equal to the fuel energy that was converted, with the combustion efficiency $`\eta_c`$ from the exhaust gas,
 
 ```math
@@ -739,6 +741,8 @@ Residuals in pressure match additive measurement noise. A fit of $`p V^n`$ again
 - $`n = 1.33`$ shifts it by 14.5 kPa (15 %).
 
 **Variable exponent.** With `polytropic_exponent=None`, the exponent and the offset are estimated together by nonlinear least squares (Zhang & Shen, 2017, Eq. 12). The offset and $`C`$ are linear for a given $`n`$, so only $`n`$ is searched. Randolph found this variant "considerably worse", and da Silva et al. report its sensitivity to noise. In the manufactured test with 1.5 kPa noise, it scatters the offset 4.4 times more than the true fixed exponent. The estimated exponents are returned for checking.
+
+`peg_single_trace` applies the same procedures to one trace, for example a published mean of many cycles. The offset is linear in the pressure if the exponent is fixed, so the pegged mean trace equals the mean of the pegged cycles.
 
 **Practical guidance.** On his engine, Randolph found IBDC pegging best. For tuned manifolds, where intake or exhaust pressure waves make the reference wrong, he recommends the fixed-exponent polytropic method. In da Silva et al.'s diesel engine, the least-squares method scattered least and the fixed-point method most. Randolph concludes that the choice of procedure matters less than thermal shock of the transducer. Simultaneous correction of TDC and pressure offsets from heat-release integrals (Žvar Baškovič et al., 2017) needs a heat-transfer model and is not implemented.
 

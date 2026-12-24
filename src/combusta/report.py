@@ -188,6 +188,9 @@ def _data_checks(
             note = MISSING_WALL_LOSS_NOTE if model is None or t_wall is None else model.describe(t_wall)
             warnings.append(f"{case.name}: {note[0].lower()}{note[1:]}")
     for item in loaded:
+        if item.pegging is None and "pegging" in item.case.metadata:
+            warnings.append(f"{item.case.name}: the pressure level was set by pegging ({item.case.metadata['pegging']}); offset "
+                            f"{float(item.case.metadata['pegging_offset_pa']) / 1e3:+.1f} kPa.")
         unknown = sorted(set(item.uncertainties) - reported_keys)
         if unknown:
             warnings.append(

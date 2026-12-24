@@ -116,8 +116,29 @@ MISSING_WALL_LOSS_NOTE: Final[str] = (
 )
 """Note of an analysis without a wall heat-loss trace."""
 
+PLAUSIBLE_RELEASED_FRACTION: Final[tuple[float, float]] = (0.80, 1.05)
+"""Gross heat release over fuel energy outside of which :func:`compute_cycle_metrics` adds a note.
+
+A Combusta heuristic, not a literature criterion. The upper limit is the First Law with a margin for
+the measurement; the lower one, used only with a wall heat loss, lies just below the smallest value of
+the 59 measured points with uncalibrated Hohenberg correlation in docs/validation.md (0.81).
+"""
+
 DEFAULT_COMBUSTION_WINDOW_DEG: Final[tuple[float, float]] = (-40.0, 90.0)
 """Default window of the mass fraction burned [deg ATDC]."""
+
+
+def _fuel_energy_note(released: float, *, wall_loss: bool) -> str | None:
+    """A note if the gross heat release does not fit the fuel energy (:data:`PLAUSIBLE_RELEASED_FRACTION`)."""
+    low, high = PLAUSIBLE_RELEASED_FRACTION
+    if released > high:
+        return (f"The gross heat release is {100.0 * released:.0f} % of the fuel energy, more than the fuel contains. Check the fuel "
+                "mass and its heating value, the TDC position, the pressure level (pegging), the compression ratio, and the wall heat loss.")
+    if wall_loss and released < low:
+        return (f"The gross heat release is only {100.0 * released:.0f} % of the fuel energy, although a wall heat loss is included. If "
+                "the exhaust gas does not show that much unburned fuel, check the TDC position, the compression ratio, the fuel "
+                "mass, the combustion window, and the wall heat loss.")
+    return None
 
 
 def metric_keys(case: EngineCase) -> frozenset[str]:
@@ -161,8 +182,11 @@ def _mixtures(case: EngineCase) -> tuple[NASAGasMixture, NASAGasMixture | None, 
     if op.lambda_air is None:
         return DRY_AIR, None, "lambda_air not given: dry-air properties, frozen composition."
     residual = " No residual gas is stated; it is neglected." if op.residual_mass_fraction is None else ""
+    missing = ", ".join(op.fuel.gases_without_species)
+    vapor = (f" No vapor_species is set for {missing}, so the unburned charge is taken without this gas. For hydrogen this lowers the "
+             "heat release by several percent.") if missing else ""
     return op.unburned_mixture(), op.burned_mixture(), (
-        f"{op.describe_charge()}: x_b-weighted unburned/burned properties.{residual}"
+        f"{op.describe_charge()}: x_b-weighted unburned/burned properties.{residual}{vapor}"
     )
 
 
@@ -210,6 +234,9 @@ def compute_cycle_metrics(
     2.22, 2.24). The trace wall heat-loss channel, when present, must be positive for
     heat leaving the gas. Without it, the correlation of ``case.wall_heat_transfer`` is
     evaluated at the gas temperature of the analysis; without either, the loss is zero.
+
+    If the fuel mass is known, a note says when the gross heat release does not fit the fuel
+    energy (:data:`PLAUSIBLE_RELEASED_FRACTION`). No value changes.
 
     The closed-system energy balance is evaluated inside ``gross_window_deg`` and between the
     valve timings of the operating point, if they are given. In a trace over the full
@@ -345,6 +372,9 @@ def compute_cycle_metrics(
         q_fuel = op.fuel_energy_per_cycle_j
         values["eta_indicated_gross"] = imep.indicated_work_gross_j / q_fuel
         values["heat_release_fraction"] = values["q_gross"] / q_fuel
+        doubt = _fuel_energy_note(values["heat_release_fraction"], wall_loss=dq_ht is not None) if burn is not None else None
+        if doubt is not None:
+            notes.append(doubt)
         if imep.indicated_work_gross_j > 0.0:
             values["isfc_gross"] = op.fuel_mass_per_cycle_kg / imep.indicated_work_gross_j
     if dq_ht is not None:
