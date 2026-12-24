@@ -18,7 +18,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.integrate import cumulative_simpson, solve_ivp
+from scipy.integrate import solve_ivp
+from scipy.interpolate import CubicSpline
 
 from combusta import (
     DIESEL_SURROGATE,
@@ -139,7 +140,7 @@ def forward(fuel: Fuel, lam: float, injection: tuple[float, float], burn: tuple[
     loss = np.array([wall(*args) for args in zip(theta, p, volume, t)])
     energy = fuel_mass * sum(m[:, i] * g.internal_energy(t) for i, g in enumerate(gases))
     dv = GEOM.evaluate(theta).dv_dtheta_m3_per_deg
-    residual = energy - energy[0] + np.asarray(cumulative_simpson(p * dv + loss, x=theta, initial=0)) - fuel_mass * h_in * injected
+    residual = energy - energy[0] + CubicSpline(theta, p * dv + loss).antiderivative()(theta) - fuel_mass * h_in * injected
     mass = fuel_mass * float(m0.sum() + 1.0)
     op = OperatingPoint(rpm=1500.0, fuel=fuel, lambda_air=lam, fuel_mass_per_cycle_kg=fuel_mass, trapped_mass_kg=mass,
                         wall_temperature_k=450.0, residual_mass_fraction=egr, intake_humidity_kg_per_kg=humidity,
