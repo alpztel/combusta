@@ -147,15 +147,15 @@ The Delft data hold 26 operating points of a lean-burn spark-ignition engine, an
 
 ### A fifth engine: heavy-duty hydrogen engine
 
-The Brighton data are the first here with cylinder pressure, fuel flow, air flow, and geometry of a hydrogen engine with little unburned fuel. They hold the flows and the exhaust gas of six points, and the pressure of two of them. The combustion efficiency was not measured; 99.7 ± 0.3 % is assumed, because a [later study on the engine](https://doi.org/10.2139/ssrn.6613168) reports 0.02 to 0.37 g/kWh of unburned hydrogen.
+The Brighton data hold the fuel flow, the air flow, and the exhaust gas of a hydrogen engine at six points, and the cylinder pressure at two of them. The combustion efficiency was not measured; 99.7 ± 0.3 % is assumed, because a [later study on the engine](https://doi.org/10.2139/ssrn.6613168) reports 0.02 to 0.37 g/kWh of unburned hydrogen.
 
 | Gross IMEP | λ, flows | λ, exhaust O₂ | Heat release without wall loss | With Hohenberg | Not explained | Standard uncertainty |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 8.9 bar | 2.98 | 2.59 | 98.2 % | 111.1 % | −11.4 % | 5.4 % |
 | 14.1 bar | 2.58 | 2.40 | 96.3 % | 108.8 % | −9.1 % | 4.9 % |
 
-- **The balance does not close.** With the wall loss, the gas releases 9 to 11 % more heat than the fuel contains, 1.9 and 2.1 times the standard uncertainty. The wall loss would have to be 0.12 and 0.28 times the correlation, which is not plausible. `compute_cycle_metrics` notes the contradiction at both points.
-- **The measured fuel flow is probably too low, but the data do not prove it.** The published heat release of the test-bench software is already 91 to 99.5 % of the fuel energy at all six points; the data do not say whether it contains a wall loss. If the exhaust O₂ was measured in dry gas, λ is 5 to 13 % lower than from the flows. A fuel flow 15 and 8 % larger would remove this difference and close the balance at both points (+3.6 and −1.1 %). If it was measured in wet gas, λ would be higher than from the flows. The data state neither, and the readings lie between the two cases.
+- **The balance does not close.** With the wall loss, the gas releases 9 to 11 % more heat than the fuel contains, 2.1 and 1.9 times the standard uncertainty. The wall loss would have to be 0.12 and 0.28 times the correlation, which is not plausible. `compute_cycle_metrics` notes the contradiction at both points.
+- **The measured fuel flow may be too low; the data do not prove it.** The published heat release of the test-bench software is already 91 to 99.5 % of the fuel energy at all six points; the data do not say whether it contains a wall loss. If the exhaust O₂ was measured in dry gas, λ is 5 to 13 % lower than from the flows. A fuel flow 15 and 8 % larger would remove this difference and close the balance at both points (+3.6 and −1.1 %). If it was measured in wet gas, λ would be higher than from the flows. The data state neither, and the readings lie between the two cases.
 - **The pressure level is doubtful as well.** The compression line gives compression ratios of 11.6 and 14.5; [the manufacturer states 12.6](https://ricardo.com/media/ifpnbc2p/ricardo-h2-view-article-heavy-duty.pdf). An exponent of 1.36 would need +14 kPa at the first point and −22 kPa at the second. This does not explain the balance: with these offsets, 114 and 106 % are released.
 - The gross IMEP agrees with the published one within 0.5 %. The published CA50 is 1.8° to 2.6° earlier; its method is not stated.
 - The result was repeated with a separate calculation from the internal energies of the gas at spark and at 110° (NIST Shomate equations) and the Hohenberg formula written out: 110.5 and 108.2 %.
@@ -166,7 +166,28 @@ These two points are therefore no evidence that the heat release is right for hy
 
 During compression, the pre-chamber pressure lags behind the main chamber by up to 7 bar in the methanol recordings. With one discharge coefficient, the orifice model reproduces this difference over the whole compression (right part of the figure). The coefficient is 0.54 to 0.55 for both recordings and for five different fit windows, with residuals of 10 to 28 mbar. The orifices (6 × 0.85 mm) and the volume (1080 mm³) are published with the data.
 
-The analysis of the heat release inside the pre-chamber was not validated: its charge is richer than that of the main chamber, which the model does not cover.
+The fit windows contain the injection of fuel into the pre-chamber, which the fit ignores. On manufactured cycles with the same injections, the coefficient stays within 4 % of the true one, but the fit reports an offset of −65 to −210 mbar that is not there. The offsets fitted here (+1 to −71 mbar) are therefore not used.
+
+## Heat release in the pre-chamber
+
+The same two recordings are analysed with the fuel that was injected into the pre-chamber ([Section 10](theory.md#10-pre-chamber-two-volume-analysis)): 1.17 mg of methanol (spark ignition) and 0.68 mg of diethoxymethane (autoignition), both with a methanol main charge at an exhaust-gas λ of 2.90. For comparison, the second column of each pair treats both volumes as one charge, as Combusta did before.
+
+| Quantity | Methanol, own fuel | Methanol, one charge | Diethoxymethane, own fuel | Diethoxymethane, one charge |
+| :--- | ---: | ---: | ---: | ---: |
+| λ in the pre-chamber at −19° | 1.51–1.56 | 2.90 | 1.65–1.69 | 2.90 |
+| λ when 10 % are burned | 1.61–1.66 | 2.90 | 1.66–1.71 | 2.90 |
+| λ published | 1.71 | | 1.76 | |
+| Fuel energy in the pre-chamber when 10 % are burned | 51–53 J | 29–31 J | 45–47 J | 25–27 J |
+| Heat released in the pre-chamber until −5° | 32–34 J | 30–32 J | 27–29 J | 26–28 J |
+| Released share of that fuel energy | 61–67 % | 98–110 % | 58–64 % | 97–109 % |
+
+The ranges cover an assumed offset between the two pressure traces of ±20 mbar.
+
+- **One charge for both volumes cannot explain the pressure.** The pre-chamber would have to burn all of its fuel or more, although gas leaves it through the orifices at the same time. With its own fuel, about 60 to 65 % suffice.
+- **The heat release itself changes little**, by +7 % (methanol) and +4 % (diethoxymethane). It follows mainly from the pressure. The composition decides how it is to be read.
+- **λ is 4 to 12 % below the published value at −19°, and 3 to 6 % when 10 % are burned.** The published value is no measurement: it can be reproduced from the λ of the main charge and the published share of the main fuel in the pre-chamber, which was calculated. The data do not state the crank angle or the gas temperature behind it. Combusta finds less gas in the pre-chamber.
+
+This is a check of plausibility, not a validation: the heat release of a pre-chamber was not measured independently in any of the data sets. The wall heat loss of the pre-chamber is not included, so the true heat release is larger. After −5° the two chambers exchange burning gas, and the result depends more strongly on the assumptions. The temperature of the injected fuel (90 °C) is assumed. An error of 50 K changes the heat release by less than 1 %; without the latent heat it would be 1 % (diethoxymethane) to 4 % (methanol) lower.
 
 ## Motored cycles: wall heat flux and loss angle
 
@@ -192,7 +213,7 @@ The loss angle was measured by Pipitone and Beccari (2007, [doi:10.4271/2007-24-
 
 **Fuel and air flow of the hydrogen engine do not match the exhaust-gas λ.** At 5 and 8 bar, λ from the flows is often 10 to 20 % lower than the published λ. The heat release cannot be checked against the fuel energy better than that.
 
-**The heavy-duty hydrogen engine releases more heat than its fuel contains.** The cause is not in the analysis alone: the exhaust gas also disagrees with the flows ([details](#a-fifth-engine-heavy-duty-hydrogen-engine)). Together with the RWTH data, no open hydrogen data set was found whose fuel energy is reliable enough for this check.
+**The heavy-duty hydrogen engine releases more heat than its fuel contains.** A separate calculation gives the same result, and the exhaust gas also disagrees with the measured flows ([details](#a-fifth-engine-heavy-duty-hydrogen-engine)). Together with the RWTH data, no open hydrogen data set was found whose fuel energy is reliable enough for this check.
 
 **The published net IMEP of the fired CFR cycles is about 1 % too low.** The difference to Combusta equals $p\,V_c / (2 V_d)$ in every cycle, with the pressure $p$ of the last sample and the clearance volume $V_c$. This is the work of a last step in which the volume falls to zero, probably an error at the end of the array. The gross IMEP does not contain this step and agrees.
 
@@ -257,8 +278,8 @@ The manufactured cycles used so far cover the closed part of the cycle and have 
 - No data set has a documented uncertainty of its pressure referencing and TDC position. Only the Delft data state the accuracy of the instruments.
 - Nitrogen and CO₂ in a fuel gas cannot be described as part of a `Fuel`. For the Dutch natural gas, with 13 % nitrogen, they were counted in the trapped mass only; they are about 1 % of the charge.
 - The excess-air ratio of the AVL recordings is unclear (the record states λ ≈ 5.5), so their burn angles were not compared.
-- The heat release inside the pre-chamber was not tested. All open recordings are from pre-chambers with a separate fuel supply, which the model does not cover.
-- The energy balance was tested at one speed per engine (1500, 1800, and 2000 rev/min). With hydrogen, it does not close at the only two points that could be evaluated, probably because of the measured flows.
+- The heat release inside the pre-chamber could only be checked for [plausibility](#heat-release-in-the-pre-chamber) at two operating points. No independent measurement of it was found, and the wall heat loss of the pre-chamber is not included.
+- The energy balance was tested at one speed per engine (1500, 1800, and 2000 rev/min). With hydrogen, it does not close at the only two points that could be evaluated; the measured flows are doubtful.
 - A diesel and natural-gas data set ([doi:10.17632/2yvx7f9yfm](https://doi.org/10.17632/2yvx7f9yfm.1)) was examined and not used: with a wall heat-loss correlation, the heat release exceeded the fuel energy at all 36 points, and its fuel flows appear to be calculated from the air flow.
 - Two more diesel data sets were examined and not used. In that of a Kirloskar engine with corn-oil biodiesel ([doi:10.1016/j.dib.2019.104683](https://doi.org/10.1016/j.dib.2019.104683)), the indicated work at 25 % load is 54 % of the fuel energy, which points to a wrong TDC. The fusel-oil data ([doi:10.17632/njymfbgfp2](https://doi.org/10.17632/njymfbgfp2.3)) have negative pressures, and the traces of two fuels are identical in 718 of 721 samples.
 - No open motored pressure trace with an independently determined TDC was found. The TDC check was tested for its scatter on measured data; the loss angle was compared with published values only.
@@ -275,4 +296,4 @@ python examples/marine_gas_engine.py                                         # u
 python examples/hydrogen_engine.py                                           # uses the excerpt in the repository
 ```
 
-The scripts check the checksums. The first repeats the comparison of IMEP, scatter, and burn angles, prints the knock statistics of three fired CFR recordings and the motored one, and writes `results.csv` and its figure. The second repeats the energy balance, the prediction of unused points, and the pre-chamber flow. The third evaluates the six-cylinder diesel, the pre-chamber engine with ethanol and hydrogen, and the motored recordings. The fourth evaluates the marine gas engine; with `--rebuild`, it repeats the excerpt from the original files, which it reads one by one (2.4 GB) out of an archive of 47 GB. On Linux and macOS, unpacking the CNR, TNO, and Delft archives needs `bsdtar`. The fifth evaluates the heavy-duty hydrogen engine; `--rebuild` repeats the excerpt from the published workbook. Small excerpts of twelve data sets are part of the test suite (`tests/test_43_measured_engine_data.py` to `tests/test_45_energy_balance.py`, and `tests/test_56_more_open_engines.py`).
+The scripts check the checksums. The first repeats the comparison of IMEP, scatter, and burn angles, prints the knock statistics of three fired CFR recordings and the motored one, and writes `results.csv` and its figure. The second repeats the energy balance, the prediction of unused points, the pre-chamber flow, and the heat release in the pre-chamber. The third evaluates the six-cylinder diesel, the pre-chamber engine with ethanol and hydrogen, and the motored recordings. The fourth evaluates the marine gas engine; with `--rebuild`, it repeats the excerpt from the original files, which it reads one by one (2.4 GB) out of an archive of 47 GB. On Linux and macOS, unpacking the CNR, TNO, and Delft archives needs `bsdtar`. The fifth evaluates the heavy-duty hydrogen engine; `--rebuild` repeats the excerpt from the published workbook. Small excerpts of twelve data sets are part of the test suite (`tests/test_43_measured_engine_data.py` to `tests/test_45_energy_balance.py`, and `tests/test_56_more_open_engines.py`).

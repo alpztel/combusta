@@ -75,6 +75,7 @@ quantities are less sensitive.
 from __future__ import annotations
 
 from bisect import bisect_right
+from collections.abc import Callable
 from dataclasses import dataclass
 import math
 from typing import Final, Literal, TypeAlias
@@ -352,6 +353,12 @@ class PreChamberResult:
         Burned mass fraction $y$ of each zone [-]; ``None`` with frozen composition.
     property_iterations : int
         Fixed-point iterations for the composition-dependent properties (0 when frozen).
+    pre_chamber_fuel_fraction, main_chamber_fuel_fraction : NDArray[np.float64] | None
+        Mass fraction of the fuel that was injected into the pre-chamber, burned or not [-];
+        ``None`` without a separate fuel supply.
+    pre_chamber_lambda, main_chamber_lambda : NDArray[np.float64] | None
+        Air-excess ratio of each zone from its fuel and air, burned or not [-]; ``None``
+        without a separate fuel supply.
     """
 
     crank_angle_deg: FloatArray
@@ -372,6 +379,117 @@ class PreChamberResult:
     pre_chamber_burned_fraction: FloatArray | None = None
     main_chamber_burned_fraction: FloatArray | None = None
     property_iterations: int = 0
+    pre_chamber_fuel_fraction: FloatArray | None = None
+    main_chamber_fuel_fraction: FloatArray | None = None
+    pre_chamber_lambda: FloatArray | None = None
+    main_chamber_lambda: FloatArray | None = None
+
+
+PRE_CHAMBER_WINDOW_DEG: Final[tuple[float, float]] = (-40.0, 90.0)
+"""Default analysis window of the two-volume analysis [deg ATDC]."""
+
+MAX_WALL_LOSS_FRACTION: Final[float] = 0.9
+"""Largest accepted :attr:`PreChamberWallLoss.fraction` [-]."""
+
+MAX_WALL_LOSS_ITERATIONS: Final[int] = 50
+"""Limit of the iterations in :func:`solve_wall_losses`."""
+
+WALL_LOSS_TOLERANCE: Final[float] = 1e-6
+"""Largest change of a cumulative wall heat loss at convergence, relative to the heat release of both volumes [-]."""
+
+WallLossModel: TypeAlias = "Callable[[PreChamberResult], FloatArray]"
+"""Wall heat loss of one volume [J/deg] as a function of the analysis result."""
+
+
+@dataclass(frozen=True, slots=True)
+class PreChamberWallLoss:
+    """Prescribed wall heat loss of the pre-chamber.
+
+    The Woschni and Hohenberg correlations take the gas velocity from the piston speed, which does
+    not describe a small volume filled by jets. The size of the loss is therefore an input: the
+    loss over ``window_deg`` is ``fraction`` times the gross heat release of the pre-chamber over
+    this window. Its course follows the gas state,
+
+    $$\\frac{dQ_w}{d\\theta} \\propto p^{0.8}\\,T^{-0.53}\\,(T - T_w),$$
+
+    with the exponents that Woschni (1967) uses for cylinders and Macián et al. (2021, Eq. 14, after
+    Bardis et al., 2018) for pre-chambers. The gas velocity in these correlations is taken as
+    constant, because their pre-chamber form needs a turbulence model and constants fitted to the
+    engine.
+
+    Attributes
+    ----------
+    fraction : float
+        Wall heat loss divided by the gross heat release of the pre-chamber [-], in [0, 0.9].
+    wall_temperature_k : float
+        Mean wall temperature of the pre-chamber [K].
+    window_deg : tuple[float, float]
+        Crank angles between which the fraction is defined [deg ATDC].
+    """
+
+    fraction: float
+    wall_temperature_k: float
+    window_deg: tuple[float, float] = PRE_CHAMBER_WINDOW_DEG
+
+    def __post_init__(self) -> None:
+        if not (math.isfinite(self.fraction) and 0.0 <= self.fraction <= MAX_WALL_LOSS_FRACTION):
+            raise PhysicalBoundsError(f"The wall-loss fraction must lie in [0, {MAX_WALL_LOSS_FRACTION:g}], got {self.fraction}.")
+        if not (math.isfinite(self.wall_temperature_k) and self.wall_temperature_k > 0.0):
+            raise PhysicalBoundsError("The wall temperature of the pre-chamber must be finite and > 0 K.")
+        if not self.window_deg[0] < self.window_deg[1]:
+            raise ValueError("window_deg must be (start, end) with start < end.")
+
+    def loss_rate(self, result: PreChamberResult, pressure_pa: FloatArray) -> FloatArray:
+        """Wall heat-loss rate [J/deg] for the temperature and the heat release of ``result``.
+
+        With the loss $Q_w$ that ``result`` contains, the heat release without loss is close to
+        $Q - Q_w$, so the new loss is $\\varphi\\,(Q - Q_w)/(1 - \\varphi)$. This equals $\\varphi Q$ once
+        both agree, and converges faster than $\\varphi Q$ itself.
+        """
+        theta, t = result.crank_angle_deg, result.pre_chamber_temperature_k
+        shape = np.asarray(pressure_pa**0.8 * t**-0.53 * (t - self.wall_temperature_k), dtype=np.float64)
+        win = (theta >= self.window_deg[0]) & (theta <= self.window_deg[1])
+        if int(np.count_nonzero(win)) < 2:
+            raise ValueError("The window of the pre-chamber wall loss does not overlap the trace.")
+        area = float(trapezoid(shape[win], theta[win]))
+        if area <= 0.0:
+            raise PhysicalBoundsError("The pre-chamber gas is on average colder than the stated wall; a loss to it is not possible.")
+        without = float(trapezoid(result.dq_pc_apparent_j_per_deg[win], theta[win]))
+        return np.asarray(max(without, 0.0) * self.fraction / (1.0 - self.fraction) / area * shape, dtype=np.float64)
+
+
+def solve_wall_losses(
+    analyze: Callable[[FloatArray | None, FloatArray | None], PreChamberResult],
+    *,
+    pre_chamber: WallLossModel | None = None,
+    main_chamber: WallLossModel | None = None,
+) -> PreChamberResult:
+    """Two-volume analysis with wall heat losses that depend on its own result.
+
+    ``analyze(loss_pc, loss_mc)`` runs the analysis with the given loss traces [J/deg]; ``None``
+    stands for no loss. The losses are evaluated from the zone temperatures and the heat release of
+    the last result until the cumulative losses change by less than :data:`WALL_LOSS_TOLERANCE` of the
+    heat release (fixed-point iteration, as for the correlations of the single-zone analysis).
+
+    Raises
+    ------
+    PhysicalBoundsError
+        If the losses do not converge.
+    """
+    result = analyze(None, None)
+    if pre_chamber is None and main_chamber is None:
+        return result
+    theta = result.crank_angle_deg
+    last = [np.zeros_like(theta), np.zeros_like(theta)]
+    for _ in range(MAX_WALL_LOSS_ITERATIONS):
+        new = [zero if model is None else model(result) for model, zero in ((pre_chamber, last[0]), (main_chamber, last[1]))]
+        change = max(float(np.max(np.abs(cumulative_trapezoid(n - o, theta)))) for n, o in zip(new, last))
+        scale = float(trapezoid(np.abs(result.dq_pc_gross_j_per_deg + result.dq_mc_gross_j_per_deg), theta))
+        if change <= WALL_LOSS_TOLERANCE * scale:
+            return result
+        last = new
+        result = analyze(None if pre_chamber is None else new[0], None if main_chamber is None else new[1])
+    raise PhysicalBoundsError(f"The wall heat losses did not converge within {MAX_WALL_LOSS_ITERATIONS} iterations.")
 
 
 def _as_trace(values: ArrayLike, shape: tuple[int, ...], name: str, *, positive: bool) -> FloatArray:
@@ -559,7 +677,7 @@ def analyze_pre_chamber(
         if mixture_pc != mixture_mc:
             raise ValueError(
                 "Burned/unburned composition needs one unburned charge for both volumes "
-                "(mixture_pc == mixture_mc); a separately fuelled pre-chamber is not supported."
+                "(mixture_pc == mixture_mc); use analyze_fuelled_pre_chamber for a pre-chamber with its own fuel supply."
             )
         if max_property_iterations < 1 or not property_tolerance > 0.0:
             raise ValueError("max_property_iterations must be >= 1 and property_tolerance > 0.")
@@ -941,6 +1059,8 @@ class PreChamberMetrics:
         $Q_{pc} / (Q_{pc} + Q_{mc})$ [-].
     pc_ca50_deg, mc_ca10_deg, mc_ca50_deg, mc_ca90_deg : float
         Burn fractions of the pre-chamber and main-chamber heat release [deg ATDC].
+    q_pc_wall_j, q_mc_wall_j : float
+        Wall heat loss of the zones over the window [J], 0 if the analysis has none.
     """
 
     dp_max_pa: float
@@ -960,6 +1080,8 @@ class PreChamberMetrics:
     mc_ca10_deg: float
     mc_ca50_deg: float
     mc_ca90_deg: float
+    q_pc_wall_j: float = 0.0
+    q_mc_wall_j: float = 0.0
 
     def as_dict(self) -> dict[str, float]:
         """Metrics as a plain dictionary (keys as attribute names)."""
@@ -975,7 +1097,7 @@ def pre_chamber_metrics(
     result: PreChamberResult,
     *,
     rpm: float,
-    window_deg: tuple[float, float] = (-40.0, 90.0),
+    window_deg: tuple[float, float] = PRE_CHAMBER_WINDOW_DEG,
 ) -> PreChamberMetrics:
     """Jet timing, transferred mass, and heat-release split from a :class:`PreChamberResult`.
 
@@ -1043,4 +1165,6 @@ def pre_chamber_metrics(
         mc_ca10_deg=mc10,
         mc_ca50_deg=mc50,
         mc_ca90_deg=mc90,
+        q_pc_wall_j=q_pc - cumulative(result.dq_pc_apparent_j_per_deg),
+        q_mc_wall_j=q_mc - cumulative(result.dq_mc_apparent_j_per_deg),
     )
