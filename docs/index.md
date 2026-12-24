@@ -51,7 +51,7 @@ Input is read from ANSYS Forte and CONVERGE cylinder averages and from generic c
 
 ## How far can you trust it?
 
-Every model is verified against closed-form solutions, manufactured solutions, or published reference data. The results were also compared with the published evaluations of ten measured engines:
+Every model is verified against closed-form solutions, manufactured solutions, or published reference data. The results were also compared with the published evaluations of eleven measured engines:
 
 <div class="cb-wide" markdown>
 
@@ -64,6 +64,7 @@ Every model is verified against closed-form solutions, manufactured solutions, o
 | Energy balance above 12 bar IMEP | Three engines, 38 operating points | Closes within its uncertainty (k = 2) at all of them |
 | Energy balance, 2.7 to 14.4 bar IMEP | Six-cylinder diesel engine, 5 loads | Closes within its uncertainty of 7 to 10 % (k = 2) |
 | Energy balance, 4.5 to 12.6 bar IMEP | Marine natural-gas engine, 26 operating points | Closes within its uncertainty of 9 to 11 % (k = 2); gas flow and air flow of the data disagree by up to 15 % |
+| Energy balance, 9 and 14 bar IMEP | Heavy-duty hydrogen engine, 2 operating points | **Does not close:** 9 to 11 % more heat than the fuel contains; the measured flows are doubtful |
 | Energy balance below 9 bar IMEP | Heavy-duty diesel engine, 3 operating points | **Does not close:** 8 to 18 % of the fuel energy is missing |
 
 </div>

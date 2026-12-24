@@ -90,7 +90,7 @@ VARIATIONS = {"fuel flow 3 %": {"fuel": 1.03}, "trapped mass 12 %": {"mass": 1.1
 
 def _hydrocarbons() -> Fuel:
     """The combustible part of the gas; its nitrogen (1 % of the charge) counts in the trapped mass only."""
-    parts = ((Fuel("methane", 1.0, 4.0, 50.0e6), GAS["CH4"]), (Fuel("ethane", 2.0, 6.0, 47.5e6), GAS["C2H6"]),
+    parts = ((Fuel("methane", 1.0, 4.0, 50.0e6, vapor_species="CH4"), GAS["CH4"]), (Fuel("ethane", 2.0, 6.0, 47.5e6), GAS["C2H6"]),
              (Fuel("propane", 3.0, 8.0, 46.35e6), GAS["C3H8"]))
     total = sum(x for _, x in parts)
     return blend_fuels([(fuel, x / total) for fuel, x in parts], "mole", name="hydrocarbons of the natural gas")

@@ -182,8 +182,11 @@ def _mixtures(case: EngineCase) -> tuple[NASAGasMixture, NASAGasMixture | None, 
     if op.lambda_air is None:
         return DRY_AIR, None, "lambda_air not given: dry-air properties, frozen composition."
     residual = " No residual gas is stated; it is neglected." if op.residual_mass_fraction is None else ""
+    missing = ", ".join(op.fuel.gases_without_species)
+    vapor = (f" No vapor_species is set for {missing}, so the unburned charge is taken without this gas. For hydrogen this lowers the "
+             "heat release by several percent.") if missing else ""
     return op.unburned_mixture(), op.burned_mixture(), (
-        f"{op.describe_charge()}: x_b-weighted unburned/burned properties.{residual}"
+        f"{op.describe_charge()}: x_b-weighted unburned/burned properties.{residual}{vapor}"
     )
 
 

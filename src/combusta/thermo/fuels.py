@@ -152,6 +152,16 @@ class Fuel:
         return all(fuel.vapor_species is not None for fuel, _ in self.components)
 
     @property
+    def gases_without_species(self) -> tuple[str, ...]:
+        """Names of the fuels that are gases at ambient conditions but have no ``vapor_species``.
+
+        Hydrogen and hydrocarbons with up to four carbon atoms count as gases. The unburned charge is
+        then taken without their vapor, as for a liquid fuel.
+        """
+        fuels = [fuel for fuel, _ in self.components] or [self]
+        return tuple(f.name for f in fuels if f.vapor_species is None and f.oxygen_atoms == 0.0 and f.carbon_atoms <= 4.0)
+
+    @property
     def molar_mass_kg_per_mol(self) -> float:
         """Fuel molar mass $W_f$ [kg/mol]."""
         return (

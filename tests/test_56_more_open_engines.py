@@ -1,4 +1,4 @@
-"""Four more measured engines, pegging of a single trace, and a heat release that contradicts the fuel energy.
+"""Five more measured engines, pegging of a single trace, and a heat release that contradicts the fuel energy.
 
 The data are excerpts of open data sets (CC BY 4.0, see ``data/open_engines/README.md``).
 """
@@ -17,11 +17,16 @@ import pytest
 
 from combusta import (
     HYDROGEN,
+    ISO_OCTANE,
+    METHANE,
     CycleTrace,
     EngineCase,
+    Fuel,
     MultiCycleTrace,
+    OperatingPoint,
     PeggingSettings,
     SliderCrankGeometry,
+    blend_fuels,
     compute_cycle_metrics,
     compute_imep,
     estimate_compression,
@@ -53,13 +58,17 @@ def trace() -> tuple[np.ndarray, np.ndarray]:
     return table["Crank Angle [deg]"].to_numpy(), table["Pressure [kPa]"].to_numpy() * 1e3
 
 
-@pytest.fixture(scope="module")
-def marine() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("marine_gas_engine", Path(__file__).parents[1] / "examples" / "marine_gas_engine.py")
+def _example(name: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).parents[1] / "examples" / f"{name}.py")
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+@pytest.fixture(scope="module")
+def marine() -> ModuleType:
+    return _example("marine_gas_engine")
 
 
 @pytest.fixture(scope="module")
@@ -121,6 +130,94 @@ class TestMarineGasEngine:
         assert table["offset [kPa], 816 mm"].abs().max() < 1.1
         assert table["offset [kPa], 380 mm"].min() > 5.0
         assert (table["gross IMEP [bar], 816 mm"] / table["gross IMEP [bar], 380 mm"]).between(0.95, 0.96).all()
+
+
+def _independent_release(row: pd.Series, theta: np.ndarray, pressure: np.ndarray, geometry: SliderCrankGeometry) -> tuple[float, float]:
+    """Heat release and Hohenberg loss between spark and 110 deg ATDC as fractions of the fuel energy.
+
+    First Law between two states with the internal energies of the gas species, without the gas model of Combusta.
+    Shomate coefficients: NIST Chemistry WebBook, valid in the range of the two states (795 to 1125 K).
+    """
+    shomate = {"N2": (19.50583, 19.88705, -8.598535, 1.369784, 0.527601, -4.935202, 0.0),
+               "O2": (30.03235, 8.772972, -3.988133, 0.788313, -0.741599, -11.32468, 0.0),
+               "H2": (33.066178, -11.363417, 11.432816, -2.772874, -0.158558, -9.980797, 0.0),
+               "H2O": (30.092, 6.832514, 6.793435, -2.53448, 0.082139, -250.881, -241.8264)}
+    gas = 8.314462618
+
+    def internal_energy(moles: dict[str, float], temperature: float) -> float:
+        t, total = temperature / 1000.0, 0.0
+        for name, n in moles.items():
+            a, b, c, d, e, f, h = shomate[name]
+            total += n * (1000.0 * (a * t + b * t**2 / 2 + c * t**3 / 3 + d * t**4 / 4 - e / t + f - h) - gas * temperature)
+        return total
+
+    cycles = row["speed [rpm]"] * 30.0
+    fuel, air = row["fuel flow [kg/h]"] / cycles / 2.016e-3, row["air flow [kg/h]"] / cycles / 28.85e-3
+    fresh = {"H2": fuel, "O2": air / 4.773, "N2": air * 3.773 / 4.773, "H2O": 0.0}
+    burned = {"H2": 0.0, "O2": fresh["O2"] - fuel / 2.0, "N2": fresh["N2"], "H2O": fuel}
+    before = {k: fresh[k] + 0.03 * burned[k] for k in fresh}  # 3 % residual gas
+    after = {k: 1.03 * burned[k] for k in fresh}
+    volume = geometry.evaluate(theta).volume_m3
+    first, last = np.searchsorted(theta, [-row["spark timing [deg BTDC]"], 110.0])
+    part = slice(first, last + 1)
+    p, v = pressure[part], volume[part]
+    moles = np.interp(theta[part], [row["CA10 [deg]"], row["CA90 [deg]"]], [sum(before.values()), sum(after.values())])
+    temperature = p * v / (moles * gas)
+    area = 4.0 * v / geometry.bore_m + 2.0 * np.pi / 4.0 * geometry.bore_m**2
+    film = 130.0 * v**-0.06 * (p / 1e5) ** 0.8 * temperature**-0.4 * (2.0 * geometry.stroke_m * row["speed [rpm]"] / 60.0 + 1.4) ** 0.8
+    loss = np.trapezoid(film * area * (temperature - row["wall temperature [degC]"] - 273.15), theta[part]) / (6.0 * row["speed [rpm]"])
+    change = internal_energy(after, temperature[-1]) - internal_energy(before, temperature[0]) + np.trapezoid(p, v)
+    energy = fuel * 241826.0
+    return float(change / energy), float(loss / energy)
+
+
+@pytest.fixture(scope="module")
+def hydrogen_engine() -> tuple[ModuleType, pd.DataFrame, pd.DataFrame]:
+    module = _example("hydrogen_engine")
+    return module, pd.read_csv(module.EXCERPT / "points.csv", index_col="point"), pd.read_csv(module.EXCERPT / "pressure.csv", index_col=0)
+
+
+@pytest.mark.strict_audit
+class TestHeavyDutyHydrogenEngine:
+    """Panesar (2026): direct injection of hydrogen, 1800 rev/min; two points with pressure, six with flows."""
+
+    def test_published_imep(self, hydrogen_engine) -> None:
+        module, points, traces = hydrogen_engine
+        table = module.balance_table(points, traces)
+        assert table["gross IMEP [bar]"].to_numpy() == pytest.approx(table["published IMEP [bar]"].to_numpy(), rel=0.005)
+
+    def test_more_heat_than_the_fuel_contains(self, hydrogen_engine) -> None:
+        """The documentation states that the balance does not close; an independent First Law gives the same."""
+        module, points, traces = hydrogen_engine
+        table = module.balance_table(points, traces).set_index("point")
+        assert table["heat release, Hohenberg [%]"].between(108.0, 112.0).all()
+        for name in traces:
+            released, loss = _independent_release(points.loc[name], traces.index.to_numpy(), traces[name].to_numpy() * 1e5, module.GEOMETRY)
+            assert 100.0 * released == pytest.approx(table.loc[name, "heat release, no wall loss [%]"], abs=1.0)
+            assert 100.0 * (released + loss) == pytest.approx(table.loc[name, "heat release, Hohenberg [%]"], abs=1.0)
+
+    def test_flows_and_exhaust_gas_disagree(self, hydrogen_engine) -> None:
+        module, points, _ = hydrogen_engine
+        table = module.flow_table(points)
+        assert table["fuel flow that would agree / measured"].between(1.04, 1.16).all()
+        # λ = 2: 0.5 mol O2 is left per mol of hydrogen in 4.773 - 0.5 mol of dry exhaust gas.
+        assert module.excess_air(0.5 / 4.273) == pytest.approx(2.0, rel=1e-9)
+
+    def test_gas_without_species_is_named(self, hydrogen_engine) -> None:
+        """Hydrogen defined by hand without its gas species loses several percent of the heat release; the notes say so."""
+        module, points, traces = hydrogen_engine
+        name = traces.columns[0]
+        row, theta, pressure = points.loc[name], traces.index.to_numpy(), traces[name].to_numpy() * 1e5
+        bare = Fuel("own hydrogen", 0.0, 2.0, HYDROGEN.lhv_j_per_kg)
+        fuel, air = row["fuel flow [kg/h]"], row["air flow [kg/h]"]
+        cases = [EngineCase(name="H2", source="test_bench", geometry=module.GEOMETRY, trace=CycleTrace(theta, pressure), operating_point=OperatingPoint(
+            rpm=1800.0, fuel=f, lambda_air=3.0, trapped_mass_kg=(fuel + air) / 54000.0, fuel_mass_per_cycle_kg=fuel / 54000.0)) for f in (HYDROGEN, bare)]
+        known, unknown = (compute_cycle_metrics(case, combustion_window_deg=(-11.5, 110.0)) for case in cases)
+        assert 0.03 < known.values["heat_release_fraction"] - unknown.values["heat_release_fraction"] < 0.05
+        assert not any("vapor_species" in note for note in known.notes)
+        assert any("No vapor_species is set for own hydrogen" in note for note in unknown.notes)
+        assert ISO_OCTANE.gases_without_species == METHANE.gases_without_species == ()
+        assert blend_fuels([(METHANE, 0.9), (Fuel("ethane", 2.0, 6.0, 47.5e6), 0.1)], "mole").gases_without_species == ("ethane",)
 
 
 @pytest.mark.strict_audit
