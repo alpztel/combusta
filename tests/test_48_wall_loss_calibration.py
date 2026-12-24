@@ -92,10 +92,23 @@ class TestKnownFactor:
         assert result.scatter < 1e-3 and max(abs(p.residual) for p in result.points) < 1e-4
         assert result.warnings == ()
 
+    def test_traced_temperature_is_used_as_in_the_analysis(self) -> None:
+        """The factor closes the balance of the case as every other analysis sees it."""
+        case = _case(1.4)
+        cycle = manufactured_cycle("t", GEOM, HYDROGEN, lambda_air=2.0, rpm=2000.0, combustion_efficiency=0.97,
+                                   wall_heat_transfer=replace(HOHENBERG, multiplier=1.4), wall_temperature_k=450.0).case
+        assert cycle.trace.temperature_k is not None
+        case = replace(case, trace=replace(case.trace, temperature_k=1.02 * cycle.trace.temperature_k))
+        result = calibrate_wall_heat_transfer(case, uncertainty=INPUTS)
+        metrics = compute_cycle_metrics(replace(case, wall_heat_transfer=result.wall_heat_transfer()))
+        assert metrics["heat_release_fraction"] == pytest.approx(0.97, abs=1e-5)
+        assert "trapped_mass" not in result.points[0].contributions and any("traced gas temperature" in n for n in result.notes)
+
     def test_factor_already_set_is_ignored(self, point: EngineCase) -> None:
         """The result refers to the published constants, not to an earlier calibration."""
         again = replace(point, wall_heat_transfer=replace(HOHENBERG, multiplier=1.7, origin="an earlier fit"))
         assert calibrate_wall_heat_transfer(again).multiplier == pytest.approx(1.4, rel=1e-3)
+        assert calibrate_wall_heat_transfer([again, point]).multiplier == pytest.approx(1.4, rel=1e-3)
 
     def test_calibrated_case_releases_the_converted_fuel_energy(self, point: EngineCase) -> None:
         model = calibrate_wall_heat_transfer(point).wall_heat_transfer()
@@ -127,6 +140,35 @@ class TestSeveralPoints:
         warnings = calibrate_wall_heat_transfer(engine, uncertainty=small).warnings
         assert any("load 0" in w and "One factor does not describe" in w for w in warnings)
 
+    def test_common_errors_do_not_hide_a_trend_with_the_load(self, engine: list[EngineCase]) -> None:
+        """Common errors shift every point alike. They widen u(C), but must not excuse the residuals."""
+        result = calibrate_wall_heat_transfer(engine, uncertainty=INPUTS)
+        first = result.points[0]
+        assert abs(first.residual) < 2.0 * first.sensitivity * first.standard_uncertainty  # the naive comparison sees nothing
+        assert first.residual > 2.0 * first.residual_uncertainty
+        assert any("load 0" in w and "One factor does not describe" in w for w in result.warnings)
+        unknown = calibrate_wall_heat_transfer(engine)
+        assert any("cannot show whether one factor describes" in w for w in unknown.warnings)
+
+    @pytest.mark.parametrize("shared", [True, False])
+    def test_residual_uncertainty_against_perturbed_fits(self, shared: bool) -> None:
+        """Refit with each error applied to all points at once, or to one point after the other.
+
+        The points have one factor: the formula leaves out terms proportional to the residual itself.
+        """
+        cases = [_case(1.4, p_ivc=p, rpm=n) for p, n in LOADS]
+        sources = ("trapped_mass", "gain")
+        only = CalibrationUncertainty(trapped_mass_relative=0.02, pressure=PressureMeasurementUncertainty(gain_relative=0.005))
+        nominal = calibrate_wall_heat_transfer(cases, uncertainty=only, shared_errors=sources if shared else ())
+        variance = np.zeros(3)
+        for source in sources:
+            for group in ([{0, 1, 2}] if shared else [{0}, {1}, {2}]):
+                fits = [calibrate_wall_heat_transfer([_perturbed(c, **{source: sign}) if i in group else c for i, c in enumerate(cases)])
+                        for sign in (1.0, -1.0)]
+                variance += np.array([(a.residual - b.residual) / 2.0 for a, b in zip(fits[0].points, fits[1].points)]) ** 2
+        found = np.array([p.residual_uncertainty for p in nominal.points])
+        np.testing.assert_allclose(found, np.sqrt(variance), rtol=0.05, atol=2e-5)
+
     def test_shared_and_independent_errors(self, engine: list[EngineCase]) -> None:
         shared = calibrate_wall_heat_transfer(engine, uncertainty=INPUTS)
         independent = calibrate_wall_heat_transfer(engine, uncertainty=INPUTS, shared_errors=())
@@ -150,7 +192,8 @@ class TestUncertainty:
         only = CalibrationUncertainty(fuel_mass_relative=0.01, combustion_efficiency=0.005)
         p = calibrate_wall_heat_transfer(point, uncertainty=only).points[0]
         assert p.contributions == pytest.approx({"fuel_mass": 0.0097 / p.sensitivity, "combustion_efficiency": 0.005 / p.sensitivity})
-        assert p.residual_uncertainty == pytest.approx(math.hypot(0.0097, 0.005))
+        assert p.sensitivity * p.standard_uncertainty == pytest.approx(math.hypot(0.0097, 0.005))
+        assert math.isnan(p.residual_uncertainty)
 
     @pytest.mark.parametrize("source", ["trapped_mass", "offset", "gain", "tdc", "wall_temperature"])
     def test_each_input_against_a_repeated_fit(self, point: EngineCase, source: str) -> None:
@@ -263,7 +306,7 @@ class TestFilesAndCommand:
     def test_command_writes_a_table_that_a_case_file_accepts(self, engine: list[EngineCase], tmp_path: Path, capsys) -> None:
         paths = [self._write(c, tmp_path / f"case{i}") for i, c in enumerate(engine)]
         out = tmp_path / "out"
-        assert main(["calibrate", *map(str, paths), "--fuel-mass", "0.01", "--out", str(out)]) == 0
+        assert main(["calibrate", *map(str, paths), "--fuel-mass-uncertainty", "0.01", "--out", str(out)]) == 0
         assert "Factor 1.4" in capsys.readouterr().out
         report = (out / "calibration_report.md").read_text(encoding="utf-8")
         assert "synthetic verification data" in report and "Transducer gain" in report and "Trapped mass" not in report
@@ -286,6 +329,11 @@ class TestFilesAndCommand:
         assert main(["calibrate", str(path), "--out", str(out)]) == 0
         assert not table.exists() and "no [wall_heat_transfer] table was written" in capsys.readouterr().out
         assert "was not written as a table" in (out / "calibration_report.md").read_text(encoding="utf-8")
+
+    def test_a_value_is_not_taken_for_an_uncertainty(self, capsys) -> None:
+        with pytest.raises(SystemExit):
+            main(["calibrate", "case", "--wall-temperature", "400"])
+        assert "unrecognized arguments: --wall-temperature" in capsys.readouterr().err
 
     def test_origin(self, tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="origin"):

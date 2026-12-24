@@ -1379,10 +1379,7 @@ def write_calibration_report(
     case_paths: Sequence[str | Path],
     out_dir: str | Path,
     *,
-    fuel_mass_relative: float = 0.0,
-    trapped_mass_relative: float = 0.0,
-    combustion_efficiency: float = 0.0,
-    wall_temperature_k: float = 0.0,
+    uncertainty: CalibrationUncertainty | None = None,
     shared_errors: Collection[str] = tuple(CALIBRATION_SOURCES),
     accept_implausible: bool = False,
     combustion_window_deg: tuple[float, float] = (-40.0, 90.0),
@@ -1390,18 +1387,16 @@ def write_calibration_report(
 ) -> CalibrationReport:
     """Calibrate the wall heat-transfer correlation of case files and write its table.
 
-    The correlation comes from the ``[wall_heat_transfer]`` tables, the pressure
-    uncertainties from the ``[measurement]`` tables, and the other standard uncertainties from
-    the arguments (see :class:`combusta.calibration.CalibrationUncertainty`). The factor is
+    The correlation comes from the ``[wall_heat_transfer]`` tables. ``uncertainty`` holds the
+    standard uncertainties for all cases; the ``[measurement]`` table of a case, if it has
+    one, replaces the pressure part. The factor is
     written to ``wall_heat_transfer.toml`` with its origin; the case files are not changed. An
     implausible factor is reported but not written unless ``accept_implausible`` is set; a
     table of an earlier run in ``out_dir`` is then removed.
     """
     loaded = tuple(load_case(p) for p in case_paths)
-    inputs = [CalibrationUncertainty(
-        fuel_mass_relative=fuel_mass_relative, trapped_mass_relative=trapped_mass_relative,
-        combustion_efficiency=combustion_efficiency, wall_temperature_k=wall_temperature_k,
-        pressure=item.measurement or PressureMeasurementUncertainty()) for item in loaded]
+    common = uncertainty or CalibrationUncertainty()
+    inputs = [replace(common, pressure=item.measurement or common.pressure) for item in loaded]
     result = calibrate_wall_heat_transfer(
         [item.case for item in loaded], uncertainty=inputs, shared_errors=shared_errors,
         combustion_window_deg=combustion_window_deg, gross_window_deg=gross_window_deg)
@@ -1428,7 +1423,8 @@ def write_calibration_report(
         lines += ["## Findings", ""] + [f"- {w}" for w in result.warnings] + [""]
     lines += ["## Cases", "", *_provenance_table(loaded), "", "## Energy balance", "", result.to_markdown(), "",
               "The factor of a point closes its own balance; the residual is what stays open with the common factor "
-              "(positive: energy is missing). Percentages refer to the fuel energy.", ""]
+              "(positive: energy is missing). Its uncertainty leaves out the part of the common errors that the fit absorbs. "
+              "Percentages refer to the fuel energy.", ""]
     stated = [s for s in CALIBRATION_SOURCES if any(s in p.contributions for p in result.points)]
     if stated:
         lines += ["## Uncertainty of the factors", "",

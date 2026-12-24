@@ -138,9 +138,15 @@ An input error that changes the converted fuel energy by $`\delta_E`$ and the he
 u^2(C) = \sum_{k\,\mathrm{shared}} \Big(\sum_i w_i c_{i,k}\Big)^2 + \sum_{k\,\mathrm{independent}} \sum_i (w_i c_{i,k})^2
 ```
 
-All sources are shared by default. The standard deviation of the single factors is reported separately. Le Guen et al. (2018) found that simple correlations cannot cover a whole engine map with one set of constants when they are calibrated on the compression stroke, and the [measured points](validation.md#energy-balance) need factors from 0.4 to 2.2. A common factor therefore holds at most for the load range of its data. Factors outside 0.5 to 2 (a Combusta heuristic) are reported and not applied by default.
+All sources are shared by default. The fit absorbs the common part of these errors, so a residual $`r_i = s_i (C_i - C)`$ is known better than the balance of its point:
 
-The fit assigns *every* missing joule to the wall. Blow-by, crevices, and errors of the compression ratio, the heating value, or the gas properties are hidden in the factor and are not part of its uncertainty. On a manufactured hydrogen cycle, a compression ratio of 13 instead of 12 raises the factor from 1.40 to 1.49 while the balance still closes. The method is verified on manufactured cycles only: how well a fitted factor predicts a measured point that was not used in the fit has not been tested.
+```math
+u^2(r_i) = s_i^2 \Big[\sum_{k\,\mathrm{shared}} \Big(c_{i,k} - \sum_j w_j c_{j,k}\Big)^2 + \sum_{k\,\mathrm{independent}} \sum_j \big((\delta_{ij} - w_j)\,c_{j,k}\big)^2\Big]
+```
+
+A residual above twice this value is reported: one factor does not describe the points. The standard deviation of the single factors is reported separately. Le Guen et al. (2018) found that simple correlations cannot cover a whole engine map with one set of constants when they are calibrated on the compression stroke, and the [measured points](validation.md#energy-balance) need factors from 0.4 to 2.2. A common factor therefore holds at most for the load range of its data. Factors outside 0.5 to 2 (a Combusta heuristic) are reported and not applied by default.
+
+The fit assigns *every* missing joule to the wall. Blow-by, crevices, and errors of the compression ratio, the heating value, the air-excess ratio, or the gas properties are hidden in the factor and are not part of its uncertainty. On a manufactured hydrogen cycle, a compression ratio of 13 instead of 12 raises the factor from 1.40 to 1.49 while the balance still closes. The method is verified on manufactured cycles only: how well a fitted factor predicts a measured point that was not used in the fit has not been tested.
 
 ## 5. Cycle metrics
 

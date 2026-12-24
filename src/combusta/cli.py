@@ -39,7 +39,7 @@ import glob
 from pathlib import Path
 import sys
 
-from combusta.calibration import CALIBRATION_SOURCES
+from combusta.calibration import CALIBRATION_SOURCES, CalibrationUncertainty
 from combusta.exceptions import CombustaError
 
 
@@ -208,8 +208,9 @@ def _calibrate(args: argparse.Namespace) -> int:
 
     report = write_calibration_report(
         args.cases, args.out,
-        fuel_mass_relative=args.fuel_mass, trapped_mass_relative=args.trapped_mass,
-        combustion_efficiency=args.combustion_efficiency, wall_temperature_k=args.wall_temperature,
+        uncertainty=CalibrationUncertainty(
+            fuel_mass_relative=args.fuel_mass_uncertainty, trapped_mass_relative=args.trapped_mass_uncertainty,
+            combustion_efficiency=args.combustion_efficiency_uncertainty, wall_temperature_k=args.wall_temperature_uncertainty),
         shared_errors=() if args.independent_errors else tuple(CALIBRATION_SOURCES),
         accept_implausible=args.accept_implausible,
         combustion_window_deg=(float(args.combustion_window[0]), float(args.combustion_window[1])),
@@ -351,16 +352,19 @@ def build_parser() -> argparse.ArgumentParser:
     _add_figure_format(p_c)
     p_c.set_defaults(func=_multicycle)
 
-    p_k = sub.add_parser("calibrate", help="Fit the wall heat loss to the fuel energy of one or more cases.")
+    p_k = sub.add_parser("calibrate", allow_abbrev=False,  # --wall-temperature must not mean its uncertainty
+                         help="Fit the wall heat loss to the fuel energy of one or more cases.")
     p_k.add_argument("cases", nargs="+", type=Path,
                      help="case.toml files or directories with a [wall_heat_transfer] table; points of one engine.")
     p_k.add_argument("--out", type=Path, default=Path("combusta_calibration"), help="Output directory.")
-    p_k.add_argument("--fuel-mass", type=float, default=0.0, metavar="U", help="Relative standard uncertainty of the fuel mass [-].")
-    p_k.add_argument("--trapped-mass", type=float, default=0.0, metavar="U",
+    p_k.add_argument("--fuel-mass-uncertainty", type=float, default=0.0, metavar="U",
+                     help="Relative standard uncertainty of the fuel mass [-].")
+    p_k.add_argument("--trapped-mass-uncertainty", type=float, default=0.0, metavar="U",
                      help="Relative standard uncertainty of the trapped mass [-].")
-    p_k.add_argument("--combustion-efficiency", type=float, default=0.0, metavar="U",
+    p_k.add_argument("--combustion-efficiency-uncertainty", type=float, default=0.0, metavar="U",
                      help="Absolute standard uncertainty of the combustion efficiency [-].")
-    p_k.add_argument("--wall-temperature", type=float, default=0.0, metavar="K", help="Standard uncertainty of the wall temperature [K].")
+    p_k.add_argument("--wall-temperature-uncertainty", type=float, default=0.0, metavar="K",
+                     help="Standard uncertainty of the wall temperature [K].")
     p_k.add_argument("--independent-errors", action="store_true",
                      help="Treat all input errors as independent between the points (default: common to all points).")
     p_k.add_argument("--accept-implausible", action="store_true", help="Write the table even if the factor is implausible.")

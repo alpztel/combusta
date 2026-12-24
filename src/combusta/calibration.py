@@ -32,10 +32,20 @@ A shared source is one error that acts on all points, such as the gain of one tr
 does not average out, so all sources are shared by default. The weights are treated as
 constants.
 
+The fit also absorbs the common part of the input errors, so a residual $r_i = s_i (C_i - C)$ is
+better known than the balance of its point:
+
+$$u^2(r_i) = s_i^2 \\Big[\\sum_{k\\,\\mathrm{shared}} \\Big(c_{i,k} - \\sum_j w_j c_{j,k}\\Big)^2
+  + \\sum_{k\\,\\mathrm{independent}} \\sum_j \\big((\\delta_{ij} - w_j)\\, c_{j,k}\\big)^2\\Big] .$$
+
+Terms proportional to the residual itself (from changes of $w_i$ and $s_i$) are left out. A
+residual well above this value shows that one factor does not describe the points. Comparing it
+with the uncertainty of the balance instead would hide a trend of the factor with the load.
+
 The fit assigns *every* missing joule to the wall. Blow-by, crevices, a wrong compression
 ratio, or a wrong combustion loss change the factor and are not visible in it; none of them is
-part of the stated uncertainty. Simple correlations do not describe a whole engine map with one
-set of constants (Le Guen et al., 2018), so the scatter of the single factors is reported next
+part of the stated uncertainty. Calibrated on the compression stroke, simple correlations did not
+cover a whole engine map with one set of constants (Le Guen et al., 2018), so the scatter of the single factors is reported next
 to the uncertainty from the inputs, and the result carries the load range of its data.
 """
 
@@ -115,8 +125,9 @@ class CalibrationUncertainty:
             if not (math.isfinite(value) and value >= 0.0):
                 raise PhysicalBoundsError(f"{name} must be finite and >= 0, got {value}.")
         for name in ("fuel_mass_relative", "trapped_mass_relative", "combustion_efficiency"):
-            if getattr(self, name) >= 0.5:
-                raise PhysicalBoundsError(f"{name} must be below 0.5.")
+            value = getattr(self, name)
+            if value >= 0.5:
+                raise PhysicalBoundsError(f"{name} is a standard uncertainty and must be below 0.5, got {value}.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +160,9 @@ class CalibrationPoint:
         $w_i$ in the common factor [-].
     residual : float
         $r_i = \\eta_c - Q_g(C) / E$ with the common factor [-]; positive if energy is missing.
+    residual_uncertainty : float
+        Standard uncertainty of the residual after the fit [-]; ``nan`` for a single point or
+        without stated uncertainties.
     """
 
     case_name: str
@@ -165,16 +179,12 @@ class CalibrationPoint:
     sensitivity: float
     weight: float
     residual: float
+    residual_uncertainty: float
 
     @property
     def standard_uncertainty(self) -> float:
         """Standard uncertainty of ``multiplier`` from the stated inputs; ``nan`` if none is stated."""
         return math.hypot(*self.contributions.values()) if self.contributions else math.nan
-
-    @property
-    def residual_uncertainty(self) -> float:
-        """Standard uncertainty of the energy balance at a fixed factor [-]; ``nan`` if none is stated."""
-        return self.sensitivity * self.standard_uncertainty
 
 
 @dataclass(frozen=True, slots=True)
@@ -291,8 +301,8 @@ def _common_model(cases: Sequence[EngineCase]) -> WallHeatTransfer:
     return models[0]
 
 
-def _prepared(case: EngineCase) -> EngineCase:
-    """The case with what the balance needs, and with a temperature that follows the pressure."""
+def _check_case(case: EngineCase) -> None:
+    """Refuse a case whose energy balance cannot be formed."""
     if case.trace.wall_heat_loss_j_per_deg is not None:
         raise ValueError(f"{case.name}: the trace has a wall heat loss, which takes precedence over a correlation. "
                          "Remove it to calibrate a correlation.")
@@ -300,16 +310,13 @@ def _prepared(case: EngineCase) -> EngineCase:
         raise ValueError(f"{case.name}: wall_temperature_k is required.")
     if case.operating_point.fuel_mass_per_cycle_kg is None:
         raise ValueError(f"{case.name}: fuel_mass_per_cycle_kg is required.")
-    if case.trace.temperature_k is not None and case.operating_point.trapped_mass_kg is not None:
-        return replace(case, trace=replace(case.trace, temperature_k=None))
-    return case
 
 
 def _calibrate_point(
     case: EngineCase, model: WallHeatTransfer, inputs: CalibrationUncertainty, settings: Mapping[str, object],
 ) -> tuple[CalibrationPoint, Callable[[float], float]]:
     """Balance of one point (weight and residual still open) and its $Q_g(C)/E$."""
-    case = _prepared(case)
+    _check_case(case)
     energy = case.operating_point.fuel_energy_per_cycle_j
 
     def metrics(factor: float, varied: EngineCase = case) -> Mapping[str, float]:
@@ -353,7 +360,7 @@ def _calibrate_point(
     if inputs.combustion_efficiency > 0.0:
         changes["combustion_efficiency"] = inputs.combustion_efficiency
     trapped = op.trapped_mass_kg
-    if inputs.trapped_mass_relative > 0.0 and trapped is not None:
+    if inputs.trapped_mass_relative > 0.0 and trapped is not None and case.trace.temperature_k is None:
         changes["trapped_mass"] = -heat_release_change(lambda sign: replace(
             case, operating_point=replace(op, trapped_mass_kg=trapped * (1.0 + sign * inputs.trapped_mass_relative))))
     pressure = replace(inputs.pressure, noise_pa=0.0, thermal_shock=None)
@@ -372,7 +379,7 @@ def _calibrate_point(
         fuel_energy_j=energy, combustion_efficiency=efficiency, released_without_loss=bare,
         wall_loss=fitted["wall_heat_loss"] / energy, multiplier=factor,
         contributions={k: changes[k] / slope for k in CALIBRATION_SOURCES if k in changes},
-        sensitivity=slope, weight=1.0, residual=0.0,
+        sensitivity=slope, weight=1.0, residual=0.0, residual_uncertainty=math.nan,
     ), released
 
 
@@ -383,6 +390,16 @@ def _combined_uncertainty(points: Sequence[CalibrationPoint], shared: Collection
         stated = stated or bool(parts)
         variance += sum(parts) ** 2 if source in shared else sum(c**2 for c in parts)
     return math.sqrt(variance) if stated else math.nan
+
+
+def _residual_uncertainty(points: Sequence[CalibrationPoint], index: int, shared: Collection[str]) -> float:
+    """Standard uncertainty of the residual of one point after the fit [-]."""
+    variance, stated = 0.0, False
+    for source in CALIBRATION_SOURCES:
+        parts = [(float(j == index) - p.weight) * p.contributions[source] for j, p in enumerate(points) if source in p.contributions]
+        stated = stated or bool(parts)
+        variance += sum(parts) ** 2 if source in shared else sum(c**2 for c in parts)
+    return points[index].sensitivity * math.sqrt(variance) if stated and len(points) > 1 else math.nan
 
 
 def _findings(cases: Sequence[EngineCase], points: Sequence[CalibrationPoint], multiplier: float) -> list[str]:
@@ -398,6 +415,8 @@ def _findings(cases: Sequence[EngineCase], points: Sequence[CalibrationPoint], m
     if open_balance:
         out.append(f"With the common factor, the energy balance stays open by more than {RESIDUAL_COVERAGE_FACTOR:g} standard "
                    f"uncertainties: {', '.join(open_balance)}. One factor does not describe these points.")
+    elif len(points) > 1 and not all(math.isfinite(p.residual_uncertainty) for p in points):
+        out.append("No input uncertainty is stated, so the residuals cannot show whether one factor describes the points.")
     if any(c.geometry != cases[0].geometry for c in cases):
         out.append("The cases have different geometries; a factor belongs to one engine.")
     if len({p.fuel_name for p in points}) > 1:
@@ -407,7 +426,8 @@ def _findings(cases: Sequence[EngineCase], points: Sequence[CalibrationPoint], m
 
 def _notes(cases: Sequence[EngineCase], points: Sequence[CalibrationPoint], inputs: Sequence[CalibrationUncertainty]) -> list[str]:
     notes = ["The fit assigns all energy that is missing in the balance to the wall. Blow-by, crevices, and errors of the "
-             "compression ratio, the heating value, and the gas properties change the factor and are not part of its uncertainty."]
+             "compression ratio, the heating value, the air-excess ratio, and the gas properties change the factor and are not part of "
+             "its uncertainty."]
     if len(points) == 1:
         notes.append("Fitted to a single point: the balance closes by construction and shows no other error.")
     unstated = [label.lower() if label != "TDC phasing" else label for source, label in CALIBRATION_SOURCES.items()
@@ -417,8 +437,8 @@ def _notes(cases: Sequence[EngineCase], points: Sequence[CalibrationPoint], inpu
                      "The uncertainty of the factor does not include them.")
     if any(u.pressure.noise_pa > 0.0 or u.pressure.thermal_shock is not None for u in inputs):
         notes.append("Sample noise and thermal shock of the pressure measurement are not propagated into the factor.")
-    if any(c.trace.temperature_k is not None and c.operating_point.trapped_mass_kg is not None for c in cases):
-        notes.append("Traced temperatures replaced by the ideal-gas law with the trapped mass.")
+    if any(c.trace.temperature_k is not None for c in cases):
+        notes.append("The factor is fitted with the traced gas temperature, on which the stated trapped mass has no effect.")
     return notes
 
 
@@ -479,6 +499,7 @@ def calibrate_wall_heat_transfer(
     multiplier = float(np.dot(weights, [p.multiplier for p, _ in single]))
     points = tuple(replace(p, weight=float(w), residual=p.combustion_efficiency - released(multiplier) if len(single) > 1 else 0.0)
                    for (p, released), w in zip(single, weights))
+    points = tuple(replace(p, residual_uncertainty=_residual_uncertainty(points, i, shared_errors)) for i, p in enumerate(points))
     u = _combined_uncertainty(points, shared_errors)
     scatter = float(np.std([p.multiplier for p in points], ddof=1)) if len(points) > 1 else math.nan
 

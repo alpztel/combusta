@@ -110,7 +110,7 @@ The report gives the pegging offsets, the statistics of every metric, the number
 `calibrate` finds the factor on the Woschni or Hohenberg correlation that closes the energy balance of one or more operating points of one engine ([Section 4](theory.md#4-wall-heat-transfer)):
 
 ```bash
-combusta calibrate load_3bar load_8bar load_15bar --fuel-mass 0.01 --trapped-mass 0.03 --combustion-efficiency 0.005 --wall-temperature 30 --out calibration
+combusta calibrate load_3bar load_8bar load_15bar --fuel-mass-uncertainty 0.01 --trapped-mass-uncertainty 0.03 --combustion-efficiency-uncertainty 0.005 --wall-temperature-uncertainty 30 --out calibration
 ```
 
 Every case needs a `[wall_heat_transfer]` table with the correlation, the fuel mass, the wall temperature, and a combustion efficiency: from `[emissions_kg_per_cycle]` or `[emissions_ppm]`, or as `combustion_efficiency` (a fraction) in `[scalars]`. It is never assumed to be 1. The options are standard uncertainties; those of the pressure come from `[measurement]`. The values above are illustrative. Input errors count as common to all points unless `--independent-errors` is given.
