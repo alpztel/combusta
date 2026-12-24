@@ -14,6 +14,7 @@ from types import ModuleType
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.integrate import trapezoid
 
 from combusta import (
     HYDROGEN,
@@ -165,8 +166,8 @@ def _independent_release(row: pd.Series, theta: np.ndarray, pressure: np.ndarray
     temperature = p * v / (moles * gas)
     area = 4.0 * v / geometry.bore_m + 2.0 * np.pi / 4.0 * geometry.bore_m**2
     film = 130.0 * v**-0.06 * (p / 1e5) ** 0.8 * temperature**-0.4 * (2.0 * geometry.stroke_m * row["speed [rpm]"] / 60.0 + 1.4) ** 0.8
-    loss = np.trapezoid(film * area * (temperature - row["wall temperature [degC]"] - 273.15), theta[part]) / (6.0 * row["speed [rpm]"])
-    change = internal_energy(after, temperature[-1]) - internal_energy(before, temperature[0]) + np.trapezoid(p, v)
+    loss = trapezoid(film * area * (temperature - row["wall temperature [degC]"] - 273.15), theta[part]) / (6.0 * row["speed [rpm]"])
+    change = internal_energy(after, temperature[-1]) - internal_energy(before, temperature[0]) + trapezoid(p, v)
     energy = fuel * 241826.0
     return float(change / energy), float(loss / energy)
 

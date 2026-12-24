@@ -20,6 +20,7 @@ from numpy.typing import NDArray
 from open_data import DataFile, _provide  # pyrefly: ignore[missing-import]
 from open_engine_data import read_xlsx  # pyrefly: ignore[missing-import]
 import pandas as pd
+from scipy.integrate import trapezoid
 
 from combusta import (
     DIESEL_SURROGATE,
@@ -254,7 +255,7 @@ def kansas_point(root: Path, shift: float) -> dict[str, float]:
         trace=CycleTrace(theta + shift, pressure))
     metrics = compute_cycle_metrics(case, combustion_window_deg=(-9.6 + shift, 120.0))
     closed = (theta + shift >= -122.0) & (theta + shift <= 144.0)
-    work = np.trapezoid(pressure[closed], KANSAS_GEOMETRY.evaluate(theta[closed] + shift).volume_m3)
+    work = trapezoid(pressure[closed], KANSAS_GEOMETRY.evaluate(theta[closed] + shift).volume_m3)
     return {"shift [deg]": shift, "closed-cycle work [J]": float(work), "heat release / fuel energy [%]": 100 * metrics.values["heat_release_fraction"],
             "wall loss / fuel energy [%]": 100 * metrics.values["wall_heat_loss"] / case.operating_point.fuel_energy_per_cycle_j}
 
