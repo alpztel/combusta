@@ -1,6 +1,6 @@
 # Excerpts of measured engine data
 
-These files are excerpts of open data sets, used by `tests/test_43_measured_engine_data.py`, `tests/test_44_cfr_engine_data.py`, and `tests/test_45_energy_balance.py`. They are published by their authors under the [Creative Commons Attribution 4.0 International licence](https://creativecommons.org/licenses/by/4.0/) and stay under that licence; the MIT licence of Combusta does not apply to them. The authors have not reviewed or endorsed Combusta.
+These files are excerpts of open data sets, used by `tests/test_43_measured_engine_data.py`, `tests/test_44_cfr_engine_data.py`, and `tests/test_45_energy_balance.py`. The [tutorial with measured recordings](../../../docs/tutorial-measured-data.md) downloads `cfr_fired` and `tno_diesel`. They are published by their authors under the [Creative Commons Attribution 4.0 International licence](https://creativecommons.org/licenses/by/4.0/) and stay under that licence; the MIT licence of Combusta does not apply to them. The authors have not reviewed or endorsed Combusta.
 
 | Folder | Source | Excerpt and changes |
 | :--- | :--- | :--- |
