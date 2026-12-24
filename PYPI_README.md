@@ -9,7 +9,7 @@ Combusta is a Python library for the analysis of internal combustion engine cycl
 - First-Law heat release with temperature- and composition-dependent gas properties (NASA polynomials), including the change of the gas constant during hydrogen combustion.
 - Wall heat loss from a traced value or from the Woschni or Hohenberg correlation.
 - Cycle metrics: IMEP, indicated efficiency, burn angles (CA10/50/90), pressure-rise rate, emissions, combustion efficiency.
-- Case comparison with a significance test against numerical and measurement uncertainty; comparison at matched CA50 or at MBT timing, with the MBT-timing uncertainty propagated.
+- Case comparison with a significance test against numerical and measurement uncertainty; comparison at matched CA50 or at MBT timing, with the MBT-timing and measurement uncertainty propagated.
 - Two-volume pre-chamber analysis with orifice flow and burned/unburned composition in both volumes.
 - Recordings of many cycles: pressure pegging, COV and lowest normalized value of IMEP, uncertainty of the mean of correlated cycles, misfire classification.
 - Readers for ANSYS Forte and CONVERGE cylinder averages and for generic crank-angle tables.

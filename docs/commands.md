@@ -46,6 +46,12 @@ combusta matched open/*/ prechamber/*/ --mbt --out matched_mbt
 
 Wildcard patterns such as `open/*/` also work in PowerShell and `cmd`, which pass them on unexpanded: Combusta expands them itself. Metrics are interpolated within each sweep (no extrapolation); the MBT timing comes from a quadratic fit of gross IMEP around the sweep maximum, and its uncertainty is carried into every metric at MBT ([Section 9](theory.md#9-case-comparison)).
 
+For test-bench sweeps, `--measurement` adds the errors of the `[measurement]` and `[input_uncertainty]` tables, including the shift of CA50 or of the MBT timing that they cause. Name the errors that are the same in all configurations, for example those of one transducer that recorded all of them:
+
+```bash
+combusta matched open/*/ prechamber/*/ --ca50 8 --measurement --shared-errors tdc gain --out matched
+```
+
 ## Analyze a pre-chamber case
 
 A case file with a `[pre_chamber]` table (volume, orifices, discharge coefficient, and the pre-chamber pressure column) is analyzed as two volumes connected by the orifices ([Section 10](theory.md#10-pre-chamber-two-volume-analysis)):

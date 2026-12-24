@@ -209,6 +209,9 @@ class MetricUncertainty:
     signed_contributions : Mapping[str, float]
         $c_i u_i$ per systematic source with the sign of the sensitivity, needed when an
         error is shared by several cases.
+    mc_samples : FloatArray
+        Metric of every Monte Carlo trial (``nan`` where it is undefined). Entry $j$ of all
+        metrics belongs to the same trial, so the samples keep the correlation of the metrics.
     """
 
     key: str
@@ -220,6 +223,7 @@ class MetricUncertainty:
     mc_std_se: float
     mc_valid: int
     signed_contributions: Mapping[str, float] = field(default_factory=dict)
+    mc_samples: FloatArray = field(default_factory=lambda: np.empty(0), repr=False, compare=False)
 
     @property
     def standard_uncertainty(self) -> float:
@@ -508,6 +512,7 @@ def pressure_measurement_uncertainty(
         result[k] = MetricUncertainty(
             key=k, nominal=nominal[k], contributions=contrib, u_linear=u_lin,
             mc_mean=mean, mc_std=std, mc_std_se=se, mc_valid=valid.size, signed_contributions=signed[k],
+            mc_samples=arr,
         )
     return MeasurementUncertaintyResult(
         case_name=case.name, inputs=inputs, metrics=result, n_samples=n_samples, seed=seed, notes=tuple(notes),
@@ -517,7 +522,9 @@ def pressure_measurement_uncertainty(
 
 @dataclass(frozen=True, slots=True)
 class MeasurementContributions:
-    """Measurement errors of one case, resolved by source, for :func:`combusta.compare.compare_cases`.
+    """Measurement errors of one case, resolved by source, for the comparisons.
+
+    Used by :func:`combusta.compare.compare_cases` and :func:`combusta.sweep.compare_matched`.
 
     Attributes
     ----------
@@ -531,6 +538,12 @@ class MeasurementContributions:
         Metrics on which none of the stated errors acts are left out; an effect of 0 is kept.
     notes : tuple[str, ...]
         Assumptions applied.
+    undefined : tuple[str, ...]
+        Metrics left out of ``values`` because a perturbed trace does not define them. Their
+        measurement uncertainty is unknown, not zero.
+    noise_deviations : Mapping[str, FloatArray]
+        Deviation of the metrics from their undisturbed value [SI] per noise trial; entry $j$
+        of all metrics belongs to the same trial.
     analysis_inputs : AnalysisInputUncertainty | None
         Standard uncertainties of the other inputs of the heat-release analysis, if stated.
     """
@@ -539,6 +552,8 @@ class MeasurementContributions:
     inputs: PressureMeasurementUncertainty
     values: Mapping[str, Mapping[str, float]]
     notes: tuple[str, ...] = ()
+    undefined: tuple[str, ...] = ()
+    noise_deviations: Mapping[str, FloatArray] = field(default_factory=dict, repr=False, compare=False)
     analysis_inputs: AnalysisInputUncertainty | None = None
 
 
@@ -569,6 +584,7 @@ def measurement_contributions(
     varied = [k for k in known if k in INPUT_METRICS]
     sources: dict[str, dict[str, float]] = {k: {} for k in known}
     notes: list[str] = []
+    deviations: dict[str, FloatArray] = {}
 
     def add(result: MeasurementUncertaintyResult) -> None:
         notes.extend(n for n in result.notes if n not in notes)
@@ -589,6 +605,7 @@ def measurement_contributions(
         notes.append(f"Noise propagated by {noise_samples} Monte Carlo trials without a filter.")
         for k in keys:
             sources[k]["noise"] = noise.metrics[k].mc_std
+            deviations[k] = noise.metrics[k].mc_samples - noise.metrics[k].nominal
     if inputs is None:
         notes.append("No uncertainty of the pressure measurement stated ([measurement]); it is not part of the result.")
     unstated = unstated_inputs_note(case, analysis_inputs)
@@ -600,4 +617,6 @@ def measurement_contributions(
     return MeasurementContributions(
         case_name=case.name, inputs=pressure, notes=tuple(notes), analysis_inputs=analysis_inputs,
         values={k: s for k, s in sources.items() if k not in undefined and s},
+        undefined=tuple(undefined),
+        noise_deviations={k: d for k, d in deviations.items() if k not in undefined},
     )
