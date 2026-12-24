@@ -2,6 +2,8 @@
 
 ::: combusta.measurement
 
+::: combusta.input_uncertainty
+
 ::: combusta.thermal_shock
 
 ::: combusta.calibration
