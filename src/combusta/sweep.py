@@ -40,12 +40,30 @@ $U_\\theta = t_{0.975}(\\nu)\\, u_\\theta$ (JCGM 100:2008, Annex G). It is combi
 in quadrature with the numerical uncertainty $U$ of the cases, both being treated as
 95 % intervals of independent errors, $U^2 = U_\\mathrm{num}^2 + U_\\theta^2$; the
 fitted metric itself (gross IMEP) has nearly zero slope at its maximum and gains little.
+
+Errors of the pressure measurement and of the other analysis inputs
+(:mod:`combusta.measurement`) act twice: they change the metrics of every case, and they move
+the matched point, because CA50 and the fitted MBT timing come from the same analysis. Let $x_j$ and $y_j$ be the control variable and a metric
+of case $j$, and $s^x_{j,i}$, $s^y_{j,i}$ their signed standard uncertainties from source $i$.
+With $P(x^*; \\mathbf{x}, \\mathbf{y})$ the interpolant at the target, the signed contribution
+of a systematic source is the central difference
+
+$$s_i = \\tfrac{1}{2}\\left[P(x^*_+; \\mathbf{x} + \\mathbf{s}^x_i, \\mathbf{y} + \\mathbf{s}^y_i)
+  - P(x^*_-; \\mathbf{x} - \\mathbf{s}^x_i, \\mathbf{y} - \\mathbf{s}^y_i)\\right],$$
+
+where $x^*_\\pm$ is the target CA50 or the MBT timing fitted again to the disturbed IMEP. A
+systematic error is taken as one and the same error in all cases of a sweep (one
+transducer, one TDC setting, one pegging procedure, one engine geometry). Noise is independent between the
+cases; its variance is the sum over the cases of the variance of $P$ when only that case
+is disturbed, with the joint samples of $x_j$ and $y_j$. At MBT the noise acts at a fixed
+timing, because the scatter it causes in the fit is already part of
+$u(\\theta_\\mathrm{MBT})$; without such an estimate (three-point fit) it moves the timing too.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 import math
 from typing import Final, Literal, TypeAlias
 
@@ -59,6 +77,7 @@ from combusta.compare import (
     ComparisonRow,
     CycleMetrics,
     build_comparison_rows,
+    check_shared_errors,
     compute_cycle_metrics,
     latex_escape,
     rows_to_dataframe,
@@ -66,6 +85,7 @@ from combusta.compare import (
     rows_to_markdown,
 )
 from combusta.exceptions import CombustaError
+from combusta.measurement import MeasurementContributions
 
 FloatArray: TypeAlias = NDArray[np.float64]
 Control: TypeAlias = Literal["ca50", "ignition_timing"]
@@ -97,6 +117,8 @@ class Sweep:
         Absolute numerical uncertainty $U$ [SI] per member and metric.
     contains_synthetic : bool
         ``True`` if any member is a synthetic verification case.
+    measurement : tuple[MeasurementContributions, ...]
+        Measurement errors per member; empty if they are not included.
     """
 
     name: str
@@ -104,6 +126,7 @@ class Sweep:
     metrics: tuple[CycleMetrics, ...]
     uncertainties: tuple[Mapping[str, float], ...]
     contains_synthetic: bool
+    measurement: tuple[MeasurementContributions, ...] = ()
 
     def values(self, key: str) -> FloatArray:
         """Metric ``key`` [SI] of every member, in member order (``nan`` if missing)."""
@@ -115,6 +138,7 @@ def build_sweep(
     cases: Sequence[EngineCase],
     *,
     uncertainties: Mapping[str, Mapping[str, float]] | None = None,
+    measurement: Mapping[str, MeasurementContributions] | None = None,
     **metric_kwargs: object,
 ) -> Sweep:
     """Compute the cycle metrics of every case of one configuration.
@@ -127,6 +151,12 @@ def build_sweep(
         Two or more cases of the same configuration (typically a spark-timing sweep).
     uncertainties : Mapping[str, Mapping[str, float]] | None
         Absolute numerical uncertainty $U$ [SI] per case name and metric key.
+    measurement : Mapping[str, MeasurementContributions] | None
+        Measurement errors per case name, from
+        :func:`combusta.measurement.measurement_contributions` with the same analysis
+        settings. They must cover every case of the sweep or none, and the standard
+        uncertainty of every systematic source must be the same in all cases, because it is
+        one error of the whole sweep.
     **metric_kwargs
         Forwarded to :func:`combusta.compare.compute_cycle_metrics`.
     """
@@ -139,6 +169,16 @@ def build_sweep(
     unknown = set(unc) - set(names)
     if unknown:
         raise SweepError(f"Uncertainties given for cases not in sweep '{name}': {sorted(unknown)}.")
+    contributions = measurement or {}
+    unknown = set(contributions) - set(names)
+    if unknown:
+        raise SweepError(f"Measurement uncertainties given for cases not in sweep '{name}': {sorted(unknown)}.")
+    if contributions:
+        missing = [n for n in names if n not in contributions]
+        if missing:
+            raise SweepError(f"Sweep '{name}': no measurement uncertainty for {missing}; give it for every case of "
+                             "the sweep or for none.")
+        _check_one_measurement_chain(name, contributions)
     metrics = tuple(compute_cycle_metrics(c, **metric_kwargs) for c in cases)  # type: ignore[arg-type]
     return Sweep(
         name=name,
@@ -146,7 +186,22 @@ def build_sweep(
         metrics=metrics,
         uncertainties=tuple(dict(unc.get(n, {})) for n in names),
         contains_synthetic=any(c.is_synthetic for c in cases),
+        measurement=tuple(contributions[n] for n in names) if contributions else (),
     )
+
+
+def _check_one_measurement_chain(name: str, contributions: Mapping[str, MeasurementContributions]) -> None:
+    """The systematic errors of a sweep are common to its cases, so their inputs must agree."""
+    def systematic(c: MeasurementContributions) -> tuple[object, object]:
+        return replace(c.inputs, noise_pa=0.0), c.analysis_inputs
+
+    first, *others = contributions.values()
+    differing = [c.case_name for c in others if systematic(c) != systematic(first)]
+    if differing:
+        raise SweepError(
+            f"Sweep '{name}': the uncertainties of {differing}, except the noise, differ from those "
+            f"of '{first.case_name}'. A systematic error is one error of the whole sweep; give equal values."
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -419,6 +474,114 @@ def metrics_at(sweep: Sweep, *, control: Control, target: float) -> MatchedPoint
     )
 
 
+def _interpolate_all(xs: FloatArray, ys: FloatArray, target: float, sweep_name: str) -> FloatArray:
+    """PCHIP through the rows of ``ys`` (cases by metrics) at ``target``, for disturbed cases.
+
+    ``xs`` is in the order of the undisturbed sweep, which the errors must not change. The
+    disturbed range may end a little before the target; the outer polynomial is continued.
+    """
+    if np.any(np.diff(xs) <= 0.0):
+        raise SweepError(f"Sweep '{sweep_name}': the measurement errors change the order of the cases in CA50; the "
+                         "sweep is too fine for errors of this size.")
+    return np.asarray(PchipInterpolator(xs, ys, axis=0)(target), dtype=np.float64)
+
+
+def matched_measurement(
+    sweep: Sweep, point: MatchedPoint, mbt: MBTResult | None = None
+) -> dict[str, dict[str, float]]:
+    """Signed standard uncertainty [SI] of every metric at the matched point, per error source.
+
+    Parameters
+    ----------
+    sweep : Sweep
+        Sweep with measurement contributions for every case.
+    point : MatchedPoint
+        Matched point of the undisturbed sweep.
+    mbt : MBTResult | None
+        MBT fit behind ``point``; its cases are fitted again to the disturbed metric.
+        ``None``: the target is held, as in a comparison at matched CA50.
+
+    Returns
+    -------
+    dict[str, dict[str, float]]
+        Per metric and source, as :attr:`combusta.measurement.MeasurementContributions.values`.
+        A metric that does not depend on the pressure still changes with the matched point.
+        Metrics that a disturbed trace leaves undefined are missing. The source ``"noise"``
+        has no sign.
+    """
+    if not sweep.measurement:
+        raise SweepError(f"Sweep '{sweep.name}' has no measurement uncertainties.")
+    undefined = {k for c in sweep.measurement for k in c.undefined}
+    matching = [point.control] if mbt is None else [point.control, mbt.metric]
+    if undefined & set(matching):
+        raise SweepError(f"Sweep '{sweep.name}': {sorted(undefined & set(matching))} is not defined for every trace "
+                         "disturbed by the measurement errors, so the matched point has no uncertainty.")
+    keys = [k for k in point.values if k not in undefined]
+    x = sweep.values(point.control)
+    y = np.column_stack([sweep.values(k) for k in keys])
+    i_control = keys.index(point.control)
+    order = np.argsort(x)
+    fitted = None if mbt is None else [sweep.case_names.index(n) for n in mbt.fit_case_names]
+
+    def at_match(dy: FloatArray, *, move_mbt: bool = True) -> FloatArray:
+        disturbed = y + dy
+        target = point.target
+        if mbt is not None and fitted is not None and move_mbt:
+            target = fit_quadratic_vertex(x[fitted], disturbed[fitted, keys.index(mbt.metric)])[0]
+        return _interpolate_all((x + dy[:, i_control])[order], disturbed[order], target, sweep.name)
+
+    result: dict[str, dict[str, float]] = {k: {} for k in keys}
+    first = sweep.measurement[0]
+    inputs = () if first.analysis_inputs is None else first.analysis_inputs.stated()
+    for source in (*first.inputs.budget_sources(), *inputs):
+        # The thermal-shock residual scales the gross work of all cases alike, which does not
+        # move the maximum of the IMEP.
+        moved = source != "thermal_shock" and any(source in c.values.get(matching[-1], {}) for c in sweep.measurement)
+        s = np.array([[c.values.get(k, {}).get(source, 0.0) for k in keys] for c in sweep.measurement])
+        change = (at_match(s) - at_match(-s)) / 2.0
+        for i, k in enumerate(keys):
+            # A source that neither acts on the metric nor moves the matched point says nothing about it.
+            if moved or any(source in c.values.get(k, {}) for c in sweep.measurement):
+                result[k][source] = float(change[i])
+
+    noisy = [j for j, c in enumerate(sweep.measurement) if c.noise_deviations]
+    if noisy:
+        move = mbt is not None and mbt.u_theta_mbt_deg is None
+        variance = np.zeros(len(keys))
+        for j in noisy:
+            deviations = sweep.measurement[j].noise_deviations
+            trials = np.column_stack([deviations.get(k, np.zeros(next(iter(deviations.values())).size)) for k in keys])
+            samples = []
+            for trial in trials[np.all(np.isfinite(trials), axis=1)]:
+                dy = np.zeros_like(y)
+                dy[j] = trial
+                samples.append(at_match(dy, move_mbt=move))
+            if len(samples) < 2:
+                raise SweepError(f"Sweep '{sweep.name}': fewer than two noise trials of '{sweep.case_names[j]}' define "
+                                 "every metric.")
+            variance += np.var(samples, axis=0, ddof=1)
+        for i, k in enumerate(keys):
+            result[k]["noise"] = float(math.sqrt(variance[i]))
+    return result
+
+
+def _tested_measurement(
+    sweep: Sweep, point: MatchedPoint, mbt: MBTResult | None, known: Mapping[str, float]
+) -> dict[str, dict[str, float]]:
+    """:func:`matched_measurement` for the metrics whose difference it may decide.
+
+    The error of an emission index or another input that does not come from the pressure is
+    not part of the measurement contributions. The shift of the matched point alone would
+    understate it, so it enlarges an uncertainty that is ``known`` for such a metric but does
+    not replace a missing one. The spark timing is set, not measured: at matched CA50 the
+    shift is its whole error.
+    """
+    own = {k for c in sweep.measurement for k in c.values}
+    if point.control == "ca50":
+        own.add("ignition_timing")
+    return {k: s for k, s in matched_measurement(sweep, point, mbt).items() if s and (k in own or k in known)}
+
+
 @dataclass(frozen=True, slots=True)
 class MatchedComparison:
     """Configurations compared at matched CA50 or at their own MBT timing.
@@ -443,6 +606,10 @@ class MatchedComparison:
         95 % expanded contribution of the MBT-timing uncertainty per configuration and
         metric [SI] (empty in CA50 mode or for a three-point fit). The row
         uncertainties combine it with the numerical uncertainty in quadrature.
+    coverage_factor : float | None
+        Coverage factor $k$ of the measurement uncertainty; ``None`` when it is not included.
+    shared_errors : tuple[str, ...]
+        Measurement error sources treated as one error common to all measured configurations.
     """
 
     mode: Literal["ca50", "mbt"]
@@ -453,6 +620,15 @@ class MatchedComparison:
     rows: tuple[ComparisonRow, ...]
     contains_synthetic: bool
     timing_uncertainties: tuple[Mapping[str, float], ...] = ()
+    coverage_factor: float | None = None
+    shared_errors: tuple[str, ...] = ()
+
+    @property
+    def uncertainty_basis(self) -> str:
+        """Which uncertainties the significance test uses, for tables and captions."""
+        if self.coverage_factor is None:
+            return "numerical uncertainty"
+        return f"numerical and measurement uncertainty (k = {self.coverage_factor:g})"
 
     def row(self, key: str) -> ComparisonRow:
         """Return the row of metric ``key``."""
@@ -471,7 +647,7 @@ class MatchedComparison:
         """Matching condition, comparison table, bracketing cases, and MBT fits."""
         lines = [self.describe(), ""]
         lines.append(rows_to_markdown(self.case_names, self.baseline_index, self.rows,
-                                      self.contains_synthetic, digits=digits))
+                                      self.contains_synthetic, digits=digits, basis=self.uncertainty_basis))
         lines += ["", "| Configuration | Interpolated between | Notes |", "|---|---|---|"]
         for p in self.points:
             lines.append(f"| {p.sweep_name} | {p.bracket[0]}, {p.bracket[1]} | {' '.join(p.notes) or '–'} |")
@@ -501,7 +677,7 @@ class MatchedComparison:
         # ``caption`` is LaTeX source; the generated condition is plain text and is escaped.
         text = latex_escape(condition) if caption is None else f"{caption.rstrip('.')}. {latex_escape(condition)}"
         return rows_to_latex(self.case_names, self.baseline_index, self.rows, self.contains_synthetic,
-                             digits=digits, caption=text, label=label)
+                             digits=digits, caption=text, label=label, basis=self.uncertainty_basis)
 
     def _timing_table(self, digits: int) -> list[str]:
         """Expanded MBT-timing contribution per metric (rows where any configuration has one)."""
@@ -520,7 +696,7 @@ class MatchedComparison:
 
     def to_dataframe(self):  # noqa: ANN201 - pandas imported at call time
         """Tidy ``pandas.DataFrame`` with one row per metric and configuration."""
-        frame = rows_to_dataframe(self.case_names, self.rows)
+        frame = rows_to_dataframe(self.case_names, self.rows, split_uncertainty=self.coverage_factor is not None)
         spread = {(p.sweep_name, k): v for p in self.points for k, v in p.interpolation_spread.items()}
         frame["interpolation_spread_si"] = [spread.get((c, m), math.nan) for c, m in zip(frame["case"], frame["metric"])]
         timing = {(name, k): v for name, t in zip(self.case_names, self.timing_uncertainties) for k, v in t.items()}
@@ -537,6 +713,8 @@ def compare_matched(
     mbt_metric: str = "imep_gross",
     fit_points: int = DEFAULT_MBT_FIT_POINTS,
     scalar_units: Mapping[str, tuple[str, float]] | None = None,
+    shared_errors: Collection[str] = (),
+    coverage_factor: float = 2.0,
 ) -> MatchedComparison:
     """Compare configurations at matched CA50 (``ca50_deg``) or at MBT timing (``at_mbt``).
 
@@ -544,6 +722,13 @@ def compare_matched(
     configuration is evaluated at its own fitted MBT timing (:func:`find_mbt`) by
     interpolating all metrics to that spark timing; the timing uncertainty is
     propagated into the metric uncertainties (see the module description).
+
+    Measurement errors are included for the sweeps that carry them (``measurement`` of
+    :func:`build_sweep`). ``shared_errors`` names the sources among ``"tdc"``, ``"offset"``,
+    ``"gain"``, ``"thermal_shock"``, and the inputs of
+    :class:`combusta.input_uncertainty.AnalysisInputUncertainty` that are one and the same error
+    in all measured sweeps; ``coverage_factor`` is the factor $k$ from standard to expanded measurement
+    uncertainty, as in :func:`combusta.compare.compare_cases`.
     """
     if (ca50_deg is None) == (not at_mbt):
         raise SweepError("Give exactly one of ca50_deg and at_mbt=True.")
@@ -555,6 +740,12 @@ def compare_matched(
     base_idx = names.index(baseline) if isinstance(baseline, str) else baseline
     if not 0 <= base_idx < len(sweeps):
         raise SweepError("baseline index out of range.")
+    measured = {s.name: s.measurement[0] for s in sweeps if s.measurement}
+    if not (math.isfinite(coverage_factor) and coverage_factor > 0.0):
+        raise SweepError("coverage_factor must be finite and > 0.")
+    if shared_errors and not measured:
+        raise SweepError("shared_errors needs sweeps with measurement uncertainties.")
+    check_shared_errors(shared_errors, measured)
 
     if at_mbt:
         mbt = tuple(find_mbt(s, metric=mbt_metric, fit_points=fit_points) for s in sweeps)
@@ -582,7 +773,12 @@ def compare_matched(
         combined.append({key: math.hypot(p.uncertainties.get(key, 0.0), t_unc.get(key, 0.0)) for key in keys})
     rows = build_comparison_rows(
         names, [p.values for p in points], base_idx, combined, scalar_units=scalar_units,
+        measurement=[_tested_measurement(s, p, r, known) if s.measurement else {}
+                     for s, p, r, known in zip(sweeps, points, mbt_out, combined)],
+        shared_errors=shared_errors, coverage_factor=coverage_factor,
     )
+    # The numerical part alone; the MBT-timing part is in ``timing_uncertainties``.
+    rows = tuple(replace(r, numerical_uncertainties=tuple(p.uncertainties.get(r.key) for p in points)) for r in rows)
     return MatchedComparison(
         mode=mode,
         case_names=names,
@@ -592,4 +788,6 @@ def compare_matched(
         rows=rows,
         contains_synthetic=any(s.contains_synthetic for s in sweeps),
         timing_uncertainties=tuple(timing) if at_mbt else (),
+        coverage_factor=coverage_factor if measured else None,
+        shared_errors=tuple(shared_errors) if measured else (),
     )

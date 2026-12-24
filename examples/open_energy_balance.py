@@ -1,7 +1,7 @@
 """Energy balance and pre-chamber flow of measured engines with known fuel, air, and emissions.
 
     python examples/open_energy_balance.py --data DIR --download   # about 315 MB, checksums verified
-    python examples/open_energy_balance.py --data DIR              # energy.csv, orifice.csv, and the figure
+    python examples/open_energy_balance.py --data DIR              # energy.csv, prediction.csv, orifice.csv, figure
 
 Three data sets of two engines (CC BY 4.0) are used; ``docs/validation.md`` cites them and
 discusses the results. The heavy-duty set is a RAR archive (needs bsdtar on Linux and macOS).
@@ -10,9 +10,11 @@ discusses the results. The heavy-duty set is a RAR archive (needs bsdtar on Linu
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 import csv
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
+from functools import partial
 import json
 from pathlib import Path
 import shutil
@@ -26,15 +28,19 @@ from scipy.io import loadmat
 
 from combusta import (
     DIESEL_SURROGATE,
+    CalibrationPoint,
+    CalibrationUncertainty,
     CycleTrace,
     EngineCase,
     Fuel,
     NASAGasMixture,
     OperatingPoint,
     PreChamberGeometry,
+    PressureMeasurementUncertainty,
     SliderCrankGeometry,
     WallHeatTransfer,
     blend_fuels,
+    calibrate_wall_heat_transfer,
     compute_cycle_metrics,
     estimate_pressure_offset,
     make_reactant_mixture,
@@ -66,6 +72,7 @@ CHAMBER = PreChamberGeometry(volume_m3=1.08e-6, orifice_count=6, orifice_diamete
 UNBURNED_UNCERTAINTY = 0.15  # relative uncertainty of the combustion loss
 VARIATIONS = {"fuel flow 1 %": {"fuel": 1.01}, "trapped mass 5 %": {"mass": 1.05}, "pressure gain 1 %": {"gain": 1.01},
               "pressure level 50 mbar": {"level": 5.0e3}, "TDC 0.1 deg": {"tdc": 0.1}, "wall temperature 50 K": {"wall": 50.0}}
+WINDOW = (-25.0, 125.0)  # deg ATDC, contains the combustion of all points
 
 
 @dataclass(frozen=True)
@@ -86,6 +93,11 @@ class Point:
     combustion_efficiency: float
     net_efficiency: float
     ca50: float
+
+    @property
+    def group(self) -> str:
+        """Load of an RWTH point, sweep of a TNO point."""
+        return self.name.rsplit("," if self.series.startswith("RWTH") else " ", 1)[0]
 
 
 def download(root: Path) -> None:
@@ -213,16 +225,24 @@ def _geometry(ratio: float) -> SliderCrankGeometry:
     return SliderCrankGeometry(bore_m=0.075, stroke_m=0.1132, conrod_m=0.220, compression_ratio=ratio)
 
 
-def balance(point: Point, model: WallHeatTransfer | None, *, fuel: float = 1.0, mass: float = 1.0, gain: float = 1.0,
-            level: float = 0.0, tdc: float = 0.0, wall: float = 0.0) -> dict[str, float]:
-    """Heat release and wall loss as fractions of the fuel energy (residual gas 3 % of the fresh charge, wall 450 K)."""
-    case = EngineCase(
+def engine_case(point: Point, model: WallHeatTransfer | None, *, mass: float = 1.0, gain: float = 1.0,
+                level: float = 0.0, tdc: float = 0.0, wall: float = 0.0) -> EngineCase:
+    """Case of a point (residual gas 3 % of the fresh charge, wall 450 K)."""
+    return EngineCase(
         name=point.name, source="test_bench", geometry=point.geometry, wall_heat_transfer=model,
         operating_point=OperatingPoint(rpm=point.rpm, fuel=point.fuel, lambda_air=point.lambda_air, intake_valve_closing_deg=-140.0,
                                        exhaust_valve_opening_deg=130.0, wall_temperature_k=450.0 + wall,
+                                       # Mass with the measured fuel energy; the surrogate has its own heating value.
+                                       fuel_mass_per_cycle_kg=point.fuel_energy / point.fuel.lhv_j_per_kg,
                                        residual_mass_fraction=0.03 / 1.03, trapped_mass_kg=1.03 * mass * (point.fuel_mass + point.air_mass)),
-        trace=CycleTrace(point.theta + tdc, point.pressure * gain + level))
-    values = compute_cycle_metrics(case, combustion_window_deg=(-25.0, 125.0)).values
+        trace=CycleTrace(point.theta + tdc, point.pressure * gain + level),
+        scalars={"combustion_efficiency": point.combustion_efficiency})
+
+
+def balance(point: Point, model: WallHeatTransfer | None, *, fuel: float = 1.0, **variation: float) -> dict[str, float]:
+    """Heat release and wall loss as fractions of the fuel energy."""
+    case = engine_case(point, model, **variation)
+    values = compute_cycle_metrics(case, combustion_window_deg=WINDOW).values
     energy = fuel * point.fuel_energy
     return {"released": values["q_gross"] / energy, "wall": values["wall_heat_loss"] / energy, "ca50": values["ca50"],
             "imep": values["imep_gross"] / 1e5, "net": values["imep_net"] * case.geometry.displaced_volume_m3 / energy}
@@ -244,6 +264,71 @@ def energy_row(p: Point) -> dict[str, float | str]:
         "not explained [%]": 100 * (p.combustion_efficiency - loss["released"]),
         "standard uncertainty [%]": 100 * float(np.linalg.norm(changes)), "wall-loss factor that closes": needed,
         "CA50 [deg]": loss["ca50"], "published CA50 [deg]": p.ca50}
+
+
+def calibration_point(p: Point) -> CalibrationPoint:
+    """Factor of a single point with the effect of the same assumed uncertainties."""
+    uncertainty = CalibrationUncertainty(
+        fuel_mass_relative=0.01, trapped_mass_relative=0.05, wall_temperature_k=50.0,
+        combustion_efficiency=UNBURNED_UNCERTAINTY * (1.0 - p.combustion_efficiency),
+        pressure=PressureMeasurementUncertainty(tdc_offset_deg=0.1, pegging_offset_pa=5.0e3, gain_relative=0.01))
+    return calibrate_wall_heat_transfer(engine_case(p, WallHeatTransfer("hohenberg")), uncertainty=uncertainty,
+                                        combustion_window_deg=WINDOW).points[0]
+
+
+def left_out(points: list[Point]) -> list[tuple[str, Point, list[Point]]]:
+    """Every prediction: what is left out of the fit, the predicted point, and the points of the fit."""
+    jobs = []
+
+    def add(name: str, engine: str, key: Callable[[Point], str]) -> None:
+        part = [p for p in points if p.series.startswith(engine)]
+        jobs.extend((name, p, [q for q in part if key(q) != key(p)]) for p in part)
+
+    add("RWTH, ethanol: one point", "RWTH, ethanol", lambda p: p.name)
+    add("RWTH, ethanol: one load", "RWTH, ethanol", lambda p: p.group)
+    add("RWTH: one fuel", "RWTH", lambda p: p.series)
+    add("TNO, diesel: one point", "TNO, diesel", lambda p: p.name)
+    add("TNO, methanol and diesel: one point", "TNO, methanol", lambda p: p.name)
+    add("TNO, methanol and diesel: one sweep", "TNO, methanol", lambda p: p.group)
+    add("TNO: one fuel", "TNO", lambda p: p.series)
+    return jobs
+
+
+def prediction_row(job: tuple[str, Point, list[Point]], fits: dict[str, CalibrationPoint]) -> dict[str, float | str]:
+    """Energy residual of a point with the factor fitted to other points, and its uncertainty.
+
+    The factor is the common one of ``calibrate_wall_heat_transfer``: the mean of the single
+    factors, weighted with the squared sensitivities. The two uncertainties treat every input
+    error as shared by all points or as independent from point to point.
+    """
+    name, point, others = job
+    own, used = fits[point.name], [fits[q.name] for q in others]
+    weights = np.array([f.sensitivity**2 for f in used])
+    weights /= weights.sum()
+    factor = float(weights @ [f.multiplier for f in used])
+    residual, uncalibrated = (point.combustion_efficiency - balance(point, WallHeatTransfer("hohenberg", multiplier=m))["released"]
+                              for m in (factor, 1.0))
+    sources = {k: (c, weights * [f.contributions[k] for f in used]) for k, c in own.contributions.items()}
+    shared = np.linalg.norm([c - np.sum(rest) for c, rest in sources.values()])
+    independent = np.linalg.norm([np.hypot(c, np.linalg.norm(rest)) for c, rest in sources.values()])
+    return {"left out": name, "point": point.name, "gross IMEP [bar]": own.imep_gross_pa / 1e5, "points in the fit": len(others),
+            "factor of the fit": factor, "own factor": own.multiplier, "residual [%]": 100 * residual,
+            "u, shared errors [%]": 100 * own.sensitivity * float(shared),
+            "u, independent errors [%]": 100 * own.sensitivity * float(independent),
+            "residual, uncalibrated [%]": 100 * uncalibrated}
+
+
+def prediction_summary(table: pd.DataFrame) -> pd.DataFrame:
+    """Range and root mean square of the predicted residuals."""
+    rows = []
+    for name, part in table.groupby("left out", sort=False):
+        residual = part["residual [%]"]
+        rows.append({
+            "left out": name, "points": len(part), "lowest factor": part["factor of the fit"].min(),
+            "highest factor": part["factor of the fit"].max(), "lowest [%]": residual.min(), "highest [%]": residual.max(),
+            "rms [%]": np.sqrt((residual**2).mean()), "rms, uncalibrated [%]": np.sqrt((part["residual, uncalibrated [%]"]**2).mean()),
+            **{f"beyond 2 u, {kind}": int((residual.abs() > 2.0 * part[f"u, {kind} errors [%]"]).sum()) for kind in ("shared", "independent")}})
+    return pd.DataFrame(rows)
 
 
 def orifice_table(chambers: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, float]]) -> pd.DataFrame:
@@ -318,13 +403,17 @@ def main() -> int:
     points = orientation_points(args.data) + second + heavy_duty_points(args.data)
     with ProcessPoolExecutor() as pool:
         table = pd.DataFrame(list(pool.map(energy_row, points)))
+        fits = dict(zip((p.name for p in points), pool.map(calibration_point, points)))
+        prediction = pd.DataFrame(list(pool.map(partial(prediction_row, fits=fits), left_out(points))))
     orifice = orifice_table(chambers)
     args.out.mkdir(parents=True, exist_ok=True)
     table.to_csv(args.out / "energy.csv", index=False)
+    prediction.to_csv(args.out / "prediction.csv", index=False)
     orifice.to_csv(args.out / "orifice.csv", index=False)
     plot(table, chambers, args.out / "open_energy_balance.png")
     with pd.option_context("display.width", 250, "display.max_columns", None):
         print(table.drop(columns="series").to_string(index=False, float_format="{:.3g}".format))
+        print(prediction_summary(prediction).to_string(index=False, float_format="{:.3g}".format))
         print(orifice.to_string(index=False, float_format="{:.3g}".format))
     return 0
 

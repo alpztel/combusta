@@ -884,7 +884,8 @@ SHARED_ERROR_SOURCES: Final[tuple[str, ...]] = (*SHAREABLE_ERRORS, *INPUT_FIELDS
 """All error sources that several cases can share: pressure measurement and other analysis inputs."""
 
 
-def _check_shared_errors(shared: Collection[str], measurement: Mapping[str, MeasurementContributions]) -> None:
+def check_shared_errors(shared: Collection[str], measurement: Mapping[str, MeasurementContributions]) -> None:
+    """Raise ``ValueError`` for a source that cannot be shared or has different inputs."""
     unknown = sorted(set(shared) - set(SHARED_ERROR_SOURCES))
     if unknown:
         raise ValueError(f"Error sources {unknown} cannot be shared; choose from {sorted(SHARED_ERROR_SOURCES)}. "
@@ -969,7 +970,7 @@ def compare_cases(
         raise KeyError(f"Measurement uncertainties given for unknown cases: {sorted(unknown)}.")
     if not (math.isfinite(coverage_factor) and coverage_factor > 0.0):
         raise ValueError("coverage_factor must be finite and > 0.")
-    _check_shared_errors(shared_errors, contributions)
+    check_shared_errors(shared_errors, contributions)
 
     window: tuple[float, float] = metric_kwargs.get("combustion_window_deg", DEFAULT_COMBUSTION_WINDOW_DEG)  # type: ignore[assignment]
     metrics = tuple(with_compression_check(compute_cycle_metrics(c, **metric_kwargs), c, window)  # type: ignore[arg-type]

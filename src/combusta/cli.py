@@ -111,6 +111,10 @@ def _matched(args: argparse.Namespace) -> int:
         gross_window_deg=(float(args.gross_window[0]), float(args.gross_window[1])),
         revolutions_per_cycle=int(args.revolutions),
         figure_format=args.figure_format,
+        measurement=args.measurement,
+        shared_errors=tuple(args.shared_errors),
+        coverage_factor=args.coverage_factor,
+        noise_samples=args.noise_samples,
     )
     print(report.comparison.to_markdown())
     if report.warnings:
@@ -281,6 +285,21 @@ def _add_analysis_options(p: argparse.ArgumentParser) -> None:
     _add_figure_format(p)
 
 
+def _add_measurement_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--measurement", action="store_true",
+                   help="Include the [measurement] and [input_uncertainty] tables of the cases in the "
+                        "significance test.")
+    p.add_argument("--shared-errors", nargs="+", default=[], metavar="SOURCE",
+                   choices=("tdc", "offset", "gain", "thermal_shock", "compression_ratio", "wall_heat_loss",
+                            "wall_temperature", "trapped_mass", "lambda_air"),
+                   help="Errors common to all cases or configurations: tdc, offset, gain, thermal_shock, "
+                        "compression_ratio, wall_heat_loss, wall_temperature, trapped_mass, lambda_air.")
+    p.add_argument("--coverage-factor", type=float, default=2.0, metavar="K",
+                   help="Factor from standard to expanded measurement uncertainty (default 2).")
+    p.add_argument("--noise-samples", type=int, default=200, metavar="M",
+                   help="Monte Carlo trials for the noise of each case (default 200).")
+
+
 def _add_figure_format(p: argparse.ArgumentParser) -> None:
     p.add_argument("--figure-format", choices=("png", "pdf", "svg"), default="png",
                    help="Figure file format (pdf and svg are vector formats; default png).")
@@ -304,18 +323,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_compare.add_argument("cases", nargs="+", type=Path, help="case.toml files or directories containing one.")
     p_compare.add_argument("--out", type=Path, default=Path("combusta_report"), help="Output directory.")
     _add_analysis_options(p_compare)
-    p_compare.add_argument("--measurement", action="store_true",
-                           help="Include the [measurement] and [input_uncertainty] tables of the cases in the "
-                                "significance test.")
-    p_compare.add_argument("--shared-errors", nargs="+", default=[], metavar="SOURCE",
-                           choices=("tdc", "offset", "gain", "thermal_shock", "compression_ratio", "wall_heat_loss",
-                                    "wall_temperature", "trapped_mass", "lambda_air"),
-                           help="Errors common to all cases: tdc, offset, gain, thermal_shock, compression_ratio, "
-                                "wall_heat_loss, wall_temperature, trapped_mass, lambda_air.")
-    p_compare.add_argument("--coverage-factor", type=float, default=2.0, metavar="K",
-                           help="Factor from standard to expanded measurement uncertainty (default 2).")
-    p_compare.add_argument("--noise-samples", type=int, default=200, metavar="M",
-                           help="Monte Carlo trials for the noise of each case (default 200).")
+    _add_measurement_options(p_compare)
     p_compare.set_defaults(func=_compare)
 
     p_matched = sub.add_parser(
@@ -331,6 +339,7 @@ def build_parser() -> argparse.ArgumentParser:
                            help="Sweep points around the IMEP maximum used for the MBT fit (default 5).")
     p_matched.add_argument("--out", type=Path, default=Path("combusta_matched"), help="Output directory.")
     _add_analysis_options(p_matched)
+    _add_measurement_options(p_matched)
     p_matched.set_defaults(func=_matched)
 
     p_pc = sub.add_parser("prechamber", help="Two-volume analysis of a case with a [pre_chamber] table.")

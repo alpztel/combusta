@@ -56,7 +56,7 @@ Tüm modeller analitik çözümlere ve literatür verisine karşı doğrulanmı�
 | :--- | :--- | :--- |
 | What does this cycle do? | Gross and apparent heat release with temperature- and composition-dependent gas properties, CA10/50/90, IMEP, efficiency, specific fuel consumption, emissions | `combusta compare`, Python |
 | Which configuration is better, and is the difference real? | Side-by-side comparison against a baseline with a significance test against the combined numerical and measurement uncertainty | `combusta compare` |
-| Is the comparison fair? | Spark-timing sweeps compared at the same CA50 or each at its own MBT timing | `combusta matched` |
+| Is the comparison fair? | Spark-timing sweeps compared at the same CA50 or each at its own MBT timing, with numerical, measurement, and MBT-timing uncertainty | `combusta matched` |
 | What does the pre-chamber do? | Two volumes connected by orifices: pressure difference, jet timing and mass, heat release of each volume | `combusta prechamber` |
 | How much do the errors of the measured inputs matter? | Effect of TDC phasing, pegging, gain, noise, and thermal shock on every metric, and of compression ratio, wall heat loss, wall temperature, trapped mass, and λ on heat release and burn angles; linear and Monte Carlo | `combusta measurement` |
 | How large is the discretization error? | Grid Convergence Index, least-squares uncertainty from four or more grids, time-step and iterative error | `combusta grid`, Python |
