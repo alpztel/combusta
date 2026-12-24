@@ -43,3 +43,13 @@ python examples/make_readme_figures.py
 ```
 
 Writes `case_comparison.png`, `matched_sweep.png`, and `prechamber_analysis.png` to `../assets/` with the ordinary report functions, from the example cases, the sweeps of `matched_sweep_demo.py`, and a manufactured pre-chamber cycle. Synthetic data, not engineering results.
+
+## `open_engine_data.py`, `open_energy_balance.py`, and `check_open_data.py` — measured engines
+
+```bash
+python examples/open_engine_data.py --data open_engine_data --download       # about 250 MB
+python examples/open_energy_balance.py --data open_engine_data --download    # about 315 MB
+python examples/check_open_data.py open_data_validation open_energy_balance
+```
+
+Compare Combusta with the published evaluations of seven measured engines and check the results against `open_data_expected/`. The page [Comparison with measured engine data](../docs/validation.md) cites the data sets and discusses the results. `open_data.py` downloads the files listed in `open_data_files.csv` and checks them.
