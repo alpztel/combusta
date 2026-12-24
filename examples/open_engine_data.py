@@ -28,7 +28,6 @@ import zipfile
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import least_squares
 
 from combusta import (
     DIESEL_SURROGATE,
@@ -44,6 +43,7 @@ from combusta import (
     WallHeatTransfer,
     analyze_cycles,
     compute_cycle_metrics,
+    estimate_compression,
     extract_burn_fractions,
     peg_to_reference_pressure,
     verify_tdc_phasing,
@@ -366,16 +366,12 @@ def cfr_motored(root: Path) -> dict[str, float]:
     _, processed = read_tdms(root / CFR / f"processed{CFR_MOTORED}.tdms")
     reference = np.array([p for key, p in processed.items() if key.startswith("/'Cylinder 1'/")], dtype=float) * 1e3
     mean = pegged.mean_pressure()
-    part = (CFR_ANGLE >= -100.0) & (CFR_ANGLE <= -15.0)
-
-    def misfit(x: np.ndarray) -> np.ndarray:
-        # ln p + n ln V = constant with an unknown clearance volume (Klein et al., 2006).
-        return np.log(mean[part] / 1e5) + x[1] * np.log(cfr_geometry(x[0]).evaluate(CFR_ANGLE[part]).volume_m3 * 1e3) - x[2]
-
-    ratio, exponent, _ = least_squares(misfit, [7.0, 1.3, 0.0]).x
+    fit = estimate_compression(CFR_ANGLE, mean, cfr_geometry(6.8), window_deg=(-100.0, -15.0))
     return {"largest pegging difference [Pa]": float(np.abs(pegged.pressure_pa - reference).max()),
             "peak pressure before TDC [deg]": verify_tdc_phasing(CFR_ANGLE, mean, tolerance_deg=2.0).loss_angle_deg,
-            "compression ratio from the compression line": float(ratio), "polytropic exponent": float(exponent)}
+            "compression ratio from the compression line": fit.compression_ratio,
+            "its standard uncertainty for 5 kPa and 0.5 deg": fit.ratio_uncertainty(level_pa=5e3, tdc_deg=0.5),
+            "polytropic exponent": fit.polytropic_exponent}
 
 
 # ---------------------------------------------------------------------------- comparison

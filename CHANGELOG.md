@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `estimate_compression` (`CompressionEstimate`): clearance volume and polytropic exponent from the compression stroke, on request also the pressure level and the TDC offset, with standard uncertainties, correlations, and the sensitivity to errors of level and TDC (Klein et al., 2006). The [formulation](docs/theory.md#16-compression-ratio-from-the-compression-stroke) states the bias from wall heat loss and which parameters cannot be determined together. Closes #81.
+- `compare_cases`, `analyze_cycles`, and the reports of `combusta compare` and `combusta multicycle` note when the compression line does not fit the stated compression ratio (`check_compression_line`, a heuristic). No result changes.
+
+### Changed
+- `examples/open_engine_data.py` uses `estimate_compression` instead of its own fit.
+
 ### Documentation
 - Roadmap for version 0.7.0 with 18 issues in five groups; the contribution guide explains the issue labels.
 - Documentation site: new start page with the results of the comparison with measured engines, including the load range in which the energy balance does not close; own colours; new pages for installation, the command line, Python examples, verification, assumptions and limitations, the altitude example, and third-party notices. The contribution guide, code of conduct, security policy, and accessibility statement are now pages of the site, generated from the files in the repository.

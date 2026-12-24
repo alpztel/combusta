@@ -14,6 +14,7 @@ from combusta.compare import (
     compute_cycle_metrics,
     uncertainty_from_gci,
 )
+from combusta.compression import CompressionEstimate, check_compression_line, estimate_compression
 from combusta.constants import (
     FEET_TO_M,
     MOLAR_MASS_DRY_AIR,
@@ -412,6 +413,9 @@ __all__ = [
     "CycleMetrics",
     "MetricSpec",
     "compare_cases",
+    "CompressionEstimate",
+    "check_compression_line",
+    "estimate_compression",
     "compute_cycle_metrics",
     "uncertainty_from_gci",
     "CaseSource",
