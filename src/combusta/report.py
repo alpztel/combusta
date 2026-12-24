@@ -62,7 +62,6 @@ from combusta.prechamber import (
 )
 from combusta.signal.filtering import savgol_zero_phase
 from combusta.sweep import MatchedComparison, Sweep, build_sweep, compare_matched
-from combusta.thermo.fuels import make_product_mixture, make_reactant_mixture
 from combusta.vv.validation import DEFAULT_GCI_COVERAGE_FACTOR, DEFAULT_VALIDATION_COVERAGE_FACTOR
 
 VOLUME_CONSISTENCY_WARNING: Final[float] = 0.01
@@ -462,6 +461,7 @@ def _operating_point_checks(loaded: Sequence[LoadedCase]) -> list[str]:
         ("speed", lambda op: op.rpm),
         ("lambda", lambda op: op.lambda_air),
         ("fuel mass per cycle", lambda op: op.fuel_mass_per_cycle_kg),
+        ("recirculated and residual gas", lambda op: op.burned_gas_mass_fraction),
     ):
         vals = [getter(item.case.operating_point) for item in loaded]
         if any(v is None for v in vals):
@@ -628,7 +628,7 @@ def estimate_case_pressure_offset(loaded: LoadedCase, window_deg: tuple[float, f
         raise ValueError(f"{case.name}: the case file has no [pre_chamber] table.")
     if op.lambda_air is None:
         raise ValueError(f"{case.name}: lambda_air is required for the pre-chamber gas model.")
-    mixture = make_reactant_mixture(op.fuel, op.lambda_air)
+    mixture = op.unburned_mixture()
     volume, mass = case.volume_m3(), op.trapped_mass_kg
     if mass is None:
         if pc.temperature_k is None or case.trace.temperature_k is None:
@@ -665,8 +665,8 @@ def analyze_case_pre_chamber(loaded: LoadedCase, *, variable_composition: bool =
     case, op = loaded.case, loaded.case.operating_point
     if op.lambda_air is None:
         raise ValueError(f"{case.name}: lambda_air is required for the pre-chamber gas model.")
-    mixture = make_reactant_mixture(op.fuel, op.lambda_air)
-    burned = make_product_mixture(op.fuel, op.lambda_air) if variable_composition else None
+    mixture = op.unburned_mixture()
+    burned = op.burned_mixture() if variable_composition else None
     kinematics = case.kinematics()
     temperatures = pc.temperature_k is not None and case.trace.temperature_k is not None
     return analyze_pre_chamber(
@@ -1044,6 +1044,8 @@ def _validation_checks(simulation: LoadedCase, experiment: LoadedCase) -> list[s
         ("lambda", s.operating_point.lambda_air, d.operating_point.lambda_air, "", 1.0),
         ("fuel mass per cycle", s.operating_point.fuel_mass_per_cycle_kg,
          d.operating_point.fuel_mass_per_cycle_kg, "mg", 1.0e6),
+        ("recirculated and residual gas", s.operating_point.burned_gas_mass_fraction,
+         d.operating_point.burned_gas_mass_fraction, "%", 100.0),
         ("trapped mass", s.operating_point.trapped_mass_kg, d.operating_point.trapped_mass_kg, "mg", 1.0e6),
         ("intake pressure", s.operating_point.intake_pressure_pa, d.operating_point.intake_pressure_pa, "bar", 1.0e-5),
         ("intake temperature", s.operating_point.intake_temperature_k, d.operating_point.intake_temperature_k, "K", 1.0),

@@ -16,13 +16,27 @@ the standard engineering approximation for heat-release analysis below roughly
 only for carbon-free fuels, where the excess fuel ($\\text{H}_2$) is the sole
 additional product; rich hydrocarbon products require a water-gas shift
 equilibrium and are rejected.
+
+**Burned gas in the charge.** Recirculated exhaust gas and residual gas are burned gas of
+the same fuel at the same $\\lambda$, which is the composition the exhaust reaches in steady
+operation. With the burned-gas mass fraction $y$ of the charge, one mole of fuel is
+accompanied by $y / (1 - y)$ times its product moles, since fresh charge and products have
+the same mass. Burning adds more gas of that composition, so the burned gas does not depend
+on $y$; only the unburned charge does.
+
+**Humid air.** $\\lambda$ refers to dry air. A humidity $\\omega$ [kg water / kg dry air] adds
+$\\omega W_\\mathrm{air} / W_{\\mathrm{H_2O}}$ moles of water per mole of dry air to the unburned and
+to the burned gas.
+
+**Blends.** :func:`blend_fuels` gives the average molecule of a blend. Its heating value and
+air demand are the mass-weighted values of the components.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, Literal, TypeAlias
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -53,6 +67,17 @@ def _air_molar_mass() -> float:
 AIR_MOLAR_MASS_KG_PER_MOL: Final[float] = _air_molar_mass()
 MOLES_AIR_PER_MOLE_O2: Final[float] = 1.0 / AIR_MOLE_FRACTIONS["O2"]
 
+MAX_HUMIDITY_KG_PER_KG: Final[float] = 0.1
+"""Upper limit of the intake humidity [kg water / kg dry air] (a Combusta plausibility limit).
+
+Air at 1 atm holds this much water only when saturated above about 50 deg C; a larger value usually
+is a humidity in g/kg."""
+
+BlendBasis: TypeAlias = Literal["mass", "energy", "mole"]
+"""Quantity the shares of a blend refer to; energy means mass times lower heating value."""
+
+SHARE_SUM_TOLERANCE: Final[float] = 1.0e-6
+
 
 @dataclass(frozen=True, slots=True)
 class Fuel:
@@ -72,6 +97,9 @@ class Fuel:
         premixed unburned charge (e.g. port-injected hydrogen or natural gas).
     reference : str, default=""
         Source of the composition and heating value.
+    components : tuple[tuple[Fuel, float], ...], default=()
+        Pure fuels of a blend with their mole fractions, set by :func:`blend_fuels`. Empty
+        for a single fuel.
     """
 
     name: str
@@ -81,6 +109,7 @@ class Fuel:
     oxygen_atoms: float = 0.0
     vapor_species: str | None = None
     reference: str = ""
+    components: tuple[tuple[Fuel, float], ...] = ()
 
     def __post_init__(self) -> None:
         if min(self.carbon_atoms, self.hydrogen_atoms, self.oxygen_atoms) < 0.0:
@@ -93,6 +122,34 @@ class Fuel:
             raise PhysicalBoundsError("Fuel requires a positive stoichiometric oxygen demand.")
         if self.vapor_species is not None and self.vapor_species not in SPECIES_DB:
             raise KeyError(f"vapor_species '{self.vapor_species}' not found in SPECIES_DB.")
+        if self.components:
+            if self.vapor_species is not None:
+                raise ValueError("The vapor species of a blend follow from its components.")
+            fractions = [x for _, x in self.components]
+            if min(fractions) <= 0.0 or abs(sum(fractions) - 1.0) > SHARE_SUM_TOLERANCE:
+                raise PhysicalBoundsError("The mole fractions of a blend must be > 0 and add up to 1.")
+
+    @property
+    def vapor_moles(self) -> dict[str, float]:
+        """Gaseous species in the premixed charge per mole of fuel [mol]; empty for liquid fuels.
+
+        A blend of a gaseous and a liquid fuel, such as hydrogen with a diesel pilot, contributes
+        its gaseous part only.
+        """
+        if not self.components:
+            return {} if self.vapor_species is None else {self.vapor_species: 1.0}
+        moles: dict[str, float] = {}
+        for fuel, x in self.components:
+            if fuel.vapor_species is not None:
+                moles[fuel.vapor_species] = moles.get(fuel.vapor_species, 0.0) + x
+        return moles
+
+    @property
+    def is_gaseous(self) -> bool:
+        """``True`` if the whole fuel is gas of known properties (every component has a ``vapor_species``)."""
+        if not self.components:
+            return self.vapor_species is not None
+        return all(fuel.vapor_species is not None for fuel, _ in self.components)
 
     @property
     def molar_mass_kg_per_mol(self) -> float:
@@ -171,6 +228,59 @@ FUEL_LIBRARY: Final[Mapping[str, Fuel]] = {
 }
 
 
+def blend_fuels(
+    components: Sequence[tuple[Fuel, float]], basis: BlendBasis, *, name: str | None = None
+) -> Fuel:
+    """Average fuel of a blend, for example hydrogen in methane, ethanol in gasoline, or a pilot fuel.
+
+    With mass fractions $Y_i$ and mole fractions $X_i = (Y_i / W_i) / \\sum_j Y_j / W_j$, the atoms per
+    average molecule are $\\sum_i X_i (x_i, y_i, z_i)$, and
+
+    $$Q_\\mathrm{LHV} = \\sum_i Y_i Q_{\\mathrm{LHV},i}, \\qquad (A/F)_s = \\sum_i Y_i (A/F)_{s,i}.$$
+
+    All components burn at the same time in the heat-release analysis; a pilot fuel is not
+    given a phase of its own.
+
+    Parameters
+    ----------
+    components : Sequence[tuple[Fuel, float]]
+        Fuels and their shares [-], which must add up to 1. Components that are blends are resolved.
+    basis : {"mass", "energy", "mole"}
+        Quantity the shares refer to: fuel mass, fuel energy (mass times lower heating value), or
+        amount of substance (equal to the volume share of ideal gases).
+    name : str | None, default=None
+        Identifier; by default the shares and names of the components.
+    """
+    if basis not in ("mass", "energy", "mole"):
+        raise ValueError(f"basis must be 'mass', 'energy', or 'mole', got {basis!r}.")
+    shares = [float(share) for _, share in components]
+    if len(shares) < 2:
+        raise ValueError("A blend needs at least two components.")
+    if not all(np.isfinite(s) and s > 0.0 for s in shares) or abs(sum(shares) - 1.0) > SHARE_SUM_TOLERANCE:
+        raise PhysicalBoundsError(f"The shares of a blend must be > 0 and add up to 1, got {shares}.")
+    amounts: list[tuple[Fuel, float]] = []  # moles, not normalized
+    for (fuel, _), share in zip(components, shares):
+        moles = share
+        if basis != "mole":
+            moles /= fuel.molar_mass_kg_per_mol * (fuel.lhv_j_per_kg if basis == "energy" else 1.0)
+        amounts += [(part, x * moles) for part, x in fuel.components] if fuel.components else [(fuel, moles)]
+    total = sum(n for _, n in amounts)
+    parts: dict[Fuel, float] = {}
+    for fuel, n in amounts:
+        parts[fuel] = parts.get(fuel, 0.0) + n / total
+    mass = sum(x * fuel.molar_mass_kg_per_mol for fuel, x in parts.items())
+    label = " + ".join(f"{100.0 * s:g} % {fuel.name}" for (fuel, _), s in zip(components, shares))
+    return Fuel(
+        name=name or f"{label} (by {basis})",
+        carbon_atoms=sum(x * fuel.carbon_atoms for fuel, x in parts.items()),
+        hydrogen_atoms=sum(x * fuel.hydrogen_atoms for fuel, x in parts.items()),
+        oxygen_atoms=sum(x * fuel.oxygen_atoms for fuel, x in parts.items()),
+        lhv_j_per_kg=sum(x * fuel.molar_mass_kg_per_mol * fuel.lhv_j_per_kg for fuel, x in parts.items()) / mass,
+        reference="Blend of its components",
+        components=tuple(parts.items()),
+    )
+
+
 def _check_lambda(lambda_air: float) -> float:
     lam = float(lambda_air)
     if not np.isfinite(lam) or lam <= 0.0:
@@ -178,11 +288,30 @@ def _check_lambda(lambda_air: float) -> float:
     return lam
 
 
+def _check_burned_gas(fraction: float) -> float:
+    if not (np.isfinite(fraction) and 0.0 <= fraction < 1.0):
+        raise PhysicalBoundsError(f"The burned-gas mass fraction must lie in [0, 1), got {fraction}.")
+    return float(fraction)
+
+
+def _air_moles(fuel: Fuel, lam: float, humidity_kg_per_kg: float) -> dict[str, float]:
+    """Moles of the intake air with its water per mole of fuel."""
+    if not (np.isfinite(humidity_kg_per_kg) and 0.0 <= humidity_kg_per_kg < MAX_HUMIDITY_KG_PER_KG):
+        raise PhysicalBoundsError(
+            f"The intake humidity must lie in [0, {MAX_HUMIDITY_KG_PER_KG:g}) kg water per kg dry air, "
+            f"got {humidity_kg_per_kg}; 10 g/kg is 0.010.")
+    dry = lam * fuel.stoich_o2_moles * MOLES_AIR_PER_MOLE_O2
+    water = dry * humidity_kg_per_kg * AIR_MOLAR_MASS_KG_PER_MOL / SPECIES_DB["H2O"].molar_mass_kg_per_mol
+    return {**{sp: y * dry for sp, y in AIR_MOLE_FRACTIONS.items()}, "H2O": water}
+
+
 def reactant_moles(
     fuel: Fuel,
     lambda_air: float,
     *,
     include_fuel_vapor: bool | None = None,
+    burned_gas_mass_fraction: float = 0.0,
+    humidity_kg_per_kg: float = 0.0,
 ) -> dict[str, float]:
     """Species moles of the unburned charge per mole of fuel [mol].
 
@@ -193,34 +322,42 @@ def reactant_moles(
     lambda_air : float
         Air-excess ratio $\\lambda = (A/F) / (A/F)_s$ [-].
     include_fuel_vapor : bool | None, default=None
-        Include gaseous fuel in the charge. ``None`` includes it when the fuel has a
+        Include gaseous fuel in the charge. ``None`` includes the part of the fuel with a
         ``vapor_species`` (premixed gaseous fuel); direct-injected liquid fuels then
         contribute air only during compression.
+    burned_gas_mass_fraction : float, default=0
+        Mass of recirculated and residual gas divided by the mass of the whole charge,
+        including the fuel [-]. It has the composition of :func:`product_moles`.
+    humidity_kg_per_kg : float, default=0
+        Water in the intake air [kg / kg dry air].
     """
     lam = _check_lambda(lambda_air)
-    moles_air = lam * fuel.stoich_o2_moles * MOLES_AIR_PER_MOLE_O2
-    moles = {sp: y * moles_air for sp, y in AIR_MOLE_FRACTIONS.items()}
-    include = fuel.vapor_species is not None if include_fuel_vapor is None else include_fuel_vapor
-    if include:
-        if fuel.vapor_species is None:
-            raise PhysicalBoundsError(
-                f"Fuel '{fuel.name}' has no vapor_species; cannot include fuel vapor."
-            )
-        moles[fuel.vapor_species] = moles.get(fuel.vapor_species, 0.0) + 1.0
+    y = _check_burned_gas(burned_gas_mass_fraction)
+    moles = _air_moles(fuel, lam, humidity_kg_per_kg)
+    if include_fuel_vapor and not fuel.is_gaseous:
+        raise PhysicalBoundsError(
+            f"Fuel '{fuel.name}' has no vapor_species; cannot include fuel vapor."
+        )
+    if include_fuel_vapor is not False:
+        for species, n in fuel.vapor_moles.items():
+            moles[species] = moles.get(species, 0.0) + n
+    if y > 0.0:
+        for species, n in product_moles(fuel, lam, humidity_kg_per_kg=humidity_kg_per_kg).items():
+            moles[species] = moles.get(species, 0.0) + y / (1.0 - y) * n
     return moles
 
 
-def product_moles(fuel: Fuel, lambda_air: float) -> dict[str, float]:
+def product_moles(fuel: Fuel, lambda_air: float, *, humidity_kg_per_kg: float = 0.0) -> dict[str, float]:
     """Complete-combustion product moles per mole of fuel [mol] (no dissociation).
 
     Lean and stoichiometric mixtures ($\\lambda \\ge 1$) are supported for every fuel.
     Rich mixtures ($\\lambda < 1$) are supported for carbon-free fuels, where all
-    oxygen forms water and the excess hydrogen remains as $\\text{H}_2$.
+    oxygen forms water and the excess hydrogen remains as $\\text{H}_2$. Water of the
+    intake air (``humidity_kg_per_kg``, per kg dry air) passes through.
     """
     lam = _check_lambda(lambda_air)
     a_s = fuel.stoich_o2_moles
-    moles_air = lam * a_s * MOLES_AIR_PER_MOLE_O2
-    air = {sp: y * moles_air for sp, y in AIR_MOLE_FRACTIONS.items()}
+    air = _air_moles(fuel, lam, humidity_kg_per_kg)
 
     products: dict[str, float] = {
         "N2": air["N2"],
@@ -228,7 +365,7 @@ def product_moles(fuel: Fuel, lambda_air: float) -> dict[str, float]:
         "CO2": air["CO2"] + fuel.carbon_atoms,
     }
     if lam >= 1.0:
-        products["H2O"] = 0.5 * fuel.hydrogen_atoms
+        products["H2O"] = 0.5 * fuel.hydrogen_atoms + air["H2O"]
         products["O2"] = (lam - 1.0) * a_s
         return products
     if not fuel.is_carbon_free:
@@ -237,7 +374,7 @@ def product_moles(fuel: Fuel, lambda_air: float) -> dict[str, float]:
             "equilibrium and are not supported."
         )
     o_available = 2.0 * air["O2"] + fuel.oxygen_atoms
-    products["H2O"] = o_available
+    products["H2O"] = o_available + air["H2O"]
     products["H2"] = 0.5 * fuel.hydrogen_atoms - o_available
     products["O2"] = 0.0
     return products
@@ -280,15 +417,22 @@ def make_reactant_mixture(
     lambda_air: float,
     *,
     include_fuel_vapor: bool | None = None,
+    burned_gas_mass_fraction: float = 0.0,
+    humidity_kg_per_kg: float = 0.0,
 ) -> NASAGasMixture:
-    """NASA ideal-gas mixture of the unburned charge (air, plus premixed fuel vapor)."""
-    moles = reactant_moles(fuel, lambda_air, include_fuel_vapor=include_fuel_vapor)
+    """NASA ideal-gas mixture of the unburned charge: air with its water, premixed fuel vapor,
+    and recirculated and residual gas (see :func:`reactant_moles`)."""
+    moles = reactant_moles(fuel, lambda_air, include_fuel_vapor=include_fuel_vapor,
+                           burned_gas_mass_fraction=burned_gas_mass_fraction, humidity_kg_per_kg=humidity_kg_per_kg)
     return mix_nasa_species(f"reactants_{fuel.name}_lambda_{lambda_air:.3f}", _nonzero(moles))
 
 
-def make_product_mixture(fuel: Fuel, lambda_air: float) -> NASAGasMixture:
-    """NASA ideal-gas mixture of complete-combustion products (no dissociation)."""
-    moles = product_moles(fuel, lambda_air)
+def make_product_mixture(fuel: Fuel, lambda_air: float, *, humidity_kg_per_kg: float = 0.0) -> NASAGasMixture:
+    """NASA ideal-gas mixture of complete-combustion products (no dissociation).
+
+    It does not depend on the burned gas already in the charge, which has the same composition.
+    """
+    moles = product_moles(fuel, lambda_air, humidity_kg_per_kg=humidity_kg_per_kg)
     return mix_nasa_species(f"products_{fuel.name}_lambda_{lambda_air:.3f}", _nonzero(moles))
 
 

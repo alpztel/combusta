@@ -20,7 +20,7 @@ here has ``source = "synthetic"``.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 import math
 from pathlib import Path
 from typing import Final, Literal
@@ -33,7 +33,7 @@ from combusta.case import CycleTrace, EngineCase, OperatingPoint
 from combusta.exceptions import PhysicalBoundsError
 from combusta.multicycle import MultiCycleTrace, PeggingSettings
 from combusta.prechamber import PreChamberGeometry, transfer_rate
-from combusta.thermo.fuels import Fuel, make_product_mixture, make_reactant_mixture
+from combusta.thermo.fuels import FUEL_LIBRARY, Fuel, make_product_mixture, make_reactant_mixture
 from combusta.thermo.heat_release import REFERENCE_TEMPERATURE_K
 from combusta.thermo.heat_transfer import WallHeatTransfer
 from combusta.thermo.kinematics import SliderCrankGeometry
@@ -92,6 +92,9 @@ def manufactured_cycle(
     theta_range_deg: tuple[float, float] = (-180.0, 180.0),
     resolution_deg: float = 0.5,
     ignition_timing_deg: float | None = None,
+    egr_mass_fraction: float | None = None,
+    residual_mass_fraction: float | None = None,
+    intake_humidity_kg_per_kg: float | None = None,
 ) -> ManufacturedCycle:
     """Integrate a single-zone cycle with a prescribed Wiebe heat release.
 
@@ -109,7 +112,7 @@ def manufactured_cycle(
     geometry : SliderCrankGeometry
         Cylinder geometry.
     fuel : Fuel
-        Fuel; the charge is fuel and air at ``lambda_air`` (no residual gas).
+        Fuel; the charge is fuel and air at ``lambda_air`` and the burned gas stated below.
     lambda_air : float
         Air-excess ratio $\\lambda$ [-].
     rpm : float
@@ -142,6 +145,9 @@ def manufactured_cycle(
         Spark timing [deg ATDC] stored in the operating point. It does not drive the
         burn law, which is set by ``combustion_start_deg`` and ``combustion_duration_deg``;
         a synthetic spark sweep chooses both consistently (e.g. a fixed delay).
+    egr_mass_fraction, residual_mass_fraction, intake_humidity_kg_per_kg : float | None, optional
+        Recirculated gas, residual gas, and intake humidity as in
+        :class:`~combusta.case.OperatingPoint`.
     """
     if not 0.0 <= combustion_efficiency <= 1.0:
         raise PhysicalBoundsError("combustion_efficiency must lie in [0, 1].")
@@ -154,10 +160,22 @@ def manufactured_cycle(
             raise ValueError("The reference state of a manufactured cycle is its first crank angle.")
     theta = np.arange(theta_range_deg[0], theta_range_deg[1] + 0.5 * resolution_deg, resolution_deg)
     kin = geometry.evaluate(theta)
-    unburned = make_reactant_mixture(fuel, lambda_air)
-    burned = make_product_mixture(fuel, lambda_air)
+    op = OperatingPoint(
+        rpm=rpm,
+        fuel=fuel,
+        lambda_air=lambda_air,
+        intake_pressure_pa=p_ivc_pa,
+        intake_temperature_k=t_ivc_k,
+        ignition_timing_deg=ignition_timing_deg,
+        wall_temperature_k=wall_temperature_k,
+        egr_mass_fraction=egr_mass_fraction,
+        residual_mass_fraction=residual_mass_fraction,
+        intake_humidity_kg_per_kg=intake_humidity_kg_per_kg,
+    )
+    unburned, burned = op.unburned_mixture(), op.burned_mixture()
     mass = p_ivc_pa * float(kin.volume_m3[0]) / (unburned.specific_gas_constant * t_ivc_k)
-    fuel_mass = mass / (1.0 + lambda_air * fuel.stoichiometric_afr)
+    fuel_mass = mass * (1.0 - op.burned_gas_mass_fraction) / (
+        1.0 + lambda_air * fuel.stoichiometric_afr * (1.0 + (intake_humidity_kg_per_kg or 0.0)))
     q_total = combustion_efficiency * fuel_mass * fuel.lhv_j_per_kg
 
     a, m = WIEBE_EFFICIENCY_A, wiebe_form_factor
@@ -226,17 +244,7 @@ def manufactured_cycle(
     case = EngineCase(
         name=name,
         geometry=geometry,
-        operating_point=OperatingPoint(
-            rpm=rpm,
-            fuel=fuel,
-            lambda_air=lambda_air,
-            fuel_mass_per_cycle_kg=fuel_mass,
-            trapped_mass_kg=mass,
-            intake_pressure_pa=p_ivc_pa,
-            intake_temperature_k=t_ivc_k,
-            ignition_timing_deg=ignition_timing_deg,
-            wall_temperature_k=wall_temperature_k,
-        ),
+        operating_point=replace(op, fuel_mass_per_cycle_kg=fuel_mass, trapped_mass_kg=mass),
         trace=CycleTrace(
             crank_angle_deg=theta,
             pressure_pa=pressure,
@@ -260,6 +268,17 @@ def _toml_value(value: object) -> str:
     if isinstance(value, float):
         return repr(value)
     return str(value)
+
+
+def _fuel_toml(fuel: Fuel) -> str:
+    """TOML value of a fuel: its library name, or an inline table with its fields or components."""
+    if FUEL_LIBRARY.get(fuel.name) == fuel:
+        return _toml_value(fuel.name)
+    if fuel.components:
+        parts = ", ".join(f"{{ fuel = {_fuel_toml(f)}, share = {x!r} }}" for f, x in fuel.components)
+        return f'{{ name = {_toml_value(fuel.name)}, basis = "mole", components = [{parts}] }}'
+    values = ((f.name, getattr(fuel, f.name)) for f in fields(fuel) if f.name != "components")
+    return "{ " + ", ".join(f"{k} = {_toml_value(v)}" for k, v in values if v is not None) + " }"
 
 
 def write_case_directory(
@@ -289,12 +308,11 @@ def write_case_directory(
     Parameters
     ----------
     case : EngineCase
-        Case to write. Its fuel must be in :data:`combusta.casefile.FUEL_ALIASES`
-        unless ``fuel_key`` names one.
+        Case to write. A fuel that is not in ``FUEL_LIBRARY`` is written as a table.
     directory : str | Path
         Target directory (created if needed).
     fuel_key : str | None
-        Fuel name to write; defaults to ``case.operating_point.fuel.name``.
+        Fuel name to write instead of the fuel of the case.
     configuration : str | None
         Configuration name for grouping sweep cases.
     cycles : MultiCycleTrace | None
@@ -365,11 +383,12 @@ def write_case_directory(
         "",
         "[operating_point]",
         f"rpm = {float(op.rpm)!r}",
-        f"fuel = {_toml_value(fuel_key or op.fuel.name)}",
+        f"fuel = {_toml_value(fuel_key) if fuel_key else _fuel_toml(op.fuel)}",
     ]
     for key in ("lambda_air", "fuel_mass_per_cycle_kg", "trapped_mass_kg", "ignition_timing_deg",
                 "intake_pressure_pa", "intake_temperature_k", "wall_temperature_k", "intake_valve_closing_deg",
-                "exhaust_valve_opening_deg"):
+                "exhaust_valve_opening_deg", "egr_mass_fraction", "residual_mass_fraction",
+                "intake_humidity_kg_per_kg"):
         value = getattr(op, key)
         if value is not None:
             toml.append(f"{key} = {float(value)!r}")
@@ -528,6 +547,7 @@ def manufactured_pre_chamber_cycle(
     resolution_deg: float = 0.25,
     composition: Literal["frozen", "burned_unburned"] = "frozen",
     combustion_efficiency: float = 1.0,
+    burned_gas_mass_fraction: float = 0.0,
 ) -> ManufacturedPreChamberCycle:
     """Integrate a two-volume cycle with prescribed Wiebe heat release in each volume.
 
@@ -548,7 +568,8 @@ def manufactured_pre_chamber_cycle(
     burned/unburned composition a volume can only burn the unburned charge it holds:
     the pre-chamber loses charge through the jet while it burns, so its share must lie
     well below the default, and the efficiency below 1. The result is a manufactured
-    solution for code verification, not a model of a real engine.
+    solution for code verification, not a model of a real engine. Both volumes start with the
+    share ``burned_gas_mass_fraction`` of recirculated and residual gas in their charge.
 
     Raises
     ------
@@ -565,12 +586,12 @@ def manufactured_pre_chamber_cycle(
         raise PhysicalBoundsError("combustion_efficiency must lie in (0, 1].")
     theta = np.arange(theta_range_deg[0], theta_range_deg[1] + 0.5 * resolution_deg, resolution_deg)
     kin = geometry.evaluate(theta)
-    mix = make_reactant_mixture(fuel, lambda_air)
+    mix = make_reactant_mixture(fuel, lambda_air, burned_gas_mass_fraction=burned_gas_mass_fraction)
     r = mix.specific_gas_constant
     v_pc = pre_chamber.volume_m3
     m_total = p_ivc_pa * (float(kin.volume_m3[0]) + v_pc) / (r * t_ivc_k)
     m_pc0 = p_ivc_pa * v_pc / (r * t_ivc_k)
-    fuel_mass = m_total / (1.0 + lambda_air * fuel.stoichiometric_afr)
+    fuel_mass = m_total * (1.0 - burned_gas_mass_fraction) / (1.0 + lambda_air * fuel.stoichiometric_afr)
     q_total = combustion_efficiency * fuel_mass * fuel.lhv_j_per_kg
     q_pc, q_mc = pc_energy_fraction * q_total, (1.0 - pc_energy_fraction) * q_total
     a = WIEBE_EFFICIENCY_A
@@ -616,7 +637,8 @@ def manufactured_pre_chamber_cycle(
 
     if composition == "burned_unburned":
         return _blended_pre_chamber_cycle(
-            theta, kin.volume_m3, kin.dv_dtheta_m3_per_deg, crank, pre_chamber, fuel, lambda_air, rpm,
+            theta, kin.volume_m3, kin.dv_dtheta_m3_per_deg, crank, pre_chamber,
+            _ScalarNasa(mix), _ScalarNasa(make_product_mixture(fuel, lambda_air)), rpm,
             p_ivc_pa, m_total, m_pc0, wiebe_rate,
             ((pc_start_deg, pc_duration_deg, q_pc), (mc_start_deg, mc_duration_deg, q_mc)),
         )
@@ -661,8 +683,8 @@ def _blended_pre_chamber_cycle(
     dv_mc_arr: FloatArray,
     crank: _ScalarSliderCrank,
     pre_chamber: PreChamberGeometry,
-    fuel: Fuel,
-    lambda_air: float,
+    gas_u: _ScalarNasa,
+    gas_b: _ScalarNasa,
     rpm: float,
     p_ivc_pa: float,
     m_total: float,
@@ -671,8 +693,6 @@ def _blended_pre_chamber_cycle(
     burns: tuple[tuple[float, float, float], tuple[float, float, float]],
 ) -> ManufacturedPreChamberCycle:
     """Forward two-volume cycle with burned/unburned composition (see manufactured_pre_chamber_cycle)."""
-    gas_u = _ScalarNasa(make_reactant_mixture(fuel, lambda_air))
-    gas_b = _ScalarNasa(make_product_mixture(fuel, lambda_air))
     r_u, r_b = gas_u.r, gas_b.r
     dh_c = gas_u.enthalpy(REFERENCE_TEMPERATURE_K) - gas_b.enthalpy(REFERENCE_TEMPERATURE_K)
     v_pc = pre_chamber.volume_m3
