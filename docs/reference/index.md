@@ -4,12 +4,13 @@ The names used most are importable from `combusta` directly. Numerical functions
 
 | Module | Content |
 | :--- | :--- |
-| [`combusta.case`](cases.md) | `EngineCase`, `OperatingPoint`, `CycleTrace`; provenance (`cfd`, `test_bench`, `model_1d`, `synthetic`); Forte adapter; volume consistency check |
+| [`combusta.case`](cases.md) | `EngineCase`, `OperatingPoint`, `DirectInjection`, `CycleTrace`; provenance (`cfd`, `test_bench`, `model_1d`, `synthetic`); Forte adapter; volume consistency check |
 | [`combusta.casefile`](cases.md) | `load_case`: engine cases from `case.toml` files with strict key checking and trace provenance (SHA-256) |
 | [`combusta.compare`](comparison.md) | `compute_cycle_metrics`, `compare_cases`, `uncertainty_from_gci`; Markdown, LaTeX, and pandas output |
 | [`combusta.case_validation`](vv.md) | `validate_cases`: ASME V&V 20 validation of every cycle metric of a simulation case against an experiment case, with the parts of the validation uncertainty and the metrics without enough information |
 | [`combusta.grid_study`](vv.md) | `grid_study`: numerical uncertainty of every cycle metric from runs with different cell sizes or time steps, by the GCI or the least-squares procedure |
 | [`combusta.multicycle`](measurement.md) | Multi-cycle traces: pegging to a reference pressure or to a polytropic compression, cycle statistics (mean, COV and LNV of IMEP, percentiles, uncertainty of the mean of correlated cycles, interval of the COV, test for drift), mean cycle, misfire and partial-burn classification |
+| [`combusta.knock`](measurement.md) | `analyze_knock`: MAPO and ringing intensity of every recorded cycle, percentiles, share of knocking cycles with its interval; acoustic modes and the band derived from them |
 | [`combusta.measurement`](measurement.md) | Uncertainty of cycle metrics from pressure-measurement errors (TDC phasing, pegging offset, gain, noise, optional thermal shock): linear budget and Monte Carlo |
 | [`combusta.input_uncertainty`](measurement.md) | Standard uncertainties of compression ratio, wall heat loss, wall temperature, trapped mass, and λ for the same budget |
 | [`combusta.thermal_shock`](measurement.md) | Thermal-shock error of piezoelectric transducers: gross-IMEP correlations (Rai et al., 1999) and the pressure error from the diaphragm temperature (Lee et al., 2005) |

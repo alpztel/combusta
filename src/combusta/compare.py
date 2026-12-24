@@ -294,18 +294,21 @@ def compute_cycle_metrics(
     else:
         temperature = case.temperature_k()[closed]
 
+    injection = op.fuel_injection(theta[closed])
+
     def heat_release(burned_gas: NASAGasMixture | None) -> HeatReleaseResult:
         result = compute_heat_release(
             theta[closed],
             pressure[closed],
             volume[closed],
             temperature_k=temperature,
-            trapped_mass_kg=op.trapped_mass_kg if temperature is None else None,
+            trapped_mass_kg=op.trapped_mass_kg if temperature is None or injection is not None else None,
             dv_dtheta_m3_per_deg=dv[closed],
             dq_ht_j_per_deg=dq_ht,
             mixture=unburned,
             burned_mixture=burned_gas,
             combustion_window_deg=(w_start, w_end) if burned_gas is not None else None,
+            injection=injection,
         )
         return result if result.crank_angle_deg.size == theta.size else _on_full_trace(
             result, closed, theta, pressure, dv, traced_loss)

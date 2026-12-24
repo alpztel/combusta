@@ -65,6 +65,7 @@ Fields of `combusta.case.OperatingPoint`.
 | `egr_mass_fraction` | – | optional; recirculated exhaust gas divided by the mass of air, fuel, and recirculated gas |
 | `residual_mass_fraction` | – | optional; residual gas divided by the whole charge |
 | `intake_humidity_kg_per_kg` | kg/kg | optional; water per kg of **dry** air, 0.010 for 10 g/kg |
+| `direct_injection` | – | optional table; gaseous fuel injected into the closed cylinder ([below](#direct-injection-of-gaseous-fuel)) |
 | `ignition_timing_deg` | deg ATDC | spark timing or start of injection |
 | `intake_pressure_pa`, `intake_temperature_k`, `wall_temperature_k` | Pa, K | optional |
 | `intake_valve_closing_deg`, `exhaust_valve_opening_deg` | deg ATDC | optional; the heat release is evaluated between them only. Without them it is evaluated from −180 to 180 deg |
@@ -115,6 +116,26 @@ Recirculated and residual gas are burned gas of the same fuel and λ ([Section 2
 - **λ counts fresh air only.** This is the λ of the exhaust gas in steady operation.
 
 `trapped_mass_kg = "from_flows"` computes the trapped mass from fuel mass, λ, humidity, and both fractions. It requires `residual_mass_fraction`, if only as 0, and assumes that all fresh air stays in the cylinder. Without that value, the trapped mass is the number you give, and the fractions change only the composition.
+
+#### Direct injection of gaseous fuel
+
+```toml
+[operating_point.direct_injection]
+fuel_temperature_k = 330.0        # gas at rest before the injector
+start_deg = -60.0
+duration_deg = 20.0
+```
+
+Without this table the charge is premixed, and the analysis reads an injection inside the combustion window as heat release: 3 to 5 % of the fuel energy for hydrogen ([Section 3](theory.md#3-first-law-heat-release)). The table needs a gaseous fuel, `lambda_air`, and `trapped_mass_kg`; the trapped mass and `ignition_timing_deg` keep their meaning, and the mass **includes** the injected fuel.
+
+| Key | Unit | Meaning |
+| :--- | :--- | :--- |
+| `fuel_temperature_k` | K | required |
+| `start_deg`, `duration_deg` | deg ATDC, deg | injection with a constant mass flow; use the flow into the cylinder, not the electrical signal |
+| `crank_angle_deg`, `relative_rate` | deg ATDC, any | instead of start and duration: lists of the same length with the mass flow, linear in between, scaled to the injected mass. Several injections fit into one table |
+| `fuel_share` | – | injected part of the fuel mass, default 1; the rest is premixed |
+
+The injected mass follows from the trapped mass, λ, and `fuel_share`. Leave the table out for liquid fuel, which it does not accept, and for the pre-chamber analysis.
 
 ### `[trace]`
 

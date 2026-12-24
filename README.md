@@ -42,7 +42,7 @@ Combusta, içten yanmalı motor çevrimlerini simülasyon (ör. ANSYS Forte) ve 
 - **Vaka dosyaları ve komut satırı:** her vaka bir `case.toml` ile tanımlanır; `combusta compare` girdilerin SHA-256 özetini içeren bir rapor üretir.
 - **Eşleştirilmiş karşılaştırma:** avans taramaları aynı CA50'de ya da her konfigürasyonun kendi MBT avansında karşılaştırılır (`combusta matched`).
 - **Ön yanma odası analizi:** ön oda ve ana oda, orifislerle bağlı iki hacim olarak incelenir; jet zamanlaması, jet kütlesi ve ısı salımı paylaşımı hesaplanır (`combusta prechamber`).
-- **Çok çevrimli kayıtlar:** seviyeleme, IMEP'in COV değeri, tekleme ve kısmi yanma sınıflandırması, ortalamanın belirsizliği (`combusta multicycle`).
+- **Çok çevrimli kayıtlar:** seviyeleme, IMEP'in COV değeri, tekleme ve kısmi yanma sınıflandırması, ortalamanın belirsizliği, vuruntu istatistikleri (`combusta multicycle`).
 - **Ölçüm belirsizliği:** ÜÖN faz hatası, seviyeleme ofseti, kazanç hatası ve gürültünün, ayrıca sıkıştırma oranı, duvar ısı kaybı, duvar sıcaklığı, hapsolan kütle ve λ belirsizliklerinin metriklere etkisi hesaplanır (`combusta measurement`).
 - **Emisyon ve doğrulama:** ppm → g/kWh dönüşümü, emisyon indeksi, yanma verimi; simülasyonun deneyle ASME V&V 20 karşılaştırması (E = S − D, u<sub>val</sub>; `combusta validate`).
 
@@ -61,7 +61,7 @@ Tüm modeller analitik çözümlere ve literatür verisine karşı doğrulanmı�
 | How much do the errors of the measured inputs matter? | Effect of TDC phasing, pegging, gain, noise, and thermal shock on every metric, and of compression ratio, wall heat loss, wall temperature, trapped mass, and λ on heat release and burn angles; linear and Monte Carlo | `combusta measurement` |
 | How large is the discretization error? | Grid Convergence Index, least-squares uncertainty from four or more grids, time-step and iterative error | `combusta grid`, Python |
 | Does the simulation agree with the experiment? | ASME V&V 20 comparison error and validation uncertainty of every metric, with the origin of each part | `combusta validate`, Python |
-| How repeatable is the engine? | Pegging, COV and lowest normalized value of IMEP, uncertainty of the mean of correlated cycles, misfire classification | `combusta multicycle`, Python |
+| How repeatable is the engine? | Pegging, COV and lowest normalized value of IMEP, uncertainty of the mean of correlated cycles, misfire classification, knock statistics (MAPO) | `combusta multicycle`, Python |
 | Ignition, sprays, Second Law? | Ignition-delay correlations, spray penetration and liquid length, exergy budget, standard atmosphere | Python |
 
 Cases are plain TOML files, reports record the SHA-256 of every trace, and figures are written as PNG, PDF, or SVG with a LaTeX table.

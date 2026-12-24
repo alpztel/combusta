@@ -133,6 +133,42 @@ f = \frac{\Delta h_c}{u_u(T) - u_b(T) + c_v\,T\,(R_b - R_u)/R}
 
 with $`c_v`$ and $`R`$ blended at $`x_b`$. The factor is derived for Combusta from the First Law and the ideal-gas law. It equals 1 when both gases have the same $`c_v(T)`$ and $`R`$. Hydrogen combustion reduces the number of moles ($`R_b < R_u`$), so $`f > 1`$ and grows with temperature. At $`\lambda = 2`$ it is 1.02 at compression temperatures and 1.16 at the peak temperature of the manufactured test cycle. There the classical rate underestimates the heat release by 8.8 %, and on the four Forte runs by 5.7–7.3 %. For stoichiometric methane, which nearly conserves moles, $`f`$ stays within 0.975–1.003 and the classical bias is 1.1 %. Combusta applies $`f`$ whenever burned-gas properties are used (`composition_change=True`, the default), and the gross heat release is then directly comparable with $`m_f Q_\mathrm{LHV}`$. A forward model that integrates the energy equation in temperature, independently of the closed form of $`f`$, verifies the recovered heat release to 0.02 %.
 
+**Direct injection of gaseous fuel.** Fuel that enters the closed cylinder adds mass and enthalpy, $`dU = -P\,dV - \delta Q_w + h_\mathrm{in}\,dm_i`$ (Depcik et al., 2023, Eq. 2). Combusta keeps the premixed charge of mass $`m`$ as reference and takes away the fuel $`m_r`$ that is still to come. With the gas model of the fuel (index f), the cylinder then holds
+
+```math
+U = m\,\big[(1 - x_b)\,u_u + x_b\,u_b\big] - m_r\,u_f,
+\qquad
+m_\mathrm{cyl} R = m\,\big[(1 - x_b)\,R_u + x_b\,R_b\big] - m_r R_f,
+```
+
+and in the same way $`m_\mathrm{cyl} c_v`$. Before the injection this is the air with its residual gas. With $`PV = m_\mathrm{cyl} R\,T`$, $`dm_r = -dm_i`$, and $`\gamma = 1 + R/c_v`$ of the gas in the cylinder, the First Law becomes
+
+```math
+\frac{dQ_{ch}}{d\theta} = f \left[\frac{dQ_g}{d\theta} - \left(h_\mathrm{in} - u_f(T) + \frac{R_f T}{\gamma - 1}\right)\frac{dm_i}{d\theta}\right],
+\qquad
+f = \frac{\Delta h_c}{u_u(T) - u_b(T) + T\,(R_b - R_u)/(\gamma - 1)}
+```
+
+This is derived for Combusta and holds for ideal gases that mix at once. $`h_\mathrm{in} = h_f(T_\mathrm{in})`$ is the enthalpy of the gas at rest before the injector, so it contains the flow work and the kinetic energy of the jet. $`dm_i/d\theta`$ is differentiated like the pressure. After the end of the injection, both equations are those of the premixed charge.
+
+Without this term, the analysis reads the injection as heat release. Manufactured hydrogen cycles ($`r_c = 12`$, $`\lambda`$ = 2 and 3, gas at 330 K) give:
+
+| Injection [deg ATDC] | Error of the heat release, window from −130° | Error, window from −40° |
+| :--- | ---: | ---: |
+| −140 to −110 | +3.2 % | 0.0 % |
+| −70 to −50 | +4.3 % | 0.0 % |
+| −25 to −10 | +4.3 % | +4.5 % |
+
+Where there is an error, CA50 is 0.2 to 0.4° too early. An injection that ends before the combustion window does no harm. With the injection in the balance, the heat release of these cycles is recovered within 0.02 %. The input that matters is the gas temperature: 50 K change the heat release by 0.65 % of the fuel energy. Timing (2°) and shape of an injection inside the window change it by less than 0.05 %; if the injection crosses the start of the window, by 0.3 to 0.4 %. For comparison, a wall heat loss of 17 to 19 % of the fuel energy, as in these cycles, that is uncertain by 25 to 50 % ([Section 4](#4-wall-heat-transfer)) means 4 to 9 %. The error of the injection is systematic and can be removed, so gaseous fuel has the option. The ideal-gas enthalpy of hydrogen is too low by 0.16 % of the heating value at 300 bar and 0.4 % at 700 bar (CoolProp; Bell et al., 2014).
+
+**Liquid fuel** has no such option; it is analysed as a closed charge of constant mass whose unburned gas is air. Three estimates support this. They let the fuel evaporate and mix at once, which Depcik et al. (2023) report to exaggerate the effect as an "injection artifact".
+
+- Manufactured diesel cycles ($`\lambda`$ = 1.5 to 4, vapour of n-dodecane): the closed charge overestimates the heat release by 0.8 to 1.0 %, and its CA50 is 0.8 to 1.4° late.
+- Five measured points of the [TNO diesel engine](validation.md#energy-balance), with assumed injection timings: the injection changes the heat release by −0.1 to +0.4 % of the fuel energy and CA50 by −1.2 to +0.2° compared with the closed charge. The 4 to 18 % that are missing there are not explained by it.
+- The wall-loss factor that would close the balance of these points (1.4 to 2.2 instead of 1) moves the heat release by 4 to 18 % and CA50 by 0.3 to 1.3°. For direct-injection diesel engines, Brunt and Platts (1999) also name the wall heat loss as the largest uncertainty in most cases.
+
+So the heat release of liquid fuel is not limited by the injection. For CA50, both errors can be of the same size.
+
 Burn fractions CA10, CA50 and CA90 are the roots of $`x_b(\theta) = 0.1, 0.5, 0.9`$ on a cubic-spline interpolant. Burn fractions are reported only for cycles that burn. A cycle counts as burning if the heat release $`\Delta Q`$ of intervals of 5° satisfies $`\sum \Delta Q \ge 0.4 \sum |\Delta Q|`$ in the window, or if the expansion work is at least 1.2 times the compression work between crank angles symmetric to TDC. In the second case the notes say that the energy balance does not close. Both limits are Combusta heuristics that prevent spurious CA50 values on motored or misfiring traces.
 
 ## 4. Wall heat transfer
@@ -764,6 +800,40 @@ The four numbers of the first condition and the combination are heuristics of Co
 
 Smaller errors stay unnoticed, so no note is no confirmation of the ratio. A note is no proof of an error either. Among 384 manufactured motored cycles with the true ratio (ratios 7 to 18, 0.4 to 4 bar, 600 and 3000 rev/min, up to twice the Hohenberg loss), four had a note: all with twice the Hohenberg loss at 600 rev/min, at least 2 bar, a ratio of 14 or 18, and a window that ends at −40°.
 
+## 17. Knock statistics
+
+`analyze_knock` and `combusta multicycle --knock-band` evaluate the pressure oscillation of every recorded cycle.
+
+**Acoustic modes.** Knock excites the acoustic modes of the combustion chamber. For a flat cylinder (Draper, 1935), the mode with $`m`$ nodal diameters and $`n`$ nodal circles oscillates at
+
+```math
+f_{m,n} = \frac{\alpha_{m,n}\,c}{\pi B},
+\qquad
+c = \sqrt{\gamma R T}
+```
+
+$`B`$ is the bore, and $`\alpha_{m,n}`$ are the zeros of the derivative of the Bessel function $`J_m`$. The four lowest are 1.841 (1,0), 3.054 (2,0), 3.832 (0,1), and 4.201 (3,0). The speed of sound $`c`$ is that of the burned gas of the case at the highest mean gas temperature of the mean cycle in the window. This is an upper estimate: the gas cools while it oscillates, and dissociation is not modelled. In the opposite direction, burned gas is hotter than the mean while unburned gas is left.
+
+**MAPO.** The maximum amplitude of pressure oscillations of a cycle is the largest absolute value of the band-pass filtered pressure (Bares et al., 2018, Eq. 2), here within a crank-angle window. The filter is a Butterworth filter of 4th order, applied forwards and backwards, so it halves the amplitude at the limits of the band. The window is the combustion window. Three effects make MAPO smaller than the true amplitude:
+
+- *Onset.* An oscillation that starts suddenly has a spectrum wider than the band. For 6 kHz in a band of 4 to 20 kHz, a start within one sample costs 17 to 19 % if the oscillation decays with a time constant of 0.5 ms, and 5 to 6 % for 2 ms.
+- *Sampling.* The highest of $`s`$ samples per period can lie up to the fraction $`1 - \cos(\pi/s)`$ below the peak: 5 % for 10 samples, 13 % for 6. A note appears above 5 % for the first mode.
+- *Position.* A transducer on a node of a mode does not see it. The (1,0), (2,0), and (3,0) modes have a node on the cylinder axis.
+
+**Band.** The limits are given in Hz, or `--knock-band-auto` derives them from the modes: from 0.6 times the lowest to 1.05 times the highest of the four frequencies. These margins are a heuristic of Combusta. With them, a first mode 14 % below its expected frequency keeps at least 97 % of its amplitude. For a bore of 86 mm and 2860 K they give 4.2 to 16.8 kHz; Bares et al. (2018) use 4 to 20 kHz. If the band reaches half the sampling frequency, or if the crank-angle steps are uneven, the analysis stops with an error. It never changes the band and never replaces the measured oscillation by a correlation. Modes outside the band or above half the sampling frequency are named in a note.
+
+**Percentiles and share of knocking cycles.** The median is always given, a higher percentile only if at least five cycles lie above it (heuristic), which takes 100 cycles for the 95th and 500 for the 99th. A cycle counts as knocking if its MAPO exceeds the threshold. Thresholds differ between engines and transducers (Bares et al. use 0.4 bar), so there is no default. The 95 % interval of the share is that of Clopper & Pearson (1934). It holds for independent cycles; for correlated cycles, which a note reports, it is too narrow. Drift and correlation are tested as in [Section 15](#15-multi-cycle-analysis).
+
+**Ringing intensity.** Eng (2002, Eq. 5 and 7) gives the intensity of the pressure waves. Here $`\Delta p`$ is the MAPO and $`p_\mathrm{max}`$ the peak pressure of the cycle, and $`\gamma`$ and $`c`$ are the same for all cycles:
+
+```math
+RI = \frac{\Delta p^2\,c}{2\,\gamma\,p_\mathrm{max}}
+```
+
+`compute_knock_metrics` evaluates one cycle. With `use_prr_correlation=True` it estimates $`\Delta p = \beta\,(dp/dt)_\mathrm{max}`$ from the pressure-rise rate instead, with Eng's $`\beta`$ = 0.05 ms.
+
+**CFD.** MAPO needs the pressure at one point of the wall. The mean pressure of the cylinder does not contain the transverse modes, whose average over the volume is zero, so its MAPO has no meaning. Reports of CFD cases say so. Record a monitor point at the position of the transducer.
+
 ## References
 
 **Engine fundamentals and heat release**
@@ -860,3 +930,15 @@ Smaller errors stay unnoticed, so no note is no confirmation of the ratio. A not
 **Compression ratio**
 
 68. Klein, M., Eriksson, L., & Åslund, J. (2006). Compression ratio estimation based on cylinder pressure data. *Control Engineering Practice*, 14(3), 197–211. https://doi.org/10.1016/j.conengprac.2005.03.022
+
+**Direct injection**
+
+69. Depcik, C., Mattson, J., & Alam, S. S. (2023). Open-source energy, entropy, and exergy 0D heat release model for internal combustion engines. *Energies*, 16(6), 2514. https://doi.org/10.3390/en16062514
+70. Brunt, M., & Platts, K. (1999). Calculation of heat release in direct injection diesel engines. *SAE Technical Paper* 1999-01-0187. https://doi.org/10.4271/1999-01-0187
+71. Bell, I. H., Wronski, J., Quoilin, S., & Lemort, V. (2014). Pure and pseudo-pure fluid thermophysical property evaluation and the open-source thermophysical property library CoolProp. *Industrial & Engineering Chemistry Research*, 53(6), 2498–2508. https://doi.org/10.1021/ie4033999
+
+**Knock**
+
+72. Draper, C. S. (1935). *The Physical Effects of Detonation in a Closed Cylindrical Chamber*. NACA Technical Report 493. https://ntrs.nasa.gov/citations/19930091567
+73. Bares, P., Selmanaj, D., Guardiola, C., & Onder, C. (2018). A new knock event definition for knock detection and control optimization. *Applied Thermal Engineering*, 131, 80–88. https://doi.org/10.1016/j.applthermaleng.2017.11.138
+74. Clopper, C. J., & Pearson, E. S. (1934). The use of confidence or fiducial limits illustrated in the case of the binomial. *Biometrika*, 26(4), 404–413. https://doi.org/10.2307/2331986

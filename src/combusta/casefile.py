@@ -49,7 +49,7 @@ from typing import Any, Final, TypeAlias
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from combusta.case import CycleTrace, EngineCase, OperatingPoint
+from combusta.case import CycleTrace, DirectInjection, EngineCase, OperatingPoint
 from combusta.case_validation import ExperimentUncertainty
 from combusta.compare import metric_keys
 from combusta.emissions import SPECIES_MOLAR_MASS, species_mass_from_mole_fraction
@@ -355,6 +355,7 @@ def load_case(path: str | Path) -> LoadedCase:
     if "fuel" not in op_table:
         raise CaseFileError(f"{where} [operating_point]: 'fuel' is required.")
     fuel = _fuel(op_table.pop("fuel"), f"{where} [operating_point]")
+    injection = _direct_injection(op_table.pop("direct_injection", None), f"{where} [operating_point.direct_injection]")
     from_flows = op_table.get("trapped_mass_kg") == TRAPPED_MASS_FROM_FLOWS
     if from_flows:
         del op_table["trapped_mass_kg"]
@@ -362,11 +363,16 @@ def load_case(path: str | Path) -> LoadedCase:
         OperatingPoint, _numbers(op_table, f"{where} [operating_point]"),
         f"{where} [operating_point]", fuel=fuel,
     )
-    if from_flows:
-        try:
+    try:
+        if from_flows:
             operating_point = replace(operating_point, trapped_mass_kg=operating_point.trapped_mass_from_flows())
-        except ValueError as exc:
-            raise CaseFileError(f"{where} [operating_point]: {exc}") from exc
+        if injection is not None:
+            operating_point = replace(operating_point, direct_injection=injection)
+    except ValueError as exc:
+        raise CaseFileError(f"{where} [operating_point]: {exc}") from exc
+    if injection is not None and "pre_chamber" in data:
+        raise CaseFileError(f"{where}: [operating_point.direct_injection] cannot be combined with [pre_chamber]; both volumes "
+                            "share one premixed charge there.")
 
     trace_table = _table(data, "trace", where, required=True)
     _check_keys(trace_table, _TRACE_KEYS, f"{where} [trace]")
@@ -578,6 +584,23 @@ def _emissions(data: Mapping[str, Any], where: str, op: OperatingPoint) -> tuple
         )
         sources[species] = f"{value:g} ppm ({basis})"
     return masses, sources
+
+
+def _direct_injection(table: Any, where: str) -> DirectInjection | None:
+    """Read the optional ``[operating_point.direct_injection]`` table."""
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        raise CaseFileError(f"{where} must be a table.")
+    values = dict(table)
+    lists: dict[str, tuple[float, ...]] = {}
+    for key in ("crank_angle_deg", "relative_rate"):
+        if key in values:
+            entries = values.pop(key)
+            if not isinstance(entries, list):
+                raise CaseFileError(f"{where}: '{key}' must be a list of numbers.")
+            lists[key] = tuple(_numbers({f"{key}[{i}]": v for i, v in enumerate(entries)}, where).values())
+    return _build(DirectInjection, {**_numbers(values, where), **lists}, where)
 
 
 def _wall_heat_transfer(data: Mapping[str, Any], where: str) -> WallHeatTransfer | None:

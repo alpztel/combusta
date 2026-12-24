@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from combusta.case import CaseSource, CycleTrace, EngineCase, OperatingPoint
+from combusta.case import CaseSource, CycleTrace, DirectInjection, EngineCase, OperatingPoint
 from combusta.casefile import FUEL_ALIASES, LoadedCase, PreChamberInput, load_case
 from combusta.compare import (
     METRIC_SPECS,
@@ -146,6 +146,14 @@ from combusta.case_validation import (
     MetricValidation,
     validate_cases,
 )
+from combusta.knock import (
+    ACOUSTIC_MODES,
+    KnockBand,
+    KnockStatistics,
+    acoustic_mode_frequencies,
+    analyze_knock,
+    derive_knock_band,
+)
 from combusta.multicycle import (
     CovConvergence,
     CycleStatistics,
@@ -260,6 +268,7 @@ from combusta.thermo import (
     blend_burned_unburned,
     blend_fuels,
     element_moles,
+    make_fuel_gas,
     make_product_mixture,
     make_reactant_mixture,
     product_moles,
@@ -268,6 +277,7 @@ from combusta.thermo import (
     DRY_AIR,
     STOICHIOMETRIC_PRODUCTS,
     BurnFractionMetrics,
+    FuelInjection,
     HeatReleaseResult,
     HeatTransferResult,
     HohenbergCorrelation,
@@ -332,6 +342,12 @@ from combusta.vv import (
 __version__ = "0.6.0"
 
 __all__ = [
+    "ACOUSTIC_MODES",
+    "KnockBand",
+    "KnockStatistics",
+    "acoustic_mode_frequencies",
+    "analyze_knock",
+    "derive_knock_band",
     "Discretization",
     "GridStudy",
     "GridStudyReport",
@@ -484,6 +500,7 @@ __all__ = [
     "blend_burned_unburned",
     "blend_fuels",
     "element_moles",
+    "make_fuel_gas",
     "make_product_mixture",
     "make_reactant_mixture",
     "product_moles",
@@ -494,6 +511,8 @@ __all__ = [
     "AltitudeSprayRiskResult",
     "ArrheniusDelayCoefficients",
     "BurnFractionMetrics",
+    "DirectInjection",
+    "FuelInjection",
     "CFDIgnitionMetrics",
     "ConvergenceRegime",
     "DEFAULT_THREE_GRID_FS",

@@ -307,7 +307,8 @@ class TestUnitSignalAndThermo:
         p_knock = p_base + amp_pa * envelope * np.cos(2.0 * np.pi * 8_000.0 * time_s)
         t_gas = np.full_like(theta, 2100.0)
 
-        metrics = compute_knock_metrics(theta, p_knock, t_gas, rpm=rpm)
+        metrics = compute_knock_metrics(theta, p_knock, t_gas, rpm=rpm, band_hz=(4_000.0, 20_000.0),
+                                        mixture=DIESEL_BURNED_PRODUCTS)
         assert metrics.knock_pressure_pa is not None
         assert metrics.mapo_pa == pytest.approx(amp_pa, rel=0.03)
         assert metrics.ringing_intensity_w_m2 > 0.0
