@@ -31,11 +31,19 @@ from combusta.calibration import (
 from combusta.casefile import LoadedCase, load_case
 from combusta.case_validation import CaseValidation, validate_cases
 from combusta.compare import METRIC_SPECS, MISSING_WALL_LOSS_NOTE, CaseComparison, compare_cases
+from combusta.grid_study import (
+    ADAPTIVE_MESH_NOTE,
+    ADAPTIVE_TIME_STEP_NOTE,
+    DEFAULT_FORMAL_ORDER,
+    GridStudy,
+    grid_study,
+)
 from combusta.plotting.publication_plots import (
     CaseOverlayTrace,
     SweepPlotSeries,
     plot_case_overlay,
     plot_cycles,
+    plot_grid_study,
     plot_pre_chamber,
     plot_sweep_overview,
 )
@@ -1482,3 +1490,159 @@ def write_calibration_report(
         table_path.unlink(missing_ok=True)
     return CalibrationReport(cases=loaded, calibration=result, markdown=markdown, report_path=report_path,
                              points_path=points_path, table_path=table_path if applied else None)
+
+
+GRID_REPORT_FILE: Final[str] = "grid_report.md"
+GRID_DATA_FILE: Final[str] = "grid_study.csv"
+GRID_FIGURE_FILE: Final[str] = "grid_study.png"
+GRID_TABLE_FILE: Final[str] = "uncertainty.toml"
+
+
+@dataclass(frozen=True, slots=True)
+class GridStudyReport:
+    """Result of :func:`write_grid_report`.
+
+    Attributes
+    ----------
+    cases : tuple[LoadedCase, ...]
+        Loaded runs in the order given.
+    study : GridStudy
+        Convergence and uncertainty of every metric.
+    markdown : str
+        Report text.
+    report_path, data_path : Path
+        Written report and table of all values.
+    table_path : Path | None
+        Written ``[uncertainty]`` table; ``None`` if no metric has an uncertainty.
+    figure_path : Path | None
+        Written figure; ``None`` without a figure or an evaluated metric.
+    warnings : tuple[str, ...]
+        Data checks that failed.
+    """
+
+    cases: tuple[LoadedCase, ...]
+    study: GridStudy
+    markdown: str
+    report_path: Path
+    data_path: Path
+    table_path: Path | None
+    figure_path: Path | None
+    warnings: tuple[str, ...]
+
+
+def _grid_runs_table(study: GridStudy) -> list[str]:
+    """Discretization of every run, its size relative to the finest run, and the study it belongs to."""
+    lines = ["| Run | Cell size [m] | Cells | Time step [s] | Used for |", "|---|---|---|---|---|"]
+    for i, (name, d) in enumerate(zip(study.case_names, study.discretizations)):
+        uses = [f"{s.label} (relative size {s.size[s.indices.index(i)]:.4g})" for s in study.series if i in s.indices]
+        cells = ["–" if v is None else f"{v:.6g}" for v in (d.cell_size_m, d.cell_count, d.time_step_s)]
+        lines.append("| " + " | ".join([name, *cells, ", ".join(uses) or "not used"]) + " |")
+    return lines
+
+
+def write_grid_report(
+    case_paths: Sequence[str | Path],
+    out_dir: str | Path,
+    *,
+    formal_order: float = DEFAULT_FORMAL_ORDER,
+    formal_time_order: float = DEFAULT_FORMAL_ORDER,
+    figure: bool = True,
+    figure_format: FigureFormat = "png",
+    combustion_window_deg: tuple[float, float] = (-40.0, 90.0),
+    gross_window_deg: tuple[float, float] = (-180.0, 180.0),
+    revolutions_per_cycle: int = 2,
+    variable_composition: bool = True,
+) -> GridStudyReport:
+    """Evaluate a grid or time-step study from case files and write the report.
+
+    Every case file needs a ``[discretization]`` table. Writes ``grid_report.md``,
+    ``grid_study.csv`` (one row per metric, study, and run), ``grid_study.png`` (or ``.pdf`` /
+    ``.svg``), and ``uncertainty.toml``, the ``[uncertainty]`` table for the case file of the
+    finest run. The case files are not changed. If no metric has an uncertainty, no table is
+    written and one of an earlier run in ``out_dir`` is removed. The method and the formal
+    orders are described in :func:`combusta.grid_study.grid_study`.
+    """
+    from combusta import __version__
+    from combusta.synthetic import uncertainty_table
+
+    figure_name = figure_file_name(GRID_FIGURE_FILE, figure_format)
+    loaded = tuple(load_case(p) for p in case_paths)
+    stated = [item.discretization for item in loaded if item.discretization is not None]
+    if len(stated) < len(loaded):
+        missing = [item.case.name for item in loaded if item.discretization is None]
+        raise ValueError(f"No [discretization] table in the case file of {', '.join(missing)}; it states the cell size or "
+                         "cell count, and the time step.")
+    study = grid_study(
+        [item.case for item in loaded], stated, formal_order=formal_order, formal_time_order=formal_time_order,
+        combustion_window_deg=combustion_window_deg, gross_window_deg=gross_window_deg,
+        revolutions_per_cycle=revolutions_per_cycle, variable_composition=variable_composition)
+    # Uncertainties already in the case files are what this study replaces, so they are not checked.
+    warnings = _data_checks([replace(item, uncertainties={}) for item in loaded], set(), significance_test=False)
+    warnings += study.warnings
+
+    axes = {s.axis for s in study.series}
+    timed = study.discretizations[0].time_step_s is not None
+    if axes == {"space", "time"}:
+        scope = ("Two studies share the finest run. U is the sum of the uncertainties from the cell size and from the time "
+                 "step, because they cannot be assumed independent (Oberkampf & Roy, 2010, Eq. 13.24).")
+    elif axes == {"space_time"}:
+        scope = "Cell size and time step were refined together. U covers both errors but does not separate them."
+    elif axes == {"space"}:
+        scope = ("U covers the error of the cell size only. " + (
+            "All runs use the same time step" if timed else "The case files state no time step")
+            + ", so the time-step error is not part of it.")
+    else:
+        scope = ("U covers the error of the time step only. " + (
+            "All runs use the same grid" if study.discretizations[0].relative_cell_size is not None
+            else "The case files state no cell size") + ", so the error of the cell size is not part of it.")
+
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    lines = ["# Grid and time-step study", "", f"Generated by Combusta {__version__} on {stamp}.", ""]
+    if study.contains_synthetic:
+        lines += ["> [!WARNING]",
+                  "> The runs contain **synthetic verification data**. The numbers are not engineering results.", ""]
+    lines += ["## Runs", "", *_grid_runs_table(study), "", f"Finest run: **{study.finest_case}**. {scope}", "",
+              *_provenance_table(loaded), ""]
+    lines += ["## Data checks", "", *([f"- {w}" for w in warnings] or ["- All checks passed."]), ""]
+    lines += ["## Results", "", *(f"- {s.label[0].upper()}{s.label[1:]}: {len(s.indices)} runs, {s.method}." for s in study.series),
+              "", study.to_markdown() if study.results else "No metric could be evaluated.", "",
+              "U is the expanded numerical uncertainty of the finest run (95 % coverage intended).", ""]
+    lines += ["## Findings", "", *([f"- {f}" for f in study.findings] or ["- None: every evaluated metric converges as expected."]), ""]
+    if study.not_evaluated:
+        lines += ["## Not evaluated", "", *(f"- `{k}`: {reason}." for k, reason in study.not_evaluated.items()), ""]
+    values = study.uncertainties
+    table = [f"# Numerical uncertainty of the run {' '.join(study.finest_case.split())}, SI units; combusta grid {__version__}, "
+             f"{' and '.join(s.label for s in study.series)}", *uncertainty_table(values)]
+    lines += ["## Table for the case file", ""]
+    if values:
+        lines += [f"For the case file of **{study.finest_case}**, replacing an existing `[uncertainty]` table. The values do not "
+                  "apply to a coarser run. For another configuration they are an assumption; each configuration needs its own "
+                  "study.", "", "```toml", *table, "```", ""]
+    else:
+        lines += ["No metric has an uncertainty, so no table was written.", ""]
+    lines += ["## Limits", "", *([f"- {ADAPTIVE_MESH_NOTE}"] if axes != {"time"} else []),
+              *([f"- {ADAPTIVE_TIME_STEP_NOTE}"] if axes != {"space"} else []),
+              "- The iterative error is not part of U; it must be small compared with the differences between the runs.", ""]
+    settings = {"formal_order": formal_order, "formal_time_order": formal_time_order,
+                "combustion_window_deg": combustion_window_deg, "gross_window_deg": gross_window_deg,
+                "revolutions_per_cycle": revolutions_per_cycle, "variable_composition": variable_composition}
+    lines += ["## Analysis settings", "", *(f"- `{k}` = `{v}`" for k, v in settings.items()), ""]
+    lines += ["## Analysis notes", "", f"**{study.finest_case}**", "",
+              *(f"- {n}" for n in study.cycle_metrics[study.finest_index].notes), ""]
+
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    figure_path = out / figure_name if figure and study.results else None
+    if figure_path is not None:
+        plot_grid_study(study, save_path=figure_path)
+        lines += ["## Figure", "", _figure_markdown("Metrics over the relative size, with the fitted error and U", figure_name), ""]
+    markdown = "\n".join(lines)
+    report_path, data_path, table_path = (out / name for name in (GRID_REPORT_FILE, GRID_DATA_FILE, GRID_TABLE_FILE))
+    report_path.write_text(markdown + "\n", encoding="utf-8")
+    study.to_dataframe().to_csv(data_path, index=False)
+    if values:
+        table_path.write_text("\n".join(table) + "\n", encoding="utf-8", newline="\n")
+    else:
+        table_path.unlink(missing_ok=True)
+    return GridStudyReport(cases=loaded, study=study, markdown=markdown, report_path=report_path, data_path=data_path,
+                           table_path=table_path if values else None, figure_path=figure_path, warnings=tuple(warnings))

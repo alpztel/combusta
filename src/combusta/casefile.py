@@ -54,6 +54,7 @@ from combusta.case_validation import ExperimentUncertainty
 from combusta.compare import metric_keys
 from combusta.emissions import SPECIES_MOLAR_MASS, species_mass_from_mole_fraction
 from combusta.exceptions import CaseFileError, CombustaError
+from combusta.grid_study import Discretization
 from combusta.io.converge_out import parse_converge_thermo
 from combusta.io.forte_parser import THERMO_FIELDS, parse_thermo_csv
 from combusta.io.cycles_csv import CYCLE_FIELDS, CycleTableData, parse_cycles_csv
@@ -106,7 +107,7 @@ TRAPPED_MASS_FROM_FLOWS: Final[str] = "from_flows"
 _TOP_LEVEL_KEYS: Final[frozenset[str]] = frozenset({
     "name", "source", "description", "configuration", "geometry", "operating_point", "trace",
     "scalars", "emissions_kg_per_cycle", "emissions_ppm", "uncertainty", "metadata", "pre_chamber",
-    "measurement", "wall_heat_transfer", "experiment", "pegging", "input_uncertainty",
+    "measurement", "wall_heat_transfer", "experiment", "pegging", "discretization", "input_uncertainty",
 })
 _TRACE_KEYS: Final[frozenset[str]] = frozenset({"file", "format", "wall_heat_loss_sign", "columns", "cycle"})
 _PRE_CHAMBER_KEYS: Final[frozenset[str]] = frozenset({
@@ -182,6 +183,8 @@ class LoadedCase:
     pegging : PeggingResult | None
         Pegged cycles of a multi-cycle recording (``format = "csv_cycles"``) and the offsets
         added to them; the trace of ``case`` is then the mean cycle.
+    discretization : Discretization | None
+        Cell size and time step of a simulation from ``[discretization]``, used by ``combusta grid``.
     """
 
     case: EngineCase
@@ -194,6 +197,7 @@ class LoadedCase:
     measurement: PressureMeasurementUncertainty | None = None
     experiment: ExperimentUncertainty | None = None
     pegging: PeggingResult | None = None
+    discretization: Discretization | None = None
     input_uncertainty: AnalysisInputUncertainty | None = None
 
 
@@ -495,6 +499,7 @@ def load_case(path: str | Path) -> LoadedCase:
         measurement=_measurement(data, where),
         experiment=_experiment(data, where, metric_keys(case)),
         pegging=pegging,
+        discretization=_discretization(data, where),
         input_uncertainty=_input_uncertainty(data, where, case),
     )
 
@@ -625,6 +630,13 @@ def _experiment(data: Mapping[str, Any], where: str, keys: frozenset[str]) -> Ex
             table[name] = _numbers(_table(table, name, e_where, required=True), s_where)
             _check_keys(table[name], keys, s_where)
     return _build(ExperimentUncertainty, table, e_where)
+
+
+def _discretization(data: Mapping[str, Any], where: str) -> Discretization | None:
+    """Read the optional ``[discretization]`` table of a simulation."""
+    table = _table(data, "discretization", where, required=False)
+    d_where = f"{where} [discretization]"
+    return _build(Discretization, _numbers(table, d_where), d_where) if table else None
 
 
 def _pre_chamber(
