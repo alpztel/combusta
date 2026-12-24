@@ -151,6 +151,19 @@ The loss angle was measured by Pipitone and Beccari (2007, [doi:10.4271/2007-24-
 
 In the recording with 4.8, the mean IMEP rises by 0.09 bar (1.4 %) near cycle 725, which the test for a change reports ($p$ = 0.001, the smallest value it can give); its first 725 cycles alone give 1.2. In four other CFR recordings the test finds changes of 0.02 to 0.05 bar (0.4 to 0.7 %), 0.2 to 0.4 times the standard deviation of single cycles. The data do not say what caused them. The AVL recordings switch between motored and fired operation 2 to 20 times. The test, which looks for one change, does not report them, but fewer than 10 effective cycles are reported.
 
+**Knock of the CFR engine depends on the fuel as expected.** The fired recordings knock. MAPO was evaluated with the band derived from the bore and the gas temperature (4.3 to 17.4 kHz) between −13° and 90°, in all 15 recordings of 1000 cycles at 36 kHz; the ranges are those of the five recordings of each fuel ([Section 17](theory.md#17-knock-statistics)):
+
+| Recordings | Median [bar] | 95th percentile [bar] | Cycles above 1 bar |
+| :--- | ---: | ---: | ---: |
+| PRF 92 (5) | 1.42 to 1.48 | 2.46 to 2.58 | 80 to 82 % |
+| PRF 95 (5) | 1.08 to 1.12 | 1.80 to 1.92 | 56 to 62 % |
+| DIPM85 (5) | 1.13 to 1.27 | 2.17 to 2.45 | 59 to 68 % |
+| Motored (1, 200 cycles) | 0.02 | 0.03 | 0 % |
+
+The files state the same ignition timing (−13°) and compression ratio for all fuels, and the pressures at −40° and −15° differ by less than 1 % between PRF 92 and PRF 95. The fuel with the lower octane number knocks harder, as it should. This is a check of plausibility: the data contain no published MAPO. The limit of 1 bar only serves the comparison. With 5.8 samples per period of the first mode, the values are too low: in 300 cycles each of PRF 92 and PRF 95, interpolating the filtered signal between the samples raised the median by 7 and 8 %.
+
+**The acoustic frequencies lie below the simple estimate.** The mean spectra between 5° and 30° of four of these recordings have peaks at 6.2, 9.5 to 9.6, 11.8 to 11.9, and 13.9 to 14.1 kHz. The four lowest modes are expected at 7.2 to 7.3, 12.0 to 12.1, 15.0 to 15.2, and 16.5 to 16.6 kHz, which is 14 to 21 % too high. The estimate uses the highest mean temperature (about 2900 K without dissociation) and a trapped mass that is assumed, because the data have no usable air flow. The margins of the derived band were chosen with these spectra in view, so this engine is no independent test of them.
+
 ## Errors that the data uncovered
 
 The manufactured cycles used so far cover the closed part of the cycle and have smooth traces. Measured recordings showed five errors. Version 0.6.0 fixes them; the last one was never part of a release:
@@ -170,6 +183,7 @@ The manufactured cycles used so far cover the closed part of the cycle and have 
 - A diesel and natural-gas data set ([doi:10.17632/2yvx7f9yfm](https://doi.org/10.17632/2yvx7f9yfm.1)) was examined and not used: with a wall heat-loss correlation, the heat release exceeded the fuel energy at all 36 points, and its fuel flows appear to be calculated from the air flow.
 - No open motored pressure trace with an independently determined TDC was found. The TDC check was tested for its scatter on measured data; the loss angle was compared with published values only.
 - The air and fuel flow channels of the CFR data contain no usable signal, so the energy balance could not be checked.
+- MAPO was not compared with published values; no open data set with both was found.
 
 ## Reproduce it
 
@@ -178,4 +192,4 @@ python examples/open_engine_data.py --data open_engine_data --download       # a
 python examples/open_energy_balance.py --data open_engine_data --download    # about 315 MB
 ```
 
-The scripts check the checksums. The first repeats the comparison of IMEP, scatter, and burn angles and writes `results.csv` and its figure. The second repeats the energy balance, the prediction of unused points, and the pre-chamber flow. On Linux and macOS, unpacking the CNR and TNO archives needs `bsdtar`. Small excerpts of seven data sets are part of the test suite (`tests/test_43_measured_engine_data.py` to `tests/test_45_energy_balance.py`).
+The scripts check the checksums. The first repeats the comparison of IMEP, scatter, and burn angles, prints the knock statistics of three fired CFR recordings and the motored one, and writes `results.csv` and its figure. The second repeats the energy balance, the prediction of unused points, and the pre-chamber flow. On Linux and macOS, unpacking the CNR and TNO archives needs `bsdtar`. Small excerpts of seven data sets are part of the test suite (`tests/test_43_measured_engine_data.py` to `tests/test_45_energy_balance.py`).
