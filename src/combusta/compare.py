@@ -500,10 +500,10 @@ def uncertainty_from_gci(gci: GCIResult) -> float:
     Celik et al. (2008) report the GCI as a fraction of the fine-grid solution
     $\\phi_1$, so the case value to compare must be the fine-grid result.
     """
-    if not math.isfinite(gci.gci_fine_21):
-        raise PhysicalBoundsError("GCI is not finite; no numerical uncertainty can be derived.")
     if gci.convergence_regime == "DIVERGENT":
         raise PhysicalBoundsError("Divergent grid triplet: the GCI is not a valid uncertainty.")
+    if not math.isfinite(gci.gci_fine_21):
+        raise PhysicalBoundsError("GCI is not finite; no numerical uncertainty can be derived.")
     return float(gci.gci_fine_21 * abs(gci.phi1))
 
 
