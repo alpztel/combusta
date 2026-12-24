@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - `examples/open_engine_data.py` uses `estimate_compression` instead of its own fit.
 
+### Fixed
+- [Measured data](docs/validation.md): the range of the CFR compression ratio with plausible errors is 7.1 to 9.6 for the windows that are now stated. The page gave 7.1 to 9.8 without naming the windows.
+
 ### Documentation
 - Roadmap for version 0.7.0 with 18 issues in five groups; the contribution guide explains the issue labels.
 - Documentation site: new start page with the results of the comparison with measured engines, including the load range in which the energy balance does not close; own colours; new pages for installation, the command line, Python examples, verification, assumptions and limitations, the altitude example, and third-party notices. The contribution guide, code of conduct, security policy, and accessibility statement are now pages of the site, generated from the files in the repository.

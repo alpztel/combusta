@@ -36,8 +36,8 @@ between the samples. Three errors are not in it:
   ``docs/theory.md`` gives the size for manufactured motored cycles.
 
 **What cannot be determined together.** Clearance volume and exponent both change the slope of
-the compression line; only its curvature separates them, and their correlation is about -0.97 or
-stronger. A pressure level or a TDC offset changes nearly the same curvature. Each can be estimated
+the compression line; only its curvature separates them, and their correlation is between -0.93 and
+-0.99 for compression ratios from 6 to 22 and the usual windows. A pressure level or a TDC offset changes nearly the same curvature. Each can be estimated
 only when the others are known well, and the four together are practically undetermined. Fix what
 is known from an independent measurement and state its uncertainty.
 """
@@ -311,7 +311,10 @@ def check_compression_line(case: EngineCase, *, combustion_start_deg: float) -> 
        :data:`USUAL_EXPONENTS`.
 
     ``None`` does not confirm the ratio: smaller errors stay unnoticed, and so does a trace
-    without a usable compression stroke. The slider-crank volume is used, not a traced one.
+    without a usable compression stroke. The earlier the window ends, the larger are the errors that
+    stay unnoticed, so give the ignition timing. A note does not prove an error either: with twice the
+    wall heat loss of the Hohenberg correlation at 600 rev/min and a window that ends at -40 deg, it
+    appeared for the true ratio (``docs/theory.md``, Section 16). The slider-crank volume is used, not a traced one.
     """
     op, geometry = case.operating_point, case.geometry
     theta, p = case.trace.crank_angle_deg, case.trace.pressure_pa
@@ -336,5 +339,6 @@ def check_compression_line(case: EngineCase, *, combustion_start_deg: float) -> 
             f"{found.polytropic_exponent:.2f}, and the stated ratio needs an exponent of {exponent:.2f} (usual: "
             f"{USUAL_EXPONENTS[0]:g} to {USUAL_EXPONENTS[1]:g}). The interval assumes standard uncertainties of "
             f"{CHECK_LEVEL_UNCERTAINTY_PA / 1e3:g} kPa in the pressure level and {CHECK_TDC_UNCERTAINTY_DEG:g} deg in TDC. The "
-            "pressure cannot tell which of ratio, level, and TDC is wrong; the geometry was not changed. Heat release and burn "
-            "angles depend on it, the IMEP does not depend on the ratio.")
+            "pressure cannot tell which of ratio, level, and TDC is wrong, and a very high heat loss to the walls has the same effect "
+            "as a stated ratio that is too high. The geometry was not changed. Heat release and burn angles depend on the ratio, "
+            "the IMEP does not.")

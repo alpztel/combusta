@@ -580,7 +580,7 @@ The displaced volume $`V_s`$ follows from bore, stroke, and connecting rod. $`V_
 
 **Uncertainty.** The covariance $`s^2 (J^T J)^{-1}`$ of the fit covers noise that is independent between the samples. `ratio_uncertainty(level_pa=..., tdc_deg=...)` adds the errors of a pressure level and a TDC position that were taken as known (JCGM 100:2008, Eq. 10). These usually dominate: for an engine with $`r_c = 12`$, 5 kPa at an intake pressure of 1 bar change the ratio by 0.44 and 0.5° by 0.28, while 1 kPa of noise at 0.5° resolution scatters it by 0.04 (window −100° to −15°). A clearly positive lag-1 autocorrelation of the residuals means that the compression is not polytropic and that the uncertainty of the fit is too small.
 
-**Which parameters cannot be determined together.** Clearance volume and exponent both change the slope of the compression line, and only its curvature separates them. Their correlation is −0.97 or stronger. Offsets of pressure and TDC change nearly the same curvature. For the same manufactured compression with 1 kPa of noise:
+**Which parameters cannot be determined together.** Clearance volume and exponent both change the slope of the compression line, and only its curvature separates them. Their correlation lies between −0.93 and −0.99 for compression ratios from 6 to 22 and windows from −140…−60° to −40…−5°. Offsets of pressure and TDC change nearly the same curvature. For the same manufactured compression with 1 kPa of noise:
 
 | Estimated in addition to $`V_c`$, $`n`$ | Scatter of $`r_c = 12`$ | Correlation of $`r_c`$ and $`n`$ |
 |---|---|---|
@@ -607,7 +607,14 @@ The estimate is not corrected for this. Windows that end earlier have a larger b
 1. The stated ratio lies outside the estimate by more than twice its uncertainty, assuming 5 kPa for the level and 0.5° for TDC. A stated ratio above the estimate is given another 15 %, because of the bias.
 2. With the stated ratio, the compression line needs an exponent outside 1.25 to 1.35, the usual range given by Randolph (1990).
 
-The four numbers of the first condition and the combination are heuristics of Combusta. In manufactured motored cycles with ratios from 7 to 18, the check reports a stated ratio that is 11 to 19 % too low, or 20 to 53 % too high; smaller errors stay unnoticed. No note is therefore no confirmation of the ratio.
+The four numbers of the first condition and the combination are heuristics of Combusta. The window starts at −100°, or at intake valve closing if that is later, and ends at the ignition timing. Without an ignition timing it ends where the combustion window starts, by default at −40°. An early end costs sensitivity. This is the smallest error of the stated ratio that the check reports in manufactured motored cycles with ratios from 7 to 18, without wall loss and with the Hohenberg correlation; the larger numbers belong to the higher ratios:
+
+| End of the window | Stated ratio too low by | Stated ratio too high by |
+|---|---|---|
+| −15° | 11 to 19 % | 20 to 53 % |
+| −40° | 16 to 32 % | 32 to 178 % |
+
+Smaller errors stay unnoticed, so no note is no confirmation of the ratio. A note is no proof of an error either. Among 384 manufactured motored cycles with the true ratio (ratios 7 to 18, 0.4 to 4 bar, 600 and 3000 rev/min, up to twice the Hohenberg loss), four had a note: all with twice the Hohenberg loss at 600 rev/min, at least 2 bar, a ratio of 14 or 18, and a window that ends at −40°.
 
 ## References
 

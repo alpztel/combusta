@@ -141,6 +141,10 @@ class TestUncertainty:
         measured = float(np.corrcoef(ratios, exponents)[0, 1])
         assert measured == pytest.approx(fits[0].correlation_of("compression_ratio", "polytropic_exponent"), abs=0.02)
         assert measured < -0.95
+        # The scatter of the residuals is the noise, and the clearance volume scatters as stated.
+        assert np.median([f.residual_rms_pa for f in fits]) == pytest.approx(1e3, rel=0.03)
+        volumes = np.array([f.clearance_volume_m3 for f in fits])
+        assert volumes.std(ddof=1) == pytest.approx(float(np.median([f.standard_uncertainties["clearance_volume_m3"] for f in fits])), rel=0.3)
         assert not np.median([f.lag1_autocorrelation for f in fits]) > 0.1
 
     def test_free_offsets_cost_precision(self) -> None:
@@ -184,13 +188,17 @@ class TestCfrEngine:
         assert found.correlated_residuals
 
     def test_range_with_plausible_errors(self, cfr_mean) -> None:
-        """Errors of 10 kPa and 1 deg together, in windows from -100 or -80 to -30, -20, or -15 deg."""
+        """Errors of 10 kPa and 1 deg together; the windows and both ranges are those of docs/validation.md."""
         theta, p = cfr_mean
-        ratios = [estimate_compression(theta + dt, p + dp, CFR, window_deg=(lo + dt, hi + dt)).compression_ratio
-                  for dp in (-1e4, 0.0, 1e4) for dt in (-1.0, 0.0, 1.0) for lo in (-100.0, -80.0) for hi in (-30.0, -20.0, -15.0)]
-        assert min(ratios) > 6.8
-        assert min(ratios) == pytest.approx(7.1, abs=0.1)
-        assert max(ratios) == pytest.approx(9.8, abs=0.3)
+
+        def extremes(*ends: float) -> tuple[float, float]:
+            ratios = [estimate_compression(theta + dt, p + dp, CFR, window_deg=(lo, hi)).compression_ratio
+                      for dp in (-1e4, 0.0, 1e4) for dt in (-1.0, 0.0, 1.0) for lo in (-100.0, -80.0) for hi in ends]
+            return min(ratios), max(ratios)
+
+        assert extremes(-30.0, -20.0, -15.0) == pytest.approx((7.1, 9.6), abs=0.05)
+        assert extremes(-40.0) == pytest.approx((6.9, 9.9), abs=0.05)
+        assert extremes(-50.0)[0] < 6.8
 
 
 def _measured_cases() -> list[EngineCase]:
@@ -275,9 +283,14 @@ class TestCheck:
             closed = replace(wrong, operating_point=replace(wrong.operating_point, intake_valve_closing_deg=ivc))
             assert check_compression_line(closed, combustion_start_deg=-15.0) is None
 
-    def test_single_cycles_carry_no_note(self) -> None:
-        """The check belongs to the mean cycle, where the noise is averaged."""
+    def test_combustion_window_reaches_the_check(self) -> None:
+        """Without an ignition timing, the window of both analyses ends where the combustion window starts."""
         case = replace(_motored(10.0, None), geometry=_geometry(7.0))
+        case = replace(case, trace=CycleTrace(case.trace.crank_angle_deg, case.trace.pressure_pa))
         trace = MultiCycleTrace(case.trace.crank_angle_deg, np.stack([case.trace.pressure_pa] * 2))
-        result = analyze_cycles(replace(case, trace=CycleTrace(case.trace.crank_angle_deg, case.trace.pressure_pa)), trace)
-        assert any(MISMATCH in n for n in result.mean_cycle.notes)
+        for start in (-40.0, -20.0):
+            expected = f"between -100 and {start:g} deg"
+            multi = analyze_cycles(case, trace, combustion_window_deg=(start, 90.0))
+            pair = compare_cases([case, replace(case, name="second")], combustion_window_deg=(start, 90.0))
+            for metrics in (multi.mean_cycle, *pair.metrics):
+                assert [expected in n for n in metrics.notes if MISMATCH in n] == [True], start
