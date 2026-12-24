@@ -4,7 +4,7 @@
 :func:`combusta.compare.compute_cycle_metrics` and forms, for every metric, the comparison
 error $E = S - D$ and the validation uncertainty of :func:`combusta.vv.validation.validate`:
 
-$$u_{val}^2 = \\Big(\\frac{U_{num}}{k_{num}}\\Big)^2 + \\sum_i (c_i u_i)^2 + u_B^2 + \\frac{s^2}{n} .$$
+$$u_{val}^2 = \\Big(\\frac{U_{num}}{k_{num}}\\Big)^2 + \\sum_i (c_i u_i)^2 + u_B^2 + u(\\bar x)^2 .$$
 
 * $U_{num}$ is the expanded numerical uncertainty of the simulation (GCI or least squares) and
   $k_{num}$ the factor that turns it into a standard uncertainty.
@@ -12,8 +12,10 @@ $$u_{val}^2 = \\Big(\\frac{U_{num}}{k_{num}}\\Big)^2 + \\sum_i (c_i u_i)^2 + u_B
   (:func:`combusta.measurement.pressure_measurement_uncertainty`).
 * $u_B$ is a further systematic standard uncertainty of the measured metric, such as the effect
   of the fuel-flow or exhaust-gas measurement.
-* $s / \\sqrt n$ is the Type A uncertainty of the mean of $n$ measured cycles (JCGM 100:2008,
-  Sec. 4.2). It assumes independent cycles.
+* $u(\\bar x)$ is the Type A uncertainty of the mean of the measured cycles. For recorded cycles it is
+  corrected for their correlation (:attr:`combusta.multicycle.CycleStatistics.u_mean`). For a stated
+  standard deviation $s$ of $n$ cycles it is $s / \\sqrt n$ (JCGM 100:2008, Sec. 4.2), which assumes
+  independent cycles.
 
 **No double counting.** The scatter $s$ of measured cycles already contains the sample noise of
 the pressure signal, so the noise is not added again (JCGM 100:2008, Sec. 4.3.10).
@@ -24,9 +26,9 @@ Sec. 3.2.4).
 
 **Recorded cycles.** If the experiment is a multi-cycle recording, $D$, $s$, and $n$ of every metric
 that depends on the pressure come from its cycles: $D$ is the mean of the single-cycle values, to
-which $s/\\sqrt n$ belongs, and not the metric of the averaged trace. ISFC and specific emissions
+which $u(\\bar x)$ belongs, and not the metric of the averaged trace. ISFC and specific emissions
 are an exception, because the fuel of $n$ cycles divided by their work is not the mean of the
-single-cycle ratios: they follow from the mean work, and their relative scatter is that of the IMEP.
+single-cycle ratios: they follow from the mean work, and the relative uncertainty of their mean is that of the IMEP.
 
 **Missing information.** A part of $u_{val}$ that was not stated makes $u_{val}$ too small, and the
 test would then report a model error that may not exist. Such metrics are listed with the missing
@@ -55,12 +57,11 @@ from combusta.measurement import (
     gross_work_exponent,
     pressure_measurement_uncertainty,
 )
-from combusta.multicycle import MultiCycleResult
+from combusta.multicycle import MultiCycleResult, sequence_notes
 from combusta.vv.validation import (
     DEFAULT_GCI_COVERAGE_FACTOR,
     DEFAULT_VALIDATION_COVERAGE_FACTOR,
     ValidationResult,
-    experimental_uncertainty,
     validate,
 )
 
@@ -332,7 +333,7 @@ def validate_cases(
         Without ``measurement``, the systematic values must contain the pressure errors too.
     cycles : MultiCycleResult | None
         Analysis of the recorded cycles of the experiment with the same settings
-        (:func:`combusta.multicycle.analyze_cycles`). It gives $D$, $s$, and $n$ of the
+        (:func:`combusta.multicycle.analyze_cycles`). It gives $D$ and $u(\\bar x)$ of the
         metrics that depend on the pressure; ``experiment`` is then the mean cycle.
     coverage_factor : float, default=2.0
         $k$ of the interval of the model error (about 95 % for a normal distribution).
@@ -356,18 +357,19 @@ def validate_cases(
     pressure, corrections, notes = _pressure_part(experiment, d_metrics.values, measurement, metric_kwargs)
     u_num = numerical_uncertainties or {}
     extra = experiment_uncertainty or ExperimentUncertainty()
-    scatter = {k: (s, extra.averaged_cycles) for k, s in extra.standard_deviation.items()}
+    u_mean = {k: s / math.sqrt(extra.averaged_cycles or 1) for k, s in extra.standard_deviation.items()}
     recorded = {} if cycles is None else {
         k: st for k, st in cycles.statistics.items() if k not in experiment.scalars and depends_on_pressure(k, experiment)}
-    twice = sorted(set(scatter) & set(recorded))
+    twice = sorted(set(u_mean) & set(recorded))
     if twice:
         raise ValueError(f"standard_deviation of {twice} is given, but it follows from the recorded cycles; remove it.")
     measured = {k: float(v) for k, v in d_metrics.values.items()}
     for k, st in recorded.items():
         if gross_work_exponent(k) == -1:  # per unit of work: from the mean work, which the mean cycle has
-            scatter[k] = (abs(measured[k]) * recorded["imep_gross"].cov, recorded["imep_gross"].n)
+            work = recorded["imep_gross"]
+            u_mean[k] = abs(measured[k]) * work.u_mean / work.mean if work.mean > 0.0 else math.nan
         else:
-            measured[k], scatter[k] = st.mean, (st.std, st.n)
+            measured[k], u_mean[k] = st.mean, st.u_mean
     if cycles is not None:
         left_out = [f"{metric_spec(k).label} ({len(cycles.cycle_numbers) - st.n})" for k, st in recorded.items()
                     if st.n < len(cycles.cycle_numbers) and gross_work_exponent(k) != -1]
@@ -390,7 +392,7 @@ def validate_cases(
         missing = [f"no value from the {name}" for name, v in (("simulation", s), ("experiment", d))
                    if not math.isfinite(v)]
         if not missing:
-            missing = _missing_parts(key, u_num, sources, extra, key in scatter)
+            missing = _missing_parts(key, u_num, sources, extra, key in u_mean)
         if missing:
             incomplete.append(IncompleteMetric(key, spec.label, spec.display_unit, spec.si_to_display, s, d,
                                                tuple(missing)))
@@ -398,21 +400,18 @@ def validate_cases(
         parts = {source: abs(v) for source, v in sources.items()}
         if key in extra.systematic_uncertainty:
             parts["systematic"] = extra.systematic_uncertainty[key]
-        std, n = scatter[key]
-        u_mean = float(experimental_uncertainty(standard_deviation=std, n_samples=n))
-        u_d = experimental_uncertainty(standard_deviation=std, n_samples=n,
-                                       systematic_standard_uncertainty=math.hypot(*parts.values()))
+        u_d = math.hypot(u_mean[key], *parts.values())
         numerical = u_num[key] / numerical_coverage_factor
         metrics.append(MetricValidation(
             key=key, label=spec.label, display_unit=spec.display_unit, si_to_display=spec.si_to_display,
             simulation=s, experiment=d, correction=correction,
-            contributions={"numerical": numerical, **parts, "cycle_scatter": u_mean},
+            contributions={"numerical": numerical, **parts, "cycle_scatter": u_mean[key]},
             result=validate(s, d, u_num=numerical, u_d=u_d, coverage_factor=coverage_factor),
         ))
-    correlated = [m.label for m in metrics if m.key in recorded and recorded[m.key].correlated]
-    if correlated:
-        notes.append(f"The lag-1 autocorrelation exceeds 2/√n for {', '.join(correlated)}: consecutive cycles are not "
-                     "independent, and the cycle-to-cycle part of u_val is too small.")
+    if cycles is not None:
+        used = {m.key: recorded["imep_gross" if gross_work_exponent(m.key) == -1 else m.key]
+                for m in metrics if m.key in recorded}
+        notes += sequence_notes(used, cycles.cycle_numbers)
     return CaseValidation(
         simulation=s_metrics, experiment=d_metrics, metrics=tuple(metrics), incomplete=tuple(incomplete),
         coverage_factor=coverage_factor, numerical_coverage_factor=numerical_coverage_factor, notes=tuple(notes),

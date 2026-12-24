@@ -42,6 +42,9 @@ Terms proportional to the residual itself (from changes of $w_i$ and $s_i$) are 
 residual well above this value shows that one factor does not describe the points. Comparing it
 with the uncertainty of the balance instead would hide a trend of the factor with the load.
 
+The compression line of every case is checked against its compression ratio
+(:func:`combusta.compression.check_compression_line`), which finds large errors only.
+
 The fit assigns *every* missing joule to the wall. Blow-by, crevices, a wrong compression
 ratio, or a wrong combustion loss change the factor and are not visible in it; none of them is
 part of the stated uncertainty. Calibrated on the compression stroke, simple correlations did not
@@ -61,7 +64,8 @@ import numpy as np
 from scipy.optimize import brentq
 
 from combusta.case import EngineCase
-from combusta.compare import compute_cycle_metrics
+from combusta.compare import DEFAULT_COMBUSTION_WINDOW_DEG, compute_cycle_metrics
+from combusta.compression import check_compression_line
 from combusta.exceptions import PhysicalBoundsError
 from combusta.measurement import PressureMeasurementUncertainty, pressure_measurement_uncertainty
 from combusta.thermo.heat_transfer import WallHeatTransfer
@@ -402,8 +406,11 @@ def _residual_uncertainty(points: Sequence[CalibrationPoint], index: int, shared
     return points[index].sensitivity * math.sqrt(variance) if stated and len(points) > 1 else math.nan
 
 
-def _findings(cases: Sequence[EngineCase], points: Sequence[CalibrationPoint], multiplier: float) -> list[str]:
-    out = []
+def _findings(
+    cases: Sequence[EngineCase], points: Sequence[CalibrationPoint], multiplier: float, combustion_start_deg: float,
+) -> list[str]:
+    out = [f"{c.name}: {note}" for c in cases
+           if (note := check_compression_line(c, combustion_start_deg=combustion_start_deg)) is not None]
     if not _plausible(multiplier):
         out.append(f"The common factor {multiplier:.3g} lies outside the plausible range {_range_text()} (a Combusta heuristic). "
                    "Another error in the energy balance is more likely than such a wall loss.")
@@ -503,6 +510,7 @@ def calibrate_wall_heat_transfer(
     u = _combined_uncertainty(points, shared_errors)
     scatter = float(np.std([p.multiplier for p in points], ddof=1)) if len(points) > 1 else math.nan
 
+    window: tuple[float, float] = metric_kwargs.get("combustion_window_deg", DEFAULT_COMBUSTION_WINDOW_DEG)  # type: ignore[assignment]
     fuels = ", ".join(dict.fromkeys(p.fuel_name for p in points))
     origin = (f"fit to the fuel energy of {len(points)} {'synthetic ' if any(c.is_synthetic for c in group) else ''}"
               f"operating point{'s' if len(points) > 1 else ''}, {fuels}, "
@@ -513,5 +521,5 @@ def calibrate_wall_heat_transfer(
     return WallHeatTransferCalibration(
         multiplier=multiplier, standard_uncertainty=u, scatter=scatter, points=points,
         shared_errors=tuple(s for s in CALIBRATION_SOURCES if s in shared_errors), origin=origin,
-        warnings=tuple(_findings(group, points, multiplier)), notes=tuple(_notes(group, points, inputs)), _settings=settings,
+        warnings=tuple(_findings(group, points, multiplier, window[0])), notes=tuple(_notes(group, points, inputs)), _settings=settings,
     )

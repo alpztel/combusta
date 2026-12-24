@@ -54,3 +54,17 @@ result = validate(simulated_pmax, float(measured_pmax_cycles.mean()),
                   u_num=numerical_uncertainty_from_gci(gci), u_d=u_d)
 print(result.summary())
 ```
+
+## Estimate the compression ratio
+
+```python
+from combusta import estimate_compression
+
+# Mean of many motored cycles, absolute pressure; geometry.compression_ratio is only the starting value.
+found = estimate_compression(crank_angle_deg, motored_pressure_pa, geometry, window_deg=(-100.0, -15.0))
+u = found.ratio_uncertainty(level_pa=2.0e3, tdc_deg=0.1)  # standard uncertainties of your pegging and TDC
+print(f"{found.compression_ratio:.2f} ± {2 * u:.2f}, exponent {found.polytropic_exponent:.3f}")
+print(found.correlation_of("compression_ratio", "polytropic_exponent"), found.correlated_residuals)
+```
+
+The result is biased towards low ratios, by 3 to 14 % in manufactured motored cycles ([Section 16](theory.md#16-compression-ratio-from-the-compression-stroke)).

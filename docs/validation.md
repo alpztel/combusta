@@ -110,13 +110,23 @@ The loss angle was measured by Pipitone and Beccari (2007, [doi:10.4271/2007-24-
 
 **The published net IMEP of the fired CFR cycles is about 1 % too low.** The difference to Combusta equals $p\,V_c / (2 V_d)$ in every cycle, with the pressure $p$ of the last sample and the clearance volume $V_c$. This is the work of a last step in which the volume falls to zero, probably an error at the end of the array. The gross IMEP does not contain this step and agrees.
 
-**The compression ratio of the CFR engine does not fit its pressure.** The data files state 6.8. Lossless compression of air from the reference state (84.5 kPa at −175°) would then end at 12.4 bar, but the motored cycles reach 14.0 bar. A polytropic fit of the compression line with unknown clearance volume, one of the methods of Klein et al. (2006, [doi:10.1016/j.conengprac.2005.03.022](https://doi.org/10.1016/j.conengprac.2005.03.022)), gives 8.3 with an exponent of 1.31. With errors of ±10 kPa in the pressure level and ±1° in TDC, and with other fit windows, it gives 7.1 to 9.8. The cause cannot be determined from the data. IMEP does not depend on the clearance volume, but the heat release does: with 8.4 instead of 6.8, the mean CA50 is 2.3° later.
+**The compression ratio of the CFR engine does not fit its pressure.** The data files state 6.8. Lossless compression of air from the reference state (84.5 kPa at −175°) would then end at 12.4 bar, but the motored cycles reach 14.0 bar. A polytropic fit of the compression line with unknown clearance volume, one of the methods of Klein et al. (2006, [doi:10.1016/j.conengprac.2005.03.022](https://doi.org/10.1016/j.conengprac.2005.03.022)), gives 8.3 with an exponent of 1.31. With errors of ±10 kPa in the pressure level and ±1° in TDC, and windows from −100° or −80° to −30°, −20°, or −15°, it gives 7.1 to 9.6. Windows that end earlier determine the ratio less well: up to −40° the range is 6.9 to 9.9, and up to −50° it includes the stated 6.8. `estimate_compression` repeats this fit, and `compare` and `multicycle` now report the mismatch ([Section 16](theory.md#16-compression-ratio-from-the-compression-stroke)). The cause cannot be determined from the data. IMEP does not depend on the clearance volume, but the heat release does: with 8.4 instead of 6.8, the mean CA50 is 2.3° later.
 
 **The peak of a motored trace needs many cycles.** In the motored CFR recording, the pressure peak lies 0.54° before the TDC of the data. Between single cycles this position scatters by 0.16°, between means of 100 cycles by 0.02°. The data do not say how TDC was determined, so this is no check of the TDC position itself.
 
 **Polytropic pegging with an estimated exponent is unreliable on noisy signals.** For 50 motored CFR cycles (window −100° to −40°, compression ratio 8.4) the pressure level scattered by 21 kPa with an exponent estimated for every cycle, and by 4 kPa with a fixed exponent.
 
 **The maximum pressure-rise rate depends on the differentiation.** The CNR values are plain differences of neighbouring samples. The fourth-order derivative of Combusta is 0 to 9 % lower for steep combustion sampled at 0.5°. Compare pressure-rise rates only if both use the same method and resolution.
+
+**Consecutive cycles are not always independent.** The uncertainty of the mean IMEP (gross for CFR, net for AVL), corrected for the autocorrelation of the cycles ([Section 15](theory.md#15-multi-cycle-analysis)), was compared with $s/\sqrt n$ for the published IMEP of all 15 fired CFR recordings (1000 cycles each) and the three AVL recordings that contain motored and fired cycles:
+
+| Recordings | $r_1$ | $u(\bar x)$ relative to $s/\sqrt n$ |
+| :--- | ---: | ---: |
+| CFR, PRF 92 and PRF 95 (10) | 0.01 to 0.06 | 1.0 to 1.3 |
+| CFR, DIPM85 (5) | 0.20 to 0.31 | 1.2 to 1.6, and 4.8 in one recording |
+| AVL, motored and fired (3) | 0.90 to 0.99 | 6.7 to 11.2 |
+
+In the recording with 4.8, the mean IMEP rises by 0.09 bar (1.4 %) near cycle 725, which the test for a change reports ($p$ = 0.001, the smallest value it can give); its first 725 cycles alone give 1.2. In four other CFR recordings the test finds changes of 0.02 to 0.05 bar (0.4 to 0.7 %), 0.2 to 0.4 times the standard deviation of single cycles. The data do not say what caused them. The AVL recordings switch between motored and fired operation 2 to 20 times. The test, which looks for one change, does not report them, but fewer than 10 effective cycles are reported.
 
 ## Errors that the data uncovered
 

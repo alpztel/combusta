@@ -55,6 +55,7 @@ from combusta.multicycle import (
     MultiCycleResult,
     analyze_cycles,
     cov_convergence,
+    sequence_notes,
 )
 from combusta.prechamber import (
     PreChamberMetrics,
@@ -1154,7 +1155,11 @@ def write_validation_report(
               "input errors.",
               f"- The numerical uncertainties of the case file are expanded values and were divided by "
               f"{numerical_coverage_factor:g} to obtain standard uncertainties.",
-              "- All parts of u_val are independent. The cycle-to-cycle part assumes independent cycles.",
+              "- All parts of u_val are independent. "
+              + ("The cycle-to-cycle part assumes independent cycles." if experiment.pegging is None else
+                 "The cycle-to-cycle part is corrected for the correlation of the recorded cycles (Bayley & "
+                 "Hammersley, 1946); a standard deviation stated in the case file is taken as that of independent "
+                 "cycles."),
               ("- D is evaluated from the trace of the case file. If that is an average over cycles, its peak pressure, "
                "pressure-rise rate, and burn angles differ from the mean of the single-cycle values."
                if experiment.pegging is None else
@@ -1231,12 +1236,8 @@ def _multicycle_checks(loaded: LoadedCase, result: MultiCycleResult) -> list[str
             checks.append(f"The estimated polytropic exponent of {at_bound} cycles lies at a limit of the search interval "
                           f"[{low:g}, {high:g}]; the window is not polytropic or too noisy, or "
                           "the compression ratio is wrong.")
-    correlated = [f"{METRIC_SPECS[k].label} ({st.lag1_autocorrelation:.2f})" for k, st in result.statistics.items()
-                  if k in METRIC_SPECS and st.correlated]
-    if correlated:
-        checks.append(f"The lag-1 autocorrelation exceeds 2/√n for {', '.join(correlated)}: consecutive cycles are not "
-                      "independent, and u(mean) is too small.")
-    return checks
+    return checks + sequence_notes({k: st for k, st in result.statistics.items() if k in METRIC_SPECS},
+                                   result.cycle_numbers)
 
 
 def write_multicycle_report(

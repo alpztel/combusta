@@ -14,6 +14,7 @@ from combusta.compare import (
     compute_cycle_metrics,
     uncertainty_from_gci,
 )
+from combusta.compression import CompressionEstimate, check_compression_line, estimate_compression
 from combusta.constants import (
     FEET_TO_M,
     MOLAR_MASS_DRY_AIR,
@@ -141,6 +142,7 @@ from combusta.multicycle import (
     MultiCycleTrace,
     PeggingResult,
     PeggingSettings,
+    TrendTest,
     analyze_cycles,
     cov_convergence,
     cycle_statistics,
@@ -343,6 +345,7 @@ __all__ = [
     "MultiCycleTrace",
     "PeggingResult",
     "PeggingSettings",
+    "TrendTest",
     "analyze_cycles",
     "cov_convergence",
     "cycle_statistics",
@@ -426,6 +429,9 @@ __all__ = [
     "CycleMetrics",
     "MetricSpec",
     "compare_cases",
+    "CompressionEstimate",
+    "check_compression_line",
+    "estimate_compression",
     "compute_cycle_metrics",
     "uncertainty_from_gci",
     "CaseSource",

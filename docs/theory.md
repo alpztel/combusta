@@ -146,7 +146,7 @@ u^2(r_i) = s_i^2 \Big[\sum_{k\,\mathrm{shared}} \Big(c_{i,k} - \sum_j w_j c_{j,k
 
 A residual above twice this value is reported: one factor does not describe the points. The standard deviation of the single factors is reported separately. Le Guen et al. (2018) found that simple correlations cannot cover a whole engine map with one set of constants when they are calibrated on the compression stroke, and the [measured points](validation.md#energy-balance) need factors from 0.4 to 2.2. A common factor therefore holds at most for the load range of its data. Factors outside 0.5 to 2 (a Combusta heuristic) are reported and not applied by default.
 
-The fit assigns *every* missing joule to the wall. Blow-by, crevices, and errors of the compression ratio, the heating value, the air-excess ratio, or the gas properties are hidden in the factor and are not part of its uncertainty. On a manufactured hydrogen cycle, a compression ratio of 13 instead of 12 raises the factor from 1.40 to 1.49 while the balance still closes. The method is verified on manufactured cycles only: how well a fitted factor predicts a measured point that was not used in the fit has not been tested.
+The fit assigns *every* missing joule to the wall. Blow-by, crevices, and errors of the compression ratio, the heating value, the air-excess ratio, or the gas properties are hidden in the factor and are not part of its uncertainty. On a manufactured hydrogen cycle, a compression ratio of 13 instead of 12 raises the factor from 1.40 to 1.49 while the balance still closes. The check of the compression line ([Section 16](#16-compression-ratio-from-the-compression-stroke)) runs for every case, but finds only larger errors: on this cycle it reports stated ratios up to 10 and from 16 if the case has an ignition timing, and misses even 18 without one. A ratio of 15, which it misses in both cases, gives a factor of 1.65. The method is verified on manufactured cycles only: how well a fitted factor predicts a measured point that was not used in the fit has not been tested.
 
 ## 5. Cycle metrics
 
@@ -279,10 +279,10 @@ $`u_D`$ combines the Type A uncertainty of a mean of $`n`$ repeated measurements
 **Validation of two cases.** `validate_cases` and `combusta validate` apply this to every cycle metric with
 
 ```math
-u_\mathrm{val}^2 = \left(\frac{U_\mathrm{num}}{k_\mathrm{GCI}}\right)^2 + \sum_i (c_i u_i)^2 + u_B^2 + \frac{s^2}{n}
+u_\mathrm{val}^2 = \left(\frac{U_\mathrm{num}}{k_\mathrm{GCI}}\right)^2 + \sum_i (c_i u_i)^2 + u_B^2 + u(\bar x)^2
 ```
 
-where $`c_i u_i`$ are the systematic pressure-measurement errors described below, $`u_B`$ a further systematic uncertainty (fuel flow, exhaust-gas analysis), and $`s/\sqrt{n}`$ the uncertainty of the mean of $`n`$ measured cycles. Four rules keep the result honest. The sample noise of the pressure signal is not added, because the measured cycle-to-cycle scatter already contains it (JCGM 100:2008, Sec. 4.3.10). An estimated thermal-shock correction is added to $`D`$, because its residual uncertainty belongs to the corrected value (Sec. 3.2.4). A part that was not stated is not taken as zero: the metric gets no verdict. And $`u_\mathrm{input}`$ is not evaluated, so the interval contains the model error together with the effect of input errors; the report says so.
+where $`c_i u_i`$ are the systematic pressure-measurement errors described below, $`u_B`$ a further systematic uncertainty (fuel flow, exhaust-gas analysis), and $`u(\bar x)`$ the uncertainty of the mean of the measured cycles: corrected for their correlation if the cycles are recorded (Section 15), and $`s/\sqrt{n}`$ for a stated standard deviation $`s`$ of $`n`$ cycles. Four rules keep the result honest. The sample noise of the pressure signal is not added, because the measured cycle-to-cycle scatter already contains it (JCGM 100:2008, Sec. 4.3.10). An estimated thermal-shock correction is added to $`D`$, because its residual uncertainty belongs to the corrected value (Sec. 3.2.4). A part that was not stated is not taken as zero: the metric gets no verdict. And $`u_\mathrm{input}`$ is not evaluated, so the interval contains the model error together with the effect of input errors; the report says so.
 
 **Pressure-measurement uncertainty.** The systematic part of $`u_D`$ for pressure-derived metrics comes from the measurement chain. Crank-angle phasing and transducer sensitivity are among the main sources of IMEP error (Brunt & Emtage, 1996), and piezoelectric transducers need absolute referencing, or pegging (Randolph, 1990). `pressure_measurement_uncertainty` models the measured trace as
 
@@ -577,22 +577,104 @@ For each metric with $`N`$ finite cycle values $`x_i`$, the statistics are:
 - the mean $`\bar x`$ and the sample standard deviation $`s`$;
 - $`\mathrm{COV} = s/\bar x`$ and the lowest normalized value $`\mathrm{LNV} = \min_i x_i/\bar x`$, both for IMEP;
 - the 5th, 50th, and 95th percentiles;
-- the Type A standard uncertainty of the mean, $`s/\sqrt N`$ (JCGM 100:2008, Sec. 4.2), which assumes independent cycles;
-- the lag-1 autocorrelation as a check of that assumption:
+- the Type A standard uncertainty of the mean for independent cycles, $`s/\sqrt N`$ (JCGM 100:2008, Sec. 4.2), and the value $`u(\bar x)`$ corrected for their correlation;
+- a 95 % interval of the COV, and a test for a drift or a change of level.
+
+**Uncertainty of the mean of correlated cycles.** Consecutive cycles can be linked, for example by residual gas. The autocorrelation at lag $`k`$ is
 
 ```math
-r_1 = \frac{\sum_{i=1}^{N-1} (x_i - \bar x)(x_{i+1} - \bar x)}{\sum_{i=1}^{N} (x_i - \bar x)^2}
+r_k = \frac{\sum_{i=1}^{N-k} (x_i - \bar x)(x_{i+k} - \bar x)}{\sum_{i=1}^{N} (x_i - \bar x)^2}
 ```
 
-A clearly positive $`r_1`$, for example from residual gas linking consecutive cycles, means that $`s/\sqrt N`$ is too small. How many cycles are enough depends on the engine and the metric. da Silva et al. (2019) needed 250–700 cycles for the COV of IMEP of a diesel engine, taking it as stable once it stayed within 3 % of its 1000-cycle value. `cov_convergence` applies that criterion to the recorded cycles. It shows whether the record has settled relative to itself, not whether it is long enough in absolute terms. `CycleStatistics.standard_uncertainty(u_B)` combines the Type A value with a Type B part such as the pressure-measurement uncertainty of Section 8, giving $`u_D`$ for a validation.
+and gives the effective number of independent cycles and the uncertainty of the mean (Bayley & Hammersley, 1946; Zięba, 2010, Eqs. 12 and 25):
 
-For independent cycles, $`r_1`$ of a long recording is approximately normal with standard deviation $`1/\sqrt N`$; reports warn above $`2/\sqrt N`$.
+```math
+N_\mathrm{eff} = \frac{N}{1 + 2\sum_{k=1}^{K} r_k},
+\qquad
+u(\bar x) = \sqrt{\frac{\sum_i (x_i - \bar x)^2}{N\,(N_\mathrm{eff} - 1)}}
+```
+
+The weight $`1 - k/N`$ of Eq. 12 does not appear, because $`r_k`$ contains it: its numerator has $`N - k`$ terms, its denominator $`N`$. The sum ends before the first $`r_k \le 0`$, the rule that Zięba & Ramza (2011) found most favourable; the sum over all lags is always $`-1/2`$ and says nothing. The rule gives $`N_\mathrm{eff} \le N`$. Cycles that alternate between strong and weak have $`r_1 < 0`$ and a mean that is better known than $`s/\sqrt N`$; they get no credit for it. If a metric is undefined in some cycles, such as the CA50 of a misfire, the sums run over the pairs that exist.
+
+The correction has limits. For AR(1) sequences with $`r_1 = 0.3`$ and 0.6, the interval $`\bar x \pm 2u`$ contains the true mean in 93 % and 89 % of the records of 50 cycles and in 95–96 % of those of 1000 cycles; with $`s/\sqrt N`$ it does so in 83–87 % and 66–69 %. With $`r_1 = 0.9`$ and 50 cycles only about 72 % are reached, because a short record does not contain the slow part of the variation. Reports warn below 10 effective cycles (a heuristic limit). For independent cycles the correction is an estimate too: $`u(\bar x)`$ is larger than $`s/\sqrt N`$ by 2 % (root mean square) for 1000 cycles and by 11 % for 15, and in single short records by much more.
+
+**Drift and load change.** A drift or a change of load also makes $`r_1`$ large, but then the mean describes no single operating point. The test compares the largest cumulative sum of the deviations,
+
+```math
+B = \frac{1}{\sigma\sqrt N}\,\max_m \left|\sum_{i=1}^{m} (x_i - \bar x)\right|,
+```
+
+with the Kolmogorov distribution, its limit for a long sequence without a change (Ploberger & Krämer, 1992, for uncorrelated errors; the long-run variance extends it to correlated ones). $`\sigma^2 = \overline{e^2}\,N/N_\mathrm{eff}`$ is the long-run variance of the residuals $`e`$ of a straight line or of one level change, whichever fits better. The variance of $`x`$ itself would contain the change and hide it. In short or strongly correlated sequences this limit gives far too small p-values: at $`p < 0.01`$ it reported a change in more than 10 % of some sets of simulated AR(1) sequences without one. A value below 0.01 is therefore replaced by the share of 999 simulated AR(1) sequences of the same length and lag-1 autocorrelation whose $`B`$ is at least as large (parametric bootstrap; Davison & Hinkley, 1997, Chap. 4), with $`r_1`$ corrected for its bias $`-(1 + 4\rho)/N`$ (Kendall & Ord, 1990). With it, at most about 1.5 % of the sequences without a change were reported at any length from 8 to 1000 cycles and any $`\rho`$ up to 0.95. The smallest possible p-value is 0.001, and the random numbers are fixed, so that a report can be repeated.
+
+A change is reported for $`p < 0.01`$ and at least 5 cycles, with its size: in long recordings changes far smaller than the scatter are found too. The test looks for one change. A load that rises and returns, or changes several times, is usually missed, but it lowers $`N_\mathrm{eff}`$, which is reported.
+
+**Interval of the COV.** To first order (delta method), the relative error of the COV is the mean of
+
+```math
+\psi_i = \frac{1}{2}\left[\frac{(x_i - \bar x)^2}{s^2} - 1\right] - \frac{x_i - \bar x}{\bar x}
+```
+
+Its uncertainty follows from $`\psi_i`$ as that of $`\bar x`$ from $`x_i`$, and the interval is $`\mathrm{COV}\cdot\exp(\pm t\,u_\psi)`$ with Student's $`t`$ for $`N_\mathrm{eff} - 1`$ degrees of freedom. For independent, normally distributed cycles, $`u_\psi^2 = 1/(2N) + \mathrm{COV}^2/N`$. The usual interval from the $`\chi^2`$ distribution assumes both properties; for a log-normal tail of weak cycles it contained the true COV in only 70 % of the simulated records of 200 independent cycles, this one in 91 %. With such a tail it is too narrow in shorter records (86 % for 50 cycles) and for correlated cycles (87 % for 200 cycles with $`r_1`$ of about 0.5).
+
+**Number of cycles.** How many cycles are enough depends on the engine and the metric. da Silva et al. (2019) needed 250–700 cycles for the COV of IMEP of a diesel engine, taking it as stable once it stayed within 3 % of its 1000-cycle value. `cov_convergence` applies that criterion to the recorded cycles. It shows whether the record has settled relative to itself, not whether it is long enough in absolute terms. `CycleStatistics.standard_uncertainty(u_B)` combines $`u(\bar x)`$ with a Type B part such as the pressure-measurement uncertainty of Section 8, giving $`u_D`$ for a validation.
+
+For independent cycles, $`r_1`$ of a long recording is approximately normal with standard deviation $`1/\sqrt N`$; reports name the metrics above $`2/\sqrt N`$.
 
 The metrics of the ensemble-averaged pressure trace are reported as well. Gross IMEP is linear in pressure, so the mean cycle has the mean IMEP; nonlinear metrics such as the peak pressure and the burn angles differ. ISFC and specific emissions need care: the fuel of $`N`$ cycles divided by their work is the value of the mean cycle, while the mean of the single-cycle ratios is larger and grows without limit when a cycle does almost no work. In a manufactured set of 120 cycles with one misfire, the mean of the ratios was 92.9 g/kWh and the ISFC of the set 59.6 g/kWh.
 
-A validation (Section 8) takes $`D`$, $`s`$, and $`n`$ from the recorded cycles: $`D`$ is the mean of the single-cycle values, to which $`s/\sqrt n`$ belongs. ISFC and specific emissions follow from the mean work, with the relative scatter of the IMEP.
+A validation (Section 8) takes $`D`$ and $`u(\bar x)`$ from the recorded cycles: $`D`$ is the mean of the single-cycle values, with the uncertainty $`u(\bar x)`$. ISFC and specific emissions follow from the mean work, with the relative uncertainty of the mean IMEP.
 
 A cycle can be classified by its gross heat release relative to the median cycle: misfire below one threshold, partial burn below another. Definitions in the literature differ, so both thresholds are required arguments without defaults.
+
+## 16. Compression ratio from the compression stroke
+
+A wrong clearance volume leaves the IMEP unchanged but distorts the heat release and the burn angles. `estimate_compression` estimates it from the pressure between intake valve closing and combustion. The model is a polytropic compression with a pressure offset $`\Delta p`$ and a TDC offset $`\Delta\theta`$ (Klein, Eriksson & Åslund, 2006):
+
+```math
+(p_j + \Delta p)\,\big[V_c + V_s(\theta_j + \Delta\theta)\big]^{\,n} = C,
+\qquad
+r_c = 1 + \frac{V_d}{V_c}
+```
+
+The displaced volume $`V_s`$ follows from bore, stroke, and connecting rod. $`V_c`$, $`n`$, and $`C`$ are always estimated, $`\Delta p`$ and $`\Delta\theta`$ only on request. The fit minimizes the residuals of $`\ln p`$. With an unknown $`\Delta p`$ it minimizes those of $`p`$, because in the logarithm a larger $`\Delta p`$ would make the same noise look smaller and bias the result.
+
+**Uncertainty.** The covariance $`s^2 (J^T J)^{-1}`$ of the fit covers noise that is independent between the samples. `ratio_uncertainty(level_pa=..., tdc_deg=...)` adds the errors of a pressure level and a TDC position that were taken as known (JCGM 100:2008, Eq. 10). These usually dominate: for an engine with $`r_c = 12`$, 5 kPa at an intake pressure of 1 bar change the ratio by 0.44 and 0.5° by 0.28, while 1 kPa of noise at 0.5° resolution scatters it by 0.04 (window −100° to −15°). A clearly positive lag-1 autocorrelation of the residuals means that the compression is not polytropic and that the uncertainty of the fit is too small.
+
+**Which parameters cannot be determined together.** Clearance volume and exponent both change the slope of the compression line, and only its curvature separates them. Their correlation lies between −0.93 and −0.99 for compression ratios from 6 to 22 and windows from −140…−60° to −40…−5°. Offsets of pressure and TDC change nearly the same curvature. For the same manufactured compression with 1 kPa of noise:
+
+| Estimated in addition to $`V_c`$, $`n`$ | Scatter of $`r_c = 12`$ | Correlation of $`r_c`$ and $`n`$ |
+|---|---|---|
+| nothing | 0.04 | −0.971 |
+| $`\Delta p`$ | 0.06 | −0.989 |
+| $`\Delta\theta`$ | 0.17 | −0.996 |
+| $`\Delta p`$ and $`\Delta\theta`$ | 0.27 | −0.999 |
+
+This is the best case, a compression that really is polytropic. In a real one the offsets absorb the error of the model: in manufactured motored cycles with wall heat loss and no offset at all, the fit of all parameters reports 3 to 4 kPa and up to 0.3°. Such offsets are no measurement of the pressure level or of TDC. Determine level and TDC independently, keep them fixed, and state their uncertainty.
+
+**Bias.** The heat capacity of the gas rises with temperature, and the wall takes up heat. The exponent therefore falls during compression, and a constant exponent makes the estimated ratio too low. Klein et al. also find a bias that grows with the compression ratio. For manufactured motored cycles (85 × 90 mm, 1500 rev/min, methane at $`\lambda = 2`$, wall at 400 K, window −100° to −15°):
+
+| True $`r_c`$ | No wall loss | Hohenberg | Twice Hohenberg |
+|---|---|---|---|
+| 7 | −3.4 % | −6.2 % | −8.8 % |
+| 10 | −4.5 % | −7.6 % | −10.3 % |
+| 14 | −5.9 % | −9.2 % | −12.1 % |
+| 18 | −7.0 % | −10.6 % | −13.7 % |
+
+The estimate is not corrected for this. Windows that end earlier have a larger bias and a larger uncertainty.
+
+**Check of a case.** `compare_cases` and `analyze_cycles` (mean cycle), and with them `combusta compare` and `combusta multicycle`, run `check_compression_line` and add a note if the compression line does not fit the stated ratio. The geometry is not changed. The note appears only if both conditions hold:
+
+1. The stated ratio lies outside the estimate by more than twice its uncertainty, assuming 5 kPa for the level and 0.5° for TDC. A stated ratio above the estimate is given another 15 %, because of the bias.
+2. With the stated ratio, the compression line needs an exponent outside 1.25 to 1.35, the usual range given by Randolph (1990).
+
+The four numbers of the first condition and the combination are heuristics of Combusta. The window starts at −100°, or at intake valve closing if that is later, and ends at the ignition timing. Without an ignition timing it ends where the combustion window starts, by default at −40°. An early end costs sensitivity. This is the smallest error of the stated ratio that the check reports in manufactured motored cycles with ratios from 7 to 18, without wall loss and with the Hohenberg correlation; the larger numbers belong to the higher ratios:
+
+| End of the window | Stated ratio too low by | Stated ratio too high by |
+|---|---|---|
+| −15° | 11 to 19 % | 20 to 53 % |
+| −40° | 16 to 32 % | 32 to 178 % |
+
+Smaller errors stay unnoticed, so no note is no confirmation of the ratio. A note is no proof of an error either. Among 384 manufactured motored cycles with the true ratio (ratios 7 to 18, 0.4 to 4 bar, 600 and 3000 rev/min, up to twice the Hohenberg loss), four had a note: all with twice the Hohenberg loss at 600 rev/min, at least 2 bar, a ratio of 14 or 18, and a window that ends at −40°.
 
 ## References
 
@@ -661,21 +743,31 @@ A cycle can be classified by its gross heat release relative to the median cycle
 46. Stern, F., Wilson, R. V., Coleman, H. W., & Paterson, E. G. (2001). Comprehensive approach to verification and validation of CFD simulations—Part 1: Methodology and procedures. *Journal of Fluids Engineering*, 123, 793–802.
 47. Eça, L., Vaz, G., Toxopeus, S. L., & Hoekstra, M. (2019). Numerical errors in unsteady flow simulations. *Journal of Verification, Validation and Uncertainty Quantification*, 4(2), 021001. https://doi.org/10.1115/1.4043975
 48. Roache, P. J. (2009). *Fundamentals of Verification and Validation*. Hermosa Publishers.
+49. Bayley, G. V., & Hammersley, J. M. (1946). The “effective” number of independent observations in an autocorrelated time series. *Supplement to the Journal of the Royal Statistical Society*, 8(2), 184–197. https://doi.org/10.2307/2983560
+50. Zięba, A. (2010). Effective number of observations and unbiased estimators of variance for autocorrelated data – an overview. *Metrology and Measurement Systems*, 17(1), 3–16. https://doi.org/10.2478/v10178-010-0001-0
+51. Zięba, A., & Ramza, P. (2011). Standard deviation of the mean of autocorrelated observations estimated with the use of the autocorrelation function estimated from the data. *Metrology and Measurement Systems*, 18(4), 529–542. https://doi.org/10.2478/v10178-011-0052-x
+52. Ploberger, W., & Krämer, W. (1992). The CUSUM test with OLS residuals. *Econometrica*, 60(2), 271–285. https://doi.org/10.2307/2951597
+53. Davison, A. C., & Hinkley, D. V. (1997). *Bootstrap Methods and their Application*. Cambridge University Press. https://doi.org/10.1017/CBO9780511802843
+54. Kendall, M. G., & Ord, J. K. (1990). *Time Series* (3rd ed.). Edward Arnold.
 
 **Signal processing and interpolation**
 
-49. Savitzky, A., & Golay, M. J. E. (1964). Smoothing and differentiation of data by simplified least squares procedures. *Analytical Chemistry*, 36(8), 1627–1639. https://doi.org/10.1021/ac60214a047
-50. Fornberg, B. (1988). Generation of finite difference formulas on arbitrarily spaced grids. *Mathematics of Computation*, 51(184), 699–706. https://doi.org/10.1090/S0025-5718-1988-0935077-0
-51. Fritsch, F. N., & Carlson, R. E. (1980). Monotone piecewise cubic interpolation. *SIAM Journal on Numerical Analysis*, 17(2), 238–246. https://doi.org/10.1137/0717021
+55. Savitzky, A., & Golay, M. J. E. (1964). Smoothing and differentiation of data by simplified least squares procedures. *Analytical Chemistry*, 36(8), 1627–1639. https://doi.org/10.1021/ac60214a047
+56. Fornberg, B. (1988). Generation of finite difference formulas on arbitrarily spaced grids. *Mathematics of Computation*, 51(184), 699–706. https://doi.org/10.1090/S0025-5718-1988-0935077-0
+57. Fritsch, F. N., & Carlson, R. E. (1980). Monotone piecewise cubic interpolation. *SIAM Journal on Numerical Analysis*, 17(2), 238–246. https://doi.org/10.1137/0717021
 
 **Standards and data sources**
 
-52. ISO 2533:1975. *Standard Atmosphere*. International Organization for Standardization.
-53. ISO 8178-1. *Reciprocating internal combustion engines — Exhaust emission measurement — Part 1: Test-bed measurement systems of gaseous and particulate emissions*. International Organization for Standardization.
-54. U.S. Code of Federal Regulations, Title 40, Part 1065. *Engine-Testing Procedures*.
-55. Thompson, A., & Taylor, B. N. (2008). *Guide for the Use of the International System of Units (SI)*. NIST Special Publication 811.
-56. Engine Combustion Network. Sandia National Laboratories. https://ecn.sandia.gov
-57. Golc, D., Chu, H., Brand, B., Esposito, S., Lehmann, T., Howarth, T., Beeckmann, J., & Pitsch, H. (2026). *Characterization of thermodiffusive instabilities across various hydrogen engine conditions based on numerical and experimental investigations* [Data set]. Zenodo. https://doi.org/10.5281/zenodo.23660663
-58. Burkardt, P., Günther, M., Villforth, J., & Pischinger, S. *Dataset for the publication: Jet-Induced Compression Ignition (JICI)* [Data set]. Zenodo. https://doi.org/10.5281/zenodo.14732518
-59. De Simio, L. (2019). *Dataset for comparison between single and double pilot injection in diesel-natural gas dual fuel engine* [Data set]. Mendeley Data. https://doi.org/10.17632/d8fhndxmtx.1
-60. Lisboa, F. (2026). *Experimental dataset and processing scripts for ultra-lean methane and biogas combustion in an optically accessible single-cylinder engine* [Data set]. Mendeley Data. https://doi.org/10.17632/rg4tyrxv2j.1
+58. ISO 2533:1975. *Standard Atmosphere*. International Organization for Standardization.
+59. ISO 8178-1. *Reciprocating internal combustion engines — Exhaust emission measurement — Part 1: Test-bed measurement systems of gaseous and particulate emissions*. International Organization for Standardization.
+60. U.S. Code of Federal Regulations, Title 40, Part 1065. *Engine-Testing Procedures*.
+61. Thompson, A., & Taylor, B. N. (2008). *Guide for the Use of the International System of Units (SI)*. NIST Special Publication 811.
+62. Engine Combustion Network. Sandia National Laboratories. https://ecn.sandia.gov
+63. Golc, D., Chu, H., Brand, B., Esposito, S., Lehmann, T., Howarth, T., Beeckmann, J., & Pitsch, H. (2026). *Characterization of thermodiffusive instabilities across various hydrogen engine conditions based on numerical and experimental investigations* [Data set]. Zenodo. https://doi.org/10.5281/zenodo.23660663
+64. Burkardt, P., Günther, M., Villforth, J., & Pischinger, S. *Dataset for the publication: Jet-Induced Compression Ignition (JICI)* [Data set]. Zenodo. https://doi.org/10.5281/zenodo.14732518
+65. De Simio, L. (2019). *Dataset for comparison between single and double pilot injection in diesel-natural gas dual fuel engine* [Data set]. Mendeley Data. https://doi.org/10.17632/d8fhndxmtx.1
+66. Lisboa, F. (2026). *Experimental dataset and processing scripts for ultra-lean methane and biogas combustion in an optically accessible single-cylinder engine* [Data set]. Mendeley Data. https://doi.org/10.17632/rg4tyrxv2j.1
+
+**Compression ratio**
+
+67. Klein, M., Eriksson, L., & Åslund, J. (2006). Compression ratio estimation based on cylinder pressure data. *Control Engineering Practice*, 14(3), 197–211. https://doi.org/10.1016/j.conengprac.2005.03.022

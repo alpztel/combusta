@@ -261,7 +261,7 @@ Uncertainties of the measured values that do not come from the pressure transduc
 | Key | Unit | Meaning |
 | :--- | :--- | :--- |
 | `averaged_cycles` | – | Number $n$ of cycles whose mean the trace and the other measured values represent; 1 for a single cycle |
-| `standard_deviation` | SI, per metric | Table with the cycle-to-cycle standard deviation $s$; the mean has the standard uncertainty $s/\sqrt{n}$ |
+| `standard_deviation` | SI, per metric | Table with the cycle-to-cycle standard deviation $s$; the mean has the standard uncertainty $s/\sqrt{n}$, which assumes independent cycles |
 | `systematic_uncertainty` | SI, per metric | Table with further systematic standard uncertainties, for example from the fuel flow or the exhaust-gas analyser |
 
 ```toml
@@ -337,7 +337,7 @@ The simulation comes first (`source` = `cfd`, `model_1d`, or `synthetic`), the e
 | Numerical, $u_{num} = U/k_{num}$ | `[uncertainty]` of the simulation; $k_{num}$ from `--numerical-coverage-factor` (default 1.15) |
 | Pressure measurement | `[measurement]` of the experiment, without `noise_pa`, which the scatter already contains |
 | Other systematic errors | `[experiment.systematic_uncertainty]` of the experiment |
-| Cycle-to-cycle scatter, $s/\sqrt{n}$ | The recorded cycles (`csv_cycles`), otherwise `[experiment]` of the experiment |
+| Uncertainty of the cycle mean | The recorded cycles (`csv_cycles`), corrected for their correlation; otherwise $s/\sqrt{n}$ from `[experiment]` of the experiment |
 
 The model error lies in $E \pm k\,u_{val}$ with $k$ from `--coverage-factor` (default 2). The default $k_{num} = 1.15$ is the cautious choice for a GCI; use 2 if the numerical uncertainty is a 95 % value of a normal distribution. The uncertainty of the simulation inputs is not evaluated, so the interval also contains the effect of input errors. With `thermal_shock`, the estimated correction is added to $D$.
 
@@ -353,7 +353,7 @@ combusta multicycle bench_case --misfire-fraction 0.1 --partial-burn-fraction 0.
 
 The case needs trace format `csv_cycles`. A cycle is a misfire or a partial burn when its gross heat release is below the given fraction of the median cycle; definitions in the literature differ, so there are no defaults, and without both thresholds the cycles are not classified. `--cov-tolerance` (default 0.03) is the band for the convergence of the COV of gross IMEP. The options `--combustion-window`, `--gross-window`, `--revolutions`, `--no-figure`, and `--figure-format` work as for `compare`.
 
-Output: `multicycle_report.md` (data checks, pegging offsets, statistics, numbers of the abnormal cycles, convergence), `multicycle_statistics.csv` (one row per metric), `multicycle_cycles.csv` (one row per cycle), and `multicycle.png` (all cycles with the mean cycle, IMEP per cycle, and convergence of its COV).
+Output: `multicycle_report.md` (data checks with correlated cycles, drifts, and load changes, pegging offsets, statistics with the 95 % interval of the COV and the uncertainty of every mean, numbers of the abnormal cycles, convergence), `multicycle_statistics.csv` (one row per metric), `multicycle_cycles.csv` (one row per cycle), and `multicycle.png` (all cycles with the mean cycle, IMEP per cycle, and convergence of its COV).
 
 ### Matched comparison of spark-timing sweeps
 

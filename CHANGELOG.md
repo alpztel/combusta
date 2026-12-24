@@ -10,6 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Calibration of the wall heat loss from the fuel energy: `calibrate_wall_heat_transfer` and `combusta calibrate` find the factor on the Woschni or Hohenberg correlation that closes the energy balance of one or more operating points, with its standard uncertainty from fuel mass, combustion efficiency, trapped mass, pressure level, gain, TDC position, and wall temperature, the scatter of the single factors, and the residual of every point. Factors outside 0.5 to 2 are reported and not applied by default. Verified on manufactured cycles; the test on measured engines is open. Part of #75.
 - `origin` of `WallHeatTransfer` and of `[wall_heat_transfer]`: where the multiplier comes from, printed in notes and reports.
+- Statistics of recorded cycles: effective number of independent cycles, uncertainty of the mean corrected for the correlation of consecutive cycles, 95 % interval of the COV of IMEP, and a test for a drift or a load change (`CycleStatistics.n_effective`, `u_mean`, `cov_interval`, `trend`; `TrendTest`), in the report and the CSV file of `combusta multicycle`. Closes #82.
+- `estimate_compression` (`CompressionEstimate`): clearance volume and polytropic exponent from the compression stroke, on request also the pressure level and the TDC offset, with standard uncertainties, correlations, and the sensitivity to errors of level and TDC (Klein et al., 2006). The [formulation](docs/theory.md#16-compression-ratio-from-the-compression-stroke) states the bias from wall heat loss and which parameters cannot be determined together. Closes #81.
+- `compare_cases`, `analyze_cycles`, and the reports of `combusta compare` and `combusta multicycle` note when the compression line does not fit the stated compression ratio (`check_compression_line`, a heuristic). No result changes.
+
+### Changed
+- `combusta validate` and `CycleStatistics.standard_uncertainty` use the corrected uncertainty of the mean of recorded cycles instead of s/√n, so the validation uncertainty can be larger than in 0.6.0. The report names correlated metrics, drifts, load changes, and records with fewer than 10 effective cycles. `u_mean_type_a` is still s/√n.
+- `CycleStatistics` has new required fields; code that creates it directly must be changed.
+- `examples/open_engine_data.py` uses `estimate_compression` instead of its own fit.
+
+### Fixed
+- A metric that is equal in every cycle, such as an input, could be reported as correlated because of the rounding of its mean.
+- [Measured data](docs/validation.md): the range of the CFR compression ratio with plausible errors is 7.1 to 9.6 for the windows that are now stated. The page gave 7.1 to 9.8 without naming the windows.
 
 ### Documentation
 - Roadmap for version 0.7.0 with 18 issues in five groups; the contribution guide explains the issue labels.

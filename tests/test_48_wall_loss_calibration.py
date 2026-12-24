@@ -220,6 +220,17 @@ class TestUncertainty:
         assert result.multiplier == pytest.approx(1.485, abs=0.01)
         assert result.warnings == () and any("compression ratio" in n for n in result.notes)
 
+    @pytest.mark.parametrize("ratio, timing, reported", [(16.0, -15.0, True), (10.0, -15.0, True), (15.0, -15.0, False), (18.0, None, False)])
+    def test_only_large_errors_of_the_compression_ratio_are_reported(
+        self, point: EngineCase, ratio: float, timing: float | None, reported: bool,
+    ) -> None:
+        """True ratio 12. Without an ignition timing the check has a shorter window and misses even 18."""
+        wrong = replace(point, name="wrong ratio", geometry=replace(GEOM, compression_ratio=ratio), trace=replace(point.trace, volume_m3=None),
+                        operating_point=replace(point.operating_point, ignition_timing_deg=timing))
+        warnings = calibrate_wall_heat_transfer([point, wrong]).warnings
+        found = [w.split(":")[0] for w in warnings if "does not fit the compression ratio" in w]
+        assert found == (["wrong ratio"] if reported else [])
+
     def test_notes_name_what_is_missing(self, point: EngineCase) -> None:
         pressure = PressureMeasurementUncertainty(gain_relative=0.01, noise_pa=500.0, thermal_shock=RAI_1999_KISTLER_6125A)
         result = calibrate_wall_heat_transfer(point, uncertainty=CalibrationUncertainty(pressure=pressure))

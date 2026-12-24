@@ -44,13 +44,44 @@ determination of TDC offset and pressure offset from heat-release integrals
 **Cycle statistics.** For each metric with $N$ finite cycle values $x_i$:
 mean $\bar x$, sample standard deviation $s$ (divisor $N - 1$), coefficient of
 variation $\mathrm{COV} = s / \bar x$, lowest normalized value $\mathrm{LNV} =
-\min_i x_i / \bar x$, the 5th, 50th, and 95th percentiles, and the Type A standard
-uncertainty of the mean $s / \sqrt N$ (JCGM 100:2008, Sec. 4.2). The Type A value
-assumes independent cycles. Consecutive cycles can be correlated, for example through
-residual gas, so the lag-1 autocorrelation
-$r_1 = \sum_i (x_i - \bar x)(x_{i+1} - \bar x) / \sum_i (x_i - \bar x)^2$ is reported
-as a check; a clearly positive $r_1$ means $s / \sqrt N$ underestimates the uncertainty.
-:meth:`CycleStatistics.standard_uncertainty` combines the Type A value with a Type B
+\min_i x_i / \bar x$, the 5th, 50th, and 95th percentiles, and the standard uncertainty
+of the mean.
+
+**Uncertainty of the mean.** $s / \sqrt N$ (JCGM 100:2008, Sec. 4.2) assumes independent
+cycles. Consecutive cycles can be correlated, for example through residual gas. With the
+autocorrelation
+$r_k = \sum_i (x_i - \bar x)(x_{i+k} - \bar x) / \sum_i (x_i - \bar x)^2$ the effective number
+of independent cycles and the uncertainty of the mean are (Bayley & Hammersley, 1946;
+Zięba, 2010, Eqs. 12 and 25)
+
+$$N_{eff} = \frac{N}{1 + 2 \sum_{k=1}^{K} r_k}, \qquad
+u(\bar x) = \sqrt{\frac{\sum_i (x_i - \bar x)^2}{N\,(N_{eff} - 1)}}.$$
+
+The weight $1 - k/N$ of Eq. 12 is already contained in $r_k$, whose sum has $N - k$ terms but
+whose divisor has $N$. The sum ends before the first $r_k \le 0$ (Zięba & Ramza, 2011), because the
+sum over all lags is always $-1/2$. Therefore $N_{eff} \le N$: alternating cycles (negative
+$r_1$), whose mean is better known than $s / \sqrt N$, get no credit for it. Where a cycle has no value,
+the sums run over the pairs that exist. In records with few effective cycles $u(\bar x)$ is still too
+small, since $\bar x$ follows the slow part of the variation.
+
+**Change of the operating point.** Correlation can come from a drift or a load change, and then the
+mean describes no single state. :class:`TrendTest` compares the largest cumulative sum of the
+deviations, $\max_m |\sum_{i \le m} (x_i - \bar x)| / (\sigma \sqrt N)$, with the Kolmogorov
+distribution (Ploberger & Krämer, 1992). $\sigma^2$ is the long-run variance of the residuals of
+a straight line or of one level change, whichever fits better, from the same sum of $r_k$; taken from
+$x_i$ itself it would contain the change and hide it. In short or strongly correlated sequences this limit
+distribution gives far too small p-values. A p-value below :data:`TREND_SIGNIFICANCE` is therefore replaced by
+the share of 999 simulated AR(1) sequences without a change, of the same length and lag-1 autocorrelation, whose
+statistic is at least as large (parametric bootstrap; Davison & Hinkley, 1997, Chap. 4). $r_1$ is
+corrected for its bias $-(1 + 4 \rho) / N$ (Kendall & Ord, 1990).
+
+**Interval of the COV.** To first order, the relative error of the COV is the mean of
+$\psi_i = [(x_i - \bar x)^2 / s^2 - 1] / 2 - (x_i - \bar x) / \bar x$ (delta method). Its uncertainty
+follows from $\psi_i$ in the same way as that of the mean, so the interval holds for correlated and for
+skewed cycles. For independent, normally distributed cycles it reduces to
+$u^2 = 1 / (2 N) + \mathrm{COV}^2 / N$.
+
+:meth:`CycleStatistics.standard_uncertainty` combines $u(\bar x)$ with a Type B
 part, such as the pressure-measurement uncertainty of
 :func:`combusta.measurement.pressure_measurement_uncertainty`, to give $u_D$ for a
 validation.
@@ -83,10 +114,15 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from combusta.case import CycleTrace, EngineCase
-from combusta.compare import METRIC_SPECS, CycleMetrics, compute_cycle_metrics, metric_spec
+from combusta.compare import (
+    METRIC_SPECS,
+    CycleMetrics,
+    compute_cycle_metrics,
+    metric_spec,
+    with_compression_check,
+)
 from combusta.exceptions import PhysicalBoundsError
 from combusta.thermo.kinematics import SliderCrankGeometry
-from combusta.vv.validation import experimental_uncertainty
 
 FloatArray: TypeAlias = NDArray[np.float64]
 CycleClass: TypeAlias = Literal["normal", "partial_burn", "misfire"]
@@ -98,6 +134,17 @@ PERCENTILES: Final[tuple[float, float, float]] = (5.0, 50.0, 95.0)
 """Percentiles reported by :class:`CycleStatistics`."""
 NORMALIZED_METRICS: Final[tuple[str, ...]] = ("imep_gross", "imep_net")
 """Metrics for which COV and LNV are reported (positive work quantities)."""
+COV_CONFIDENCE: Final[float] = 0.95
+"""Confidence level of :attr:`CycleStatistics.cov_interval`."""
+TREND_SIGNIFICANCE: Final[float] = 0.01
+"""p-value below which :class:`TrendTest` reports a change; low, because every metric is tested."""
+MIN_CYCLES_TREND: Final[int] = 5
+"""Number of cycles that :class:`TrendTest` needs; fewer leave almost no residuals of a line or a step."""
+_TREND_BLOCKS: Final[int] = 9
+_TREND_BLOCK_SIZE: Final[int] = 111
+"""999 simulated sequences in blocks, which limits the memory for long recordings."""
+MIN_EFFECTIVE_CYCLES_MEAN: Final[float] = 10.0
+"""Effective number of cycles below which reports call the uncertainty of the mean unreliable (heuristic)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -410,6 +457,35 @@ def peg_recording(
 
 
 @dataclass(frozen=True, slots=True)
+class TrendTest:
+    """Test of a cycle sequence for a drift or a change of its level (module docstring).
+
+    Attributes
+    ----------
+    p_value : float
+        Probability of a cumulative sum at least this large in a correlated sequence without a change;
+        not below 0.001, the resolution of the simulation. ``nan`` if the sequence is constant or has
+        fewer than :data:`MIN_CYCLES_TREND` cycles.
+    kind : {"drift", "level"}
+        Whether a straight line or one level change fits the sequence better.
+    split : int
+        Position in the sequence of the first cycle after the level change with the largest cumulative sum.
+    change : float
+        Fitted change [SI] from the first to the last cycle (drift) or between both levels.
+    """
+
+    p_value: float
+    kind: Literal["drift", "level"]
+    split: int
+    change: float
+
+    @property
+    def significant(self) -> bool:
+        """Whether the p-value is below :data:`TREND_SIGNIFICANCE`."""
+        return self.p_value < TREND_SIGNIFICANCE
+
+
+@dataclass(frozen=True, slots=True)
 class CycleStatistics:
     """Statistics of one metric over the cycles with a finite value (SI units).
 
@@ -431,6 +507,14 @@ class CycleStatistics:
         $\\min x / \\bar x$ [-] for :data:`NORMALIZED_METRICS`, otherwise ``nan``.
     u_mean_type_a : float
         $s / \\sqrt n$, valid for independent cycles.
+    n_effective : float
+        Effective number of independent cycles, at most ``n``.
+    u_mean : float
+        Standard uncertainty of the mean, corrected for the correlation of the cycles.
+    cov_interval : tuple[float, float]
+        Confidence interval of ``cov`` at the level :data:`COV_CONFIDENCE`, ``nan`` where ``cov`` is.
+    trend : TrendTest
+        Test for a drift or a level change.
     lag1_autocorrelation : float
         $r_1$ of the cycle sequence (``nan`` when cycles with undefined values break
         the sequence or ``n < 3``).
@@ -446,6 +530,10 @@ class CycleStatistics:
     cov: float
     lnv: float
     u_mean_type_a: float
+    n_effective: float
+    u_mean: float
+    cov_interval: tuple[float, float]
+    trend: TrendTest
     lag1_autocorrelation: float
 
     @property
@@ -458,13 +546,109 @@ class CycleStatistics:
         return self.lag1_autocorrelation > 2.0 / math.sqrt(self.n)
 
     def standard_uncertainty(self, systematic_standard_uncertainty: float = 0.0) -> float:
-        """$u_D = \\sqrt{(s/\\sqrt n)^2 + u_B^2}$ of the mean, with a Type B part such as the pressure-measurement uncertainty."""
-        return float(experimental_uncertainty(standard_deviation=self.std, n_samples=self.n,
-                                              systematic_standard_uncertainty=systematic_standard_uncertainty))
+        """$u_D = \\sqrt{u(\\bar x)^2 + u_B^2}$ of the mean, with a Type B part such as the pressure-measurement uncertainty."""
+        if not (math.isfinite(systematic_standard_uncertainty) and systematic_standard_uncertainty >= 0.0):
+            raise PhysicalBoundsError("systematic_standard_uncertainty must be finite and >= 0.")
+        return math.hypot(self.u_mean, systematic_standard_uncertainty)
+
+
+def _effective_number(deviations: FloatArray, present: NDArray[np.bool_]) -> FloatArray:
+    """Effective number of independent values of every row; ``deviations`` is 0 where no value is ``present``."""
+    n, length = int(np.count_nonzero(present)), present.size
+    size = 2 * length
+
+    def lagged_products(x: FloatArray) -> FloatArray:
+        spectrum = np.fft.rfft(x, size, axis=-1)
+        return np.fft.irfft(spectrum.real**2 + spectrum.imag**2, size, axis=-1)[..., 1:length]
+
+    total = np.sum(deviations**2, axis=1, keepdims=True)
+    r = lagged_products(deviations) / np.where(total > 0.0, total, 1.0)
+    if n < length:
+        r = r[:, lagged_products(present.astype(np.float64)) > 0.5]  # lags without a pair say nothing
+    until_zero = np.logical_and.accumulate(r > 0.0, axis=1)
+    return np.asarray(n / (1.0 + 2.0 * np.sum(r * until_zero, axis=1)), dtype=np.float64)
+
+
+def _uncertainty_of_mean(deviation: FloatArray, present: NDArray[np.bool_]) -> tuple[float, float]:
+    """Standard uncertainty of the mean and effective number of values."""
+    n_eff = float(_effective_number(deviation[None, :], present)[0])
+    return math.sqrt(float(deviation @ deviation) / (int(np.count_nonzero(present)) * (n_eff - 1.0))), n_eff
+
+
+def _cumulative_sum_statistic(
+    y: FloatArray, present: NDArray[np.bool_]
+) -> tuple[FloatArray, NDArray[np.bool_], NDArray[np.int64]]:
+    """Statistic of :class:`TrendTest` for every row of ``y`` (one column per value that is ``present``).
+
+    Also returns whether a line fits better than a level change, and the number of values before that change.
+    """
+    n = y.shape[1]
+    d = y - np.mean(y, axis=1, keepdims=True)
+    cumulative = np.cumsum(d, axis=1)[:, :-1]
+    split = np.argmax(np.abs(cumulative), axis=1) + 1
+    largest = np.take_along_axis(cumulative, split[:, None] - 1, axis=1)
+    before = np.arange(n) < split[:, None]
+    level = d - np.where(before, largest / split[:, None], -largest / (n - split[:, None]))
+    t = np.flatnonzero(present) - np.mean(np.flatnonzero(present))
+    line = d - (d @ t / float(t @ t))[:, None] * t
+    drift = np.sum(line**2, axis=1) < np.sum(level**2, axis=1)
+    residual = np.zeros((y.shape[0], present.size))
+    residual[:, present] = np.where(drift[:, None], line, level)
+    rest, total = np.sum(residual**2, axis=1), np.sum(d**2, axis=1)
+    exact = rest <= 1e-18 * total  # an exact line or step: only rounding errors are left
+    variance = np.where(exact, 1.0, rest) * n / _effective_number(residual, present)
+    statistic = np.where(exact, math.inf, np.abs(largest[:, 0]) / np.sqrt(variance))
+    return np.asarray(statistic, dtype=np.float64), drift, split
+
+
+def _trend_test(deviation: FloatArray, present: NDArray[np.bool_]) -> TrendTest:
+    """:class:`TrendTest` of the ``present`` values (module docstring)."""
+    from scipy.signal import lfilter
+    from scipy.stats import kstwobign
+
+    y, position = deviation[present], np.flatnonzero(present)
+    n, total = y.size, float(deviation @ deviation)
+    statistic, drift, split = _cumulative_sum_statistic(y[None, :], present)
+    first = int(split[0])
+    t = position - np.mean(position)
+    change = (float(t @ y) / float(t @ t) * float(position[-1] - position[0]) if drift[0]
+              else float(np.mean(y[first:]) - np.mean(y[:first])))
+    p_value = math.nan
+    if total > 0.0 and n >= MIN_CYCLES_TREND:
+        p_value = float(kstwobign.sf(statistic[0]))
+        if p_value < TREND_SIGNIFICANCE:
+            # The limit distribution reports too many changes in short or strongly correlated sequences.
+            r1 = float(deviation[:-1] @ deviation[1:]) / total
+            rho = min(max((r1 + 1.0 / n) / (1.0 - 4.0 / n), 0.0), 0.999)
+            rng, larger = np.random.default_rng(0), 0
+            for _ in range(_TREND_BLOCKS):
+                noise = rng.standard_normal((_TREND_BLOCK_SIZE, present.size))
+                noise[:, 1:] *= math.sqrt(1.0 - rho**2)
+                sequences = np.asarray(lfilter([1.0], [1.0, -rho], noise, axis=1), dtype=np.float64)[:, present]
+                larger += int(np.count_nonzero(_cumulative_sum_statistic(sequences, present)[0] >= statistic[0]))
+            p_value = max(p_value, (larger + 1) / (_TREND_BLOCKS * _TREND_BLOCK_SIZE + 1))
+    return TrendTest(p_value=p_value, kind="drift" if drift[0] else "level", split=int(position[first]), change=change)
+
+
+def _cov_interval(deviation: FloatArray, present: NDArray[np.bool_], mean: float, std: float) -> tuple[float, float]:
+    """Confidence interval of ``std / mean`` from the delta method, on a logarithmic scale."""
+    from scipy.stats import t as student
+
+    cov = std / mean
+    if std == 0.0:
+        return cov, cov
+    psi = np.where(present, 0.5 * (deviation / std) ** 2 - deviation / mean, 0.0)
+    psi = np.where(present, psi - np.mean(psi[present]), 0.0)
+    u, n_eff = _uncertainty_of_mean(psi, present)
+    factor = math.exp(min(float(student.ppf(0.5 * (1.0 + COV_CONFIDENCE), max(n_eff - 1.0, 1.0))) * u, 700.0))
+    return cov / factor, cov * factor
 
 
 def cycle_statistics(key: str, values: ArrayLike) -> CycleStatistics:
-    """:class:`CycleStatistics` of ``values`` in cycle order (non-finite values are skipped)."""
+    """:class:`CycleStatistics` of ``values`` of consecutive cycles in recording order.
+
+    Non-finite values are skipped, but keep their place in the sequence.
+    """
     arr = np.asarray(values, dtype=np.float64)
     finite = np.isfinite(arr)
     x = arr[finite]
@@ -472,21 +656,55 @@ def cycle_statistics(key: str, values: ArrayLike) -> CycleStatistics:
     if n < 2:
         raise ValueError(f"'{key}': at least two cycles with a finite value are needed.")
     mean = float(np.mean(x))
-    std = float(np.std(x, ddof=1))
     normalized = key in NORMALIZED_METRICS and mean > 0.0
+    # Values that are equal up to rounding, such as an input repeated in every cycle, have no order to analyze.
+    constant = float(np.ptp(x)) <= 1e-12 * float(np.max(np.abs(x)))
+    std = 0.0 if constant else float(np.std(x, ddof=1))
+    deviation = np.where(finite & (not constant), arr - mean, 0.0)
+    u_mean, n_effective = _uncertainty_of_mean(deviation, finite)
     r1 = math.nan
     if bool(np.all(finite)) and n >= 3:
-        d = x - mean
-        denom = float(d @ d)
-        r1 = float(d[:-1] @ d[1:]) / denom if denom > 0.0 else math.nan
+        denom = float(deviation @ deviation)
+        r1 = float(deviation[:-1] @ deviation[1:]) / denom if denom > 0.0 else math.nan
     return CycleStatistics(
         key=key, n=n, mean=mean, std=std, minimum=float(np.min(x)), maximum=float(np.max(x)),
         percentiles={q: float(v) for q, v in zip(PERCENTILES, np.percentile(x, PERCENTILES))},
         cov=std / mean if normalized else math.nan,
         lnv=float(np.min(x)) / mean if normalized else math.nan,
-        u_mean_type_a=std / math.sqrt(n),
+        u_mean_type_a=std / math.sqrt(n), n_effective=n_effective, u_mean=u_mean,
+        cov_interval=_cov_interval(deviation, finite, mean, std) if normalized else (math.nan, math.nan),
+        trend=_trend_test(deviation, finite),
         lag1_autocorrelation=r1,
     )
+
+
+def sequence_notes(statistics: Mapping[str, CycleStatistics], cycle_numbers: tuple[int, ...]) -> list[str]:
+    """What the order of the cycles says about their means: correlation, changes, and too few effective cycles."""
+    label = {k: metric_spec(k).label for k in statistics}
+    notes = []
+    correlated = [f"{label[k]} (r1 = {st.lag1_autocorrelation:.2f}, {st.u_mean / st.u_mean_type_a:.2g} times s/√n)"
+                  for k, st in statistics.items() if st.correlated]
+    if correlated:
+        notes.append(f"The lag-1 autocorrelation exceeds 2/√n for {', '.join(correlated)}: consecutive cycles are not "
+                     "independent. The uncertainty of the mean is corrected for it.")
+    changes = []
+    for k, st in statistics.items():
+        if st.trend.significant:
+            spec = metric_spec(k)
+            change = f"{st.trend.change * spec.si_to_display:+.3g} {spec.display_unit}"
+            changes.append(f"{label[k]} ({change} over the recording)" if st.trend.kind == "drift" else
+                           f"{label[k]} ({change} from cycle {cycle_numbers[st.trend.split]} on)")
+    if changes:
+        notes.append(f"The recording is not stationary (p < {TREND_SIGNIFICANCE:g}): {', '.join(changes)}. The "
+                     "correlation of the cycles does not explain this change; it points to a drift or a change of the "
+                     "operating point. If it matters, the mean and its uncertainty describe no single operating point.")
+    few = [f"{label[k]} ({st.n_effective:.2g})" for k, st in statistics.items()
+           if st.std > 0.0 and st.n_effective < MIN_EFFECTIVE_CYCLES_MEAN]
+    if few:
+        notes.append(f"Fewer than {MIN_EFFECTIVE_CYCLES_MEAN:g} effective cycles for {', '.join(few)}: the recording is "
+                     "short compared with its slow variation, or the operating point changes. The uncertainty of the "
+                     "mean is itself uncertain and probably too small.")
+    return notes
 
 
 @dataclass(frozen=True, slots=True)
@@ -591,8 +809,10 @@ class MultiCycleResult:
         return pd.DataFrame([
             {"metric": key, "label": metric_spec(key).label, "cycles": st.n, "mean_si": st.mean, "std_si": st.std,
              "min_si": st.minimum, "max_si": st.maximum,
-             **{f"p{q:g}_si": v for q, v in st.percentiles.items()}, "cov": st.cov, "lnv": st.lnv,
-             "u_mean_type_a_si": st.u_mean_type_a, "lag1_autocorrelation": st.lag1_autocorrelation,
+             **{f"p{q:g}_si": v for q, v in st.percentiles.items()}, "cov": st.cov,
+             "cov_low": st.cov_interval[0], "cov_high": st.cov_interval[1], "lnv": st.lnv,
+             "u_mean_type_a_si": st.u_mean_type_a, "n_effective": st.n_effective, "u_mean_si": st.u_mean,
+             "trend_p_value": st.trend.p_value, "lag1_autocorrelation": st.lag1_autocorrelation,
              "mean_cycle_si": float(self.mean_cycle.values.get(key, math.nan))}
             for key, st in self.statistics.items()
         ])
@@ -607,9 +827,9 @@ class MultiCycleResult:
     def to_markdown(self, *, digits: int = 4) -> str:
         """Statistics table in display units, followed by the classification counts."""
         lines = [f"{len(self.cycle_numbers)} cycles of **{self.case_name}**.", "",
-                 "| Metric | Unit | Cycles | Mean | Std | COV [%] | LNV [-] | P5 | P50 | P95 | "
-                 "u(mean), Type A | r1 | Mean cycle |",
-                 "|" + "---|" * 13]
+                 "| Metric | Unit | Cycles | Mean | Std | COV [%] | COV, 95 % interval [%] | LNV [-] | P5 | P50 | P95 | "
+                 "r1 | n_eff | s/√n | u(mean) | Mean cycle |",
+                 "|" + "---|" * 16]
         for key, st in self.statistics.items():
             spec = METRIC_SPECS.get(key)
             if spec is None:
@@ -620,14 +840,18 @@ class MultiCycleResult:
                 return "–" if not math.isfinite(v) else f"{v * scale:.{digits}g}"
 
             p = st.percentiles
+            low, high = st.cov_interval
+            interval = f"{num(low, 100.0)} to {num(high, 100.0)}" if math.isfinite(low) else "–"
             lines.append(
                 f"| {spec.label} | {spec.display_unit} | {st.n} | {num(st.mean)} | {num(st.std)} | "
-                f"{num(st.cov, 100.0)} | {num(st.lnv, 1.0)} | {num(p[5.0])} | {num(p[50.0])} | {num(p[95.0])} | "
-                f"{num(st.u_mean_type_a)} | {num(st.lag1_autocorrelation, 1.0)} | "
+                f"{num(st.cov, 100.0)} | {interval} | {num(st.lnv, 1.0)} | {num(p[5.0])} | {num(p[50.0])} | {num(p[95.0])} | "
+                f"{num(st.lag1_autocorrelation, 1.0)} | {num(st.n_effective, 1.0)} | {num(st.u_mean_type_a)} | "
+                f"{num(st.u_mean)} | "
                 f"{num(float(self.mean_cycle.values.get(key, math.nan)))} |"
             )
-        lines += ["", "COV and LNV are given for IMEP only. u(mean) assumes independent cycles; a clearly "
-                  "positive lag-1 autocorrelation r1 means it is too small. The mean cycle is the analysis of "
+        lines += ["", "COV and LNV are given for IMEP only. s/√n is the standard uncertainty of the "
+                  "mean for independent cycles; u(mean) is corrected for their correlation through the effective number "
+                  "n_eff of independent cycles (Bayley & Hammersley, 1946). r1 is the lag-1 autocorrelation. The mean cycle is the analysis of "
                   "the ensemble-averaged pressure, not the mean of the cycle values. ISFC and specific emissions of the "
                   "whole recording are those of the mean cycle (all fuel divided by all work); their mean over the "
                   "cycles is larger and useless with misfires. "
@@ -660,6 +884,9 @@ def analyze_cycles(
     settings are passed to :func:`combusta.compare.compute_cycle_metrics`. Give both ``misfire_fraction`` and
     ``partial_burn_fraction`` (fractions of the median gross heat release,
     ``0 < misfire_fraction < partial_burn_fraction <= 1``) to classify the cycles.
+
+    The notes of the mean cycle say if its compression line does not fit the compression ratio
+    (:func:`combusta.compression.check_compression_line`).
     """
     if (misfire_fraction is None) != (partial_burn_fraction is None):
         raise ValueError("Give both misfire_fraction and partial_burn_fraction, or neither.")
@@ -671,14 +898,15 @@ def analyze_cycles(
     volume = (template.volume_m3 if template.volume_m3 is not None
               and np.array_equal(template.crank_angle_deg, theta) else None)
 
-    def metrics(name: str, pressure: FloatArray) -> CycleMetrics:
-        cycle_case = replace(case, name=name, trace=CycleTrace(crank_angle_deg=theta, pressure_pa=pressure,
-                                                               volume_m3=volume))
-        return compute_cycle_metrics(cycle_case, combustion_window_deg=combustion_window_deg,
+    def cycle_case(name: str, pressure: FloatArray) -> EngineCase:
+        return replace(case, name=name, trace=CycleTrace(crank_angle_deg=theta, pressure_pa=pressure, volume_m3=volume))
+
+    def metrics(one: EngineCase) -> CycleMetrics:
+        return compute_cycle_metrics(one, combustion_window_deg=combustion_window_deg,
                                      gross_window_deg=gross_window_deg, revolutions_per_cycle=revolutions_per_cycle,
                                      variable_composition=variable_composition)
 
-    per_cycle = [metrics(f"{case.name}#{n}", row) for n, row in zip(trace.cycle_numbers, trace.pressure_pa)]
+    per_cycle = [metrics(cycle_case(f"{case.name}#{n}", row)) for n, row in zip(trace.cycle_numbers, trace.pressure_pa)]
     found = {k for m in per_cycle for k in m.values}
     keys = [k for k in METRIC_SPECS if k in found] + sorted(found - set(METRIC_SPECS))
     values = {k: np.array([float(m.values.get(k, math.nan)) for m in per_cycle]) for k in keys}
@@ -702,12 +930,13 @@ def analyze_cycles(
         )
         thresholds = (misfire_fraction, partial_burn_fraction)
 
+    mean = cycle_case(f"{case.name} (mean cycle)", trace.mean_pressure())
     return MultiCycleResult(
         case_name=case.name,
         cycle_numbers=trace.cycle_numbers,
         values=values,
         statistics=statistics,
-        mean_cycle=metrics(f"{case.name} (mean cycle)", trace.mean_pressure()),
+        mean_cycle=with_compression_check(metrics(mean), mean, combustion_window_deg),
         classification=classification,
         thresholds=thresholds,
     )
