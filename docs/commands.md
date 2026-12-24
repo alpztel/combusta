@@ -11,6 +11,7 @@ Every analysis runs from [case files](case-file.md): a directory per engine case
 | `combusta measurement` | Effect of errors of the pressure and of the other analysis inputs on every metric | Report, CSV table |
 | `combusta validate` | Validate a simulation against an experiment (ASME V&V 20) | Report, CSV table |
 | `combusta multicycle` | Statistics of a recording of many cycles | Report, CSV tables of the statistics and the cycles, figure |
+| `combusta grid` | Numerical uncertainty from runs with different grids or time steps | Report, CSV table, `uncertainty.toml`, figure |
 | `combusta calibrate` | Fit the wall heat loss to the fuel energy | Report, CSV table, `wall_heat_transfer.toml` |
 
 Files of the same name in the output directory are overwritten.
@@ -80,6 +81,24 @@ combusta measurement bench_case --compression-ratio-uncertainty 0.1 --wall-heat-
 ```
 
 `compare --measurement` and `validate` read the same table. Cases of one engine have the same error of the compression ratio, so add `--shared-errors compression_ratio` there. The numbers are illustrative.
+
+## Estimate the grid and time-step error
+
+`grid` evaluates three or more runs of one operating point that differ in cell size, time step, or both ([Section 7](theory.md#7-verification-grid-convergence-index)). State both in the case file of every run:
+
+```toml
+[discretization]
+cell_count = 1920000              # or cell_size_m
+time_step_s = 1.0e-6
+```
+
+```bash
+combusta grid fine medium coarse --out grid
+```
+
+The report gives the observed order, the convergence type, the extrapolated value, and the uncertainty of every metric. It names the metrics that oscillate, diverge, or converge faster than the formal order. Copy `uncertainty.toml` into the case file of the finest run, in place of an existing `[uncertainty]` table; `compare` and `validate` then use it. The [case file reference](case-file.md#grid-and-time-step-studies) lists the options.
+
+For the time-step error, add at least two runs with larger time steps on the finest grid. Without them the report says that the time-step error is missing. Adaptive mesh refinement is not a systematic refinement ([limitations](limitations.md)).
 
 ## Validate a simulation against an experiment
 

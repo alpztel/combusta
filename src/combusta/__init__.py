@@ -107,6 +107,7 @@ from combusta.plotting import (
     plot_altitude_spray_comparison,
     plot_case_overlay,
     plot_cycles,
+    plot_grid_study,
     plot_sweep_overview,
     plot_gci_convergence,
     plot_pre_chamber,
@@ -128,6 +129,15 @@ from combusta.calibration import (
     CalibrationUncertainty,
     WallHeatTransferCalibration,
     calibrate_wall_heat_transfer,
+)
+from combusta.grid_study import (
+    Discretization,
+    GridStudy,
+    MetricGridResult,
+    RefinementEstimate,
+    RefinementSeries,
+    grid_study,
+    refinement_series,
 )
 from combusta.case_validation import (
     CaseValidation,
@@ -173,6 +183,7 @@ from combusta.prechamber import (
 from combusta.report import (
     CalibrationReport,
     ComparisonReport,
+    GridStudyReport,
     MatchedReport,
     MeasurementReport,
     MultiCycleReport,
@@ -181,6 +192,7 @@ from combusta.report import (
     analyze_case_pre_chamber,
     write_calibration_report,
     write_comparison_report,
+    write_grid_report,
     write_matched_report,
     write_measurement_report,
     write_multicycle_report,
@@ -316,6 +328,15 @@ from combusta.vv import (
 __version__ = "0.6.0"
 
 __all__ = [
+    "Discretization",
+    "GridStudy",
+    "GridStudyReport",
+    "MetricGridResult",
+    "RefinementEstimate",
+    "RefinementSeries",
+    "grid_study",
+    "refinement_series",
+    "write_grid_report",
     "CalibrationPoint",
     "CalibrationReport",
     "CalibrationUncertainty",
@@ -331,6 +352,7 @@ __all__ = [
     "write_validation_report",
     "MultiCycleReport",
     "plot_cycles",
+    "plot_grid_study",
     "write_multicycle_report",
     "AnalysisInputUncertainty",
     "perturb_input",

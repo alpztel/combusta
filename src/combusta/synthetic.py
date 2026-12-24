@@ -19,10 +19,11 @@ here has ``source = "synthetic"``.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields
 import math
 from pathlib import Path
+import re
 from typing import Final, Literal
 
 import numpy as np
@@ -31,6 +32,7 @@ from scipy.integrate import solve_ivp
 
 from combusta.case import CycleTrace, EngineCase, OperatingPoint
 from combusta.exceptions import PhysicalBoundsError
+from combusta.grid_study import Discretization
 from combusta.multicycle import MultiCycleTrace, PeggingSettings
 from combusta.prechamber import PreChamberGeometry, transfer_rate
 from combusta.thermo.fuels import Fuel, make_product_mixture, make_reactant_mixture
@@ -268,6 +270,12 @@ def wall_heat_transfer_table(model: WallHeatTransfer) -> list[str]:
     return ["[wall_heat_transfer]"] + [f"{k} = {_toml_value(v)}" for k, v in settings if v is not None]
 
 
+def uncertainty_table(uncertainty: Mapping[str, float]) -> list[str]:
+    """Lines of the ``[uncertainty]`` table of a case file, with all digits."""
+    return ["[uncertainty]"] + [f"{k if re.fullmatch('[A-Za-z0-9_-]+', k) else _toml_value(k)} = {float(v)!r}"
+                                for k, v in uncertainty.items()]
+
+
 def write_case_directory(
     case: EngineCase,
     directory: str | Path,
@@ -280,6 +288,7 @@ def write_case_directory(
     cycles: MultiCycleTrace | None = None,
     cycle_layout: Literal["columns", "rows"] = "columns",
     pegging: PeggingSettings | None = None,
+    discretization: Discretization | None = None,
 ) -> Path:
     """Write ``case.toml`` and a trace CSV for a case; return the case-file path.
 
@@ -310,6 +319,8 @@ def write_case_directory(
         One pressure column per cycle, or a cycle-number column.
     pegging : PeggingSettings | None
         ``[pegging]`` table for ``cycles``; needed with them.
+    discretization : Discretization | None
+        ``[discretization]`` table.
     """
     if (cycles is None) != (pegging is None):
         raise ValueError("cycles and pegging must be given together.")
@@ -396,7 +407,10 @@ def write_case_directory(
         toml += ["", "[emissions_kg_per_cycle]"]
         toml += [f"{_toml_value(k)} = {float(v)!r}" for k, v in case.emissions_kg_per_cycle.items()]
     if uncertainty:
-        toml += ["", "[uncertainty]"] + [f"{k} = {float(v)!r}" for k, v in uncertainty.items()]
+        toml += ["", *uncertainty_table(uncertainty)]
+    if discretization is not None:
+        stated = ((f.name, getattr(discretization, f.name)) for f in fields(discretization))
+        toml += ["", "[discretization]"] + [f"{k} = {float(v)!r}" for k, v in stated if v is not None]
     if case.metadata:
         toml += ["", "[metadata]"] + [f"{_toml_value(k)} = {_toml_value(v)}" for k, v in case.metadata.items()]
     path = out / "case.toml"

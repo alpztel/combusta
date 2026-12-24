@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Grid and time-step studies from the command line: `combusta grid` and `grid_study` evaluate runs of one operating point with a `[discretization]` table (cell size or cell count, time step) for every cycle metric, with the GCI for three runs and the least-squares procedure for four or more. The report gives the observed order, the convergence type, and the uncertainty, names oscillating and diverging metrics, and states the limits for adaptive meshes. `uncertainty.toml` holds the `[uncertainty]` table of the finest run. Closes #85.
 - Calibration of the wall heat loss from the fuel energy: `calibrate_wall_heat_transfer` and `combusta calibrate` find the factor on the Woschni or Hohenberg correlation that closes the energy balance of one or more operating points, with its standard uncertainty from fuel mass, combustion efficiency, trapped mass, pressure level, gain, TDC position, and wall temperature, the scatter of the single factors, and the residual of every point. Factors outside 0.5 to 2 are reported and not applied by default. Verified on manufactured cycles; the test on measured engines is open. Part of #75.
 - Uncertainty of the other analysis inputs: `AnalysisInputUncertainty` and the `[input_uncertainty]` table of a case file state the standard uncertainties of compression ratio, wall heat loss, wall temperature, trapped mass, and λ, without defaults. `combusta measurement`, `compare --measurement`, and `validate` propagate them into heat release, burn angles, and wall heat loss next to the pressure errors; `--shared-errors` accepts them. Reports name the inputs that were taken as exact. Closes #76.
 - `origin` of `WallHeatTransfer` and of `[wall_heat_transfer]`: where the multiplier comes from, printed in notes and reports.
@@ -22,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `examples/open_engine_data.py` uses `estimate_compression` instead of its own fit.
 
 ### Fixed
+- `compute_gci` judged divergence by R ≥ 1, which holds only for equal refinement ratios. With unequal ratios, converging triplets could be called divergent, so that no uncertainty was given (an exact second-order solution on cell sizes 1, 2, and 2.6), and some diverging triplets were called monotonic and got an uncertainty, or ended in an error about a missing root. The limit is now the R at which the order passes through zero. The order and the GCI values themselves are unchanged. If you used refinement ratios r21 ≠ r32, check the regime again.
 - A metric that is equal in every cycle, such as an input, could be reported as correlated because of the rounding of its mean.
 - [Measured data](docs/validation.md): the range of the CFR compression ratio with plausible errors is 7.1 to 9.6 for the windows that are now stated. The page gave 7.1 to 9.8 without naming the windows.
 

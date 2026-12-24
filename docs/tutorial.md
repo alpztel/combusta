@@ -86,7 +86,7 @@ for case_toml in sorted(Path("sweeps").glob("*/*/case.toml")):
     case_toml.write_text(text + f"\n[uncertainty]\np_max = {u_p_max:.6g}\n", encoding="utf-8")
 ```
 
-In a real study each configuration needs its own grid study. With four or more grids use `least_squares_uncertainty` (Eça & Hoekstra, 2014); combine time-step and grid uncertainties with `combine_numerical_uncertainties`.
+In a real study each configuration needs its own grid study, and [`combusta grid`](commands.md#estimate-the-grid-and-time-step-error) evaluates it for every metric and writes the table. In Python, with four or more grids use `least_squares_uncertainty` (Eça & Hoekstra, 2014); combine time-step and grid uncertainties with `combine_numerical_uncertainties`.
 
 ## 4. Compare two cases
 
