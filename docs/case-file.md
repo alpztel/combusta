@@ -224,6 +224,26 @@ p_max = 3.0e4
 ca50 = 0.3
 ```
 
+[`combusta grid`](#grid-and-time-step-studies) writes this table for a grid or time-step study. Its values belong to the finest run.
+
+### `[discretization]`
+
+Cell size and time step of a simulation, used by `combusta grid`.
+
+| Key | Unit | Notes |
+| :--- | :--- | :--- |
+| `cell_size_m` | m | Representative cell size, for example the base cell size of the mesh |
+| `cell_count` | – | Number of cells $N$ instead of the cell size; the relative cell size is $N^{-1/3}$, so the mesh must be three-dimensional. Use the count at the same crank angle for every run |
+| `time_step_s` | s | Time step; a step of $\Delta\theta$ degrees at $n$ rev/min is $\Delta\theta / (6 n)$ seconds |
+
+Give `cell_size_m` or `cell_count`, not both, and the same keys in every run of a study. Runs on the same grid need the same value, even if adaptive refinement changed their cell counts slightly.
+
+```toml
+[discretization]
+cell_size_m = 5.0e-4
+time_step_s = 1.0e-6
+```
+
 ### `[measurement]`
 
 Standard uncertainties of the cylinder-pressure measurement, used by `combusta measurement` (command-line options override them). All keys are optional; each numeric error is treated as normally distributed and independent of the others.
@@ -379,6 +399,18 @@ combusta multicycle bench_case --misfire-fraction 0.1 --partial-burn-fraction 0.
 The case needs trace format `csv_cycles`. A cycle is a misfire or a partial burn when its gross heat release is below the given fraction of the median cycle; definitions in the literature differ, so there are no defaults, and without both thresholds the cycles are not classified. `--cov-tolerance` (default 0.03) is the band for the convergence of the COV of gross IMEP. The options `--combustion-window`, `--gross-window`, `--revolutions`, `--no-figure`, and `--figure-format` work as for `compare`.
 
 Output: `multicycle_report.md` (data checks with correlated cycles, drifts, and load changes, pegging offsets, statistics with the 95 % interval of the COV and the uncertainty of every mean, numbers of the abnormal cycles, convergence), `multicycle_statistics.csv` (one row per metric), `multicycle_cycles.csv` (one row per cycle), and `multicycle.png` (all cycles with the mean cycle, IMEP per cycle, and convergence of its COV).
+
+### Grid and time-step studies
+
+```bash
+combusta grid fine medium coarse --out grid
+```
+
+Three or more runs of one operating point, in any order, each with a `[discretization]` table. Geometry, operating point, and exported signals must be the same; different fuel or trapped masses are reported. Three runs are evaluated with the GCI, four or more with the least-squares procedure. If cell size and time step both vary, the runs must form a grid study at the smallest time step and a time-step study on the finest grid, or refine both together ([Section 7](theory.md#7-verification-grid-convergence-index)).
+
+`--formal-order` and `--formal-time-order` (default 2) are the formal orders of the solver in space and time. They limit the order in a three-run GCI. Set `--formal-time-order 1` for a first-order time scheme; otherwise the uncertainty can be too small. The options `--combustion-window`, `--gross-window`, `--revolutions`, `--no-figure`, and `--figure-format` work as for `compare`.
+
+Output: `grid_report.md` (runs, order, convergence type, and uncertainty of every metric, findings about oscillating and diverging metrics, limits), `grid_study.csv`, `grid_study.png`, and `uncertainty.toml`, the `[uncertainty]` table for the case file of the finest run. The command does not change the case files. Metrics without a valid estimate are not in the table.
 
 ### Matched comparison of spark-timing sweeps
 

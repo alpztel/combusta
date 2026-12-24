@@ -10,4 +10,6 @@
 
 ::: combusta.vv.validation
 
+::: combusta.grid_study
+
 ::: combusta.case_validation

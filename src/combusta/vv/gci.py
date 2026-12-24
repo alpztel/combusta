@@ -14,6 +14,9 @@ References
   in CFD Applications. *ASME Journal of Fluids Engineering*, 130(7), 078001.
 - ASME V&V 20-2009 (2009). *Standard for Verification and Validation in Computational
   Fluid Dynamics and Heat Transfer*. American Society of Mechanical Engineers.
+- Stern, F., Wilson, R., & Shao, J. (2006). Quantitative V&V of CFD simulations and
+  certification of CFD codes. *International Journal for Numerical Methods in Fluids*,
+  50(11), 1335-1355 (convergence conditions, Eq. 19).
 """
 
 from __future__ import annotations
@@ -103,13 +106,15 @@ class GCIResult:
     sign_s : float
         Oscillation sign factor $s = \\text{sgn}(\\epsilon_{32} / \\epsilon_{21}) \\in \\{-1.0, +1.0\\}$.
     convergence_regime : ConvergenceRegime
-        Classification flag: ``"MONOTONIC"`` ($0 < R < 1$), ``"OSCILLATORY"`` ($R < 0$),
-        or ``"DIVERGENT"`` ($R \\ge 1$).
+        Classification flag: ``"MONOTONIC"`` ($0 < R < R_0$), ``"OSCILLATORY"``
+        ($R < 0$), or ``"DIVERGENT"`` ($R \\ge R_0$), with $R_0 = \\ln r_{21} / \\ln r_{32}$,
+        which is 1 for equal refinement ratios (see :func:`compute_gci`).
     convergence_description : str
         Human-readable regime label (``"Monotonic Convergence"``,
         ``"Oscillatory Convergence"``, or ``"Monotonic Divergence"``).
     apparent_order_p : float
-        Observed / apparent order of accuracy $p$ [-].
+        Observed / apparent order of accuracy $p$ [-]; ``nan`` for a divergent triplet for
+        which the equation of Celik et al. (2008) has no solution.
     q_offset : float
         Non-uniform refinement correction $q(p) = \\ln((r_{21}^p - s) / (r_{32}^p - s))$ [-].
     phi_ext_21 : float
@@ -534,11 +539,17 @@ def compute_gci(
 
     Notes
     -----
-    A ``DIVERGENT`` triplet ($R \\ge 1$) emits a ``UserWarning``: the returned GCI is
-    then not a valid discretization uncertainty. Oscillatory triplets ($R < 0$) are
-    evaluated with the Celik et al. (2008) sign factor, but their GCI should be read
-    with care since the solutions are not in the asymptotic range. Three identical
-    solutions give a zero GCI and a ``UserWarning``.
+    A ``DIVERGENT`` triplet emits a ``UserWarning``: the returned GCI is then not a valid
+    discretization uncertainty. The limit $R_0 = \\ln r_{21} / \\ln r_{32}$ is the $R$ at which
+    the order $p$ passes through zero. It is 1 for equal refinement ratios; with unequal
+    ratios a solution $\\phi_0 + c h^2$ on $h = 1, 2, 2.6$ has $R = 1.09$ and still converges.
+
+    Oscillatory triplets ($R < 0$) are evaluated with the Celik et al. (2008) sign factor,
+    but their GCI should be read with care since the solutions are not in the asymptotic
+    range. For $R < -1$ the oscillation grows under refinement and Stern et al. (2006,
+    Eq. 19) give no uncertainty; :func:`combusta.grid_study.grid_study` follows them, this
+    function reports the GCI.
+    Three identical solutions give a zero GCI and a ``UserWarning``.
     """
     if not (math.isfinite(phi1) and math.isfinite(phi2) and math.isfinite(phi3)):
         raise PhysicalBoundsError(
@@ -652,17 +663,19 @@ def compute_gci(
     eps_ratio_32_21 = eps32 / eps21
     sign_s = 1.0 if eps_ratio_32_21 > 0.0 else -1.0
 
+    # The order p passes through zero at this R, which is 1 for equal refinement ratios.
+    divergence_limit = math.log(r21_val) / math.log(r32_val)
     if conv_ratio_r < 0.0:
         regime: ConvergenceRegime = "OSCILLATORY"
         regime_desc = "Oscillatory Convergence"
-    elif conv_ratio_r < 1.0:
+    elif conv_ratio_r < divergence_limit:
         regime = "MONOTONIC"
         regime_desc = "Monotonic Convergence"
     else:
         regime = "DIVERGENT"
         regime_desc = "Monotonic Divergence"
         warnings.warn(
-            f"Divergent grid triplet (R = {conv_ratio_r:.4g} >= 1): the solution moves away "
+            f"Divergent grid triplet (R = {conv_ratio_r:.4g} >= {divergence_limit:.4g}): the solution moves away "
             "from a limit under refinement, so the GCI is not a valid discretization "
             "uncertainty. Refine further or revisit the mesh family.",
             UserWarning,
@@ -672,14 +685,19 @@ def compute_gci(
     if formal_order is not None and (not math.isfinite(formal_order) or formal_order <= 0.0):
         raise PhysicalBoundsError(f"formal_order must be finite and > 0; got {formal_order}.")
 
-    p_order, q_val = _solve_apparent_order_celik(
-        abs(eps_ratio_32_21),
-        r21_val,
-        r32_val,
-        sign_s,
-        tol=tol,
-        max_iter=max_iter,
-    )
+    try:
+        p_order, q_val = _solve_apparent_order_celik(
+            abs(eps_ratio_32_21),
+            r21_val,
+            r32_val,
+            sign_s,
+            tol=tol,
+            max_iter=max_iter,
+        )
+    except PhysicalBoundsError:
+        if regime != "DIVERGENT":
+            raise
+        p_order, q_val = math.nan, math.nan
 
     if p_order <= 1.0e-15:
         raise PhysicalBoundsError(

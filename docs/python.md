@@ -44,6 +44,17 @@ comparison = compare_cases(
 
 With four or more grids, `least_squares_uncertainty(phi, h)` gives the uncertainty of Eça & Hoekstra (2014), which tolerates scatter ([Section 7](theory.md#7-verification-grid-convergence-index)); its `uncertainty_fine` replaces `uncertainty_from_gci(gci)` above.
 
+`grid_study` does this for every metric of whole cases, with cell size, time step, or both varied. The same analysis runs from case files with [`combusta grid`](commands.md#estimate-the-grid-and-time-step-error):
+
+```python
+from combusta import Discretization, grid_study
+
+study = grid_study([fine, medium, coarse],
+                   [Discretization(cell_count=n) for n in (1_920_000, 680_000, 235_000)])
+print(study.to_markdown())
+comparison = compare_cases([fine, other], uncertainties={fine.name: study.uncertainties, other.name: other_study.uncertainties})
+```
+
 ## Validate a single value in Python (ASME V&V 20)
 
 ```python
