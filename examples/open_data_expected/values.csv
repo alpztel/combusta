@@ -1,0 +1,13 @@
+data_set,quantity,unit,value
+mendeley_d8fhndxmtx,"cycles with burn angles, of 2100",cycles,2100
+mendeley_3bgvkdd4t3,"fired cycles with burn angles, of 3000, compression ratio 6.8",cycles,3000
+mendeley_3bgvkdd4t3,"motored cycles with burn angles, of 200, compression ratio 6.8",cycles,0
+mendeley_3bgvkdd4t3,"mean CA50 of the fired cycles, compression ratio 6.8",deg,3.96821319
+mendeley_3bgvkdd4t3,"fired cycles with burn angles, of 3000, compression ratio 8.4",cycles,3000
+mendeley_3bgvkdd4t3,"motored cycles with burn angles, of 200, compression ratio 8.4",cycles,0
+mendeley_3bgvkdd4t3,"mean CA50 of the fired cycles, compression ratio 8.4",deg,6.26778262
+mendeley_3bgvkdd4t3,motored: largest pegging difference,Pa,0.131607056
+mendeley_3bgvkdd4t3,motored: peak pressure before TDC,deg,0.539702856
+mendeley_3bgvkdd4t3,motored: compression ratio from the compression line,-,8.32934692
+mendeley_3bgvkdd4t3,motored: its standard uncertainty for 5 kPa and 0.5 deg,-,0.377293352
+mendeley_3bgvkdd4t3,motored: polytropic exponent,-,1.31383795

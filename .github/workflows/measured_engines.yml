@@ -1,0 +1,91 @@
+name: Comparison with measured engines
+
+# Repeats the comparison of docs/validation.md on the complete open data sets (about 555 MB) and
+# checks the results against examples/open_data_expected. Started by hand: before every release
+# (see CONTRIBUTING.md) and for a change that should or could move the results. It does not run on
+# every pull request; the test suite has excerpts of the data for that.
+#
+# The run fails in "Check the results" if a result differs, and in "All data sets were available"
+# if a data repository did not deliver. The second is no statement about Combusta: repeat the run.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  MPLBACKEND: Agg
+
+jobs:
+  compare:
+    name: Compare with the committed results
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up uv and Python 3.13
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+          activate-environment: true
+
+      - name: Install the package, and bsdtar for the RAR archives
+        run: |
+          uv pip install -e .
+          sudo apt-get update
+          sudo apt-get install --yes libarchive-tools
+
+      # The key holds the checksums, so a cached copy is always the listed one. The files are
+      # checked again in every run.
+      - name: Restore the data sets from the cache
+        id: cache
+        uses: actions/cache/restore@v5
+        with:
+          path: open_engine_data
+          key: open-engine-data-${{ hashFiles('examples/open_data_files.csv') }}
+
+      # Exit code 3: a data set was not available. The others are compared all the same.
+      - name: Download the data sets and check them
+        run: |
+          status=0
+          python examples/open_data.py --data open_engine_data || status=$?
+          echo "DOWNLOAD_STATUS=$status" >> "$GITHUB_ENV"
+          test "$status" -eq 0 || test "$status" -eq 3
+
+      # Only a complete copy is kept, because a cache entry cannot be changed later.
+      - name: Save the data sets in the cache
+        if: ${{ env.DOWNLOAD_STATUS == '0' && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: open_engine_data
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      # --download asks once more for a data set that is missing, and records the reason.
+      - name: IMEP, scatter, and burn angles
+        run: python examples/open_engine_data.py --data open_engine_data --download --out results/analysis || test $? -eq 3
+
+      - name: Energy balance and pre-chamber flow
+        run: python examples/open_energy_balance.py --data open_engine_data --download --out results/energy || test $? -eq 3
+
+      - name: Check the results
+        run: python examples/check_open_data.py results/analysis results/energy --summary "$GITHUB_STEP_SUMMARY" || test $? -eq 3
+
+      - name: Upload tables and figures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: measured-engines
+          path: results/
+          if-no-files-found: warn
+
+      - name: All data sets were available
+        run: |
+          if [ "$DOWNLOAD_STATUS" != "0" ]; then
+            echo "::error title=Data repository not available::Not every data set could be compared. This is no difference in the results; see the job summary and repeat the run later."
+            exit 1
+          fi

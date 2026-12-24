@@ -29,7 +29,7 @@ Differences are Combusta minus published value.
 | Quantity | Data | n | Mean difference | Standard deviation | Largest |
 | :--- | :--- | ---: | ---: | ---: | ---: |
 | Gross IMEP | RWTH hydrogen | 48 | −0.11 % | 0.02 % | 0.17 % |
-| Net IMEP | RWTH hydrogen | 48 | −0.08 % | 0.02 % | 0.14 % |
+| Net IMEP | RWTH hydrogen | 48 | −0.08 % | 0.02 % | 0.13 % |
 | Net IMEP | AVL, single cycles | 1809 | +3.5 mbar | 2.1 mbar | 9.7 mbar |
 | Gross IMEP | CFR, single cycles | 3200 | 0.00 mbar | 0.00 mbar | 0.01 mbar |
 | Net IMEP | CFR, single cycles | 3200 | +67.9 mbar | 8.0 mbar | 95.6 mbar |
@@ -155,6 +155,13 @@ The manufactured cycles used so far cover the closed part of the cycle and have 
 ```bash
 python examples/open_engine_data.py --data open_engine_data --download       # about 250 MB
 python examples/open_energy_balance.py --data open_engine_data --download    # about 315 MB
+python examples/check_open_data.py open_data_validation open_energy_balance
 ```
 
-The scripts check the checksums. The first repeats the comparison of IMEP, scatter, and burn angles and writes `results.csv` and its figure. The second repeats the energy balance and the pre-chamber flow. On Linux and macOS, unpacking the CNR and TNO archives needs `bsdtar`. Small excerpts of seven data sets are part of the test suite (`tests/test_43_measured_engine_data.py` to `tests/test_45_energy_balance.py`).
+The scripts check every file against the checksums in `examples/open_data_files.csv`. The first repeats the comparison of IMEP, scatter, and burn angles and writes `results.csv` and its figure. The second repeats the energy balance and the pre-chamber flow. On Linux and macOS, unpacking the CNR and TNO archives needs `bsdtar`. The third compares the results with the committed ones in `examples/open_data_expected/`, from which the tables under [Results](#results) and [Energy balance](#energy-balance) are taken. The tolerance of every column is a tenth of the last digit reported there, or less.
+
+The workflow *Comparison with measured engines* runs the three scripts on GitHub. It is started by hand before every release, and for a change that could move the results. If a data repository does not answer, the run says so and still compares the other data sets.
+
+The check covers the two tables, the pre-chamber flow, the burn-angle counts of the CNR and CFR cycles, and the compression line of the CFR engine. It does not cover the simulated [motored cycles](#motored-cycles-wall-heat-flux-and-loss-angle), the table of correlated cycles, the 12 CFR recordings that are not in the results table, and the ranges of the compression ratio for other windows and errors; these were calculated separately.
+
+Small excerpts of seven data sets are part of the test suite (`tests/test_43_measured_engine_data.py` to `tests/test_45_energy_balance.py`).

@@ -13,13 +13,17 @@ import argparse
 import csv
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
-import json
 from pathlib import Path
-import shutil
-import subprocess
 
 import numpy as np
-from open_engine_data import _get, _store  # pyrefly: ignore[missing-import]
+from open_data import (  # pyrefly: ignore[missing-import]
+    AUTOIGNITION,
+    DATA_MISSING,
+    HEAVY_DUTY,
+    ORIENTATION,
+    provide,
+    write_status,
+)
 import pandas as pd
 from scipy.integrate import solve_ivp
 from scipy.io import loadmat
@@ -41,14 +45,10 @@ from combusta import (
     orifice_mass_flow,
 )
 
-ORIENTATION, AUTOIGNITION = "mendeley_r7wfyb4bzt", "mendeley_vhkfgzmp4n"
+DATA_SETS = (ORIENTATION, AUTOIGNITION, HEAVY_DUTY)
 LOADS = (("Figure_5_n2000_IMEP6.csv", "Figure_6_n2000_IMEP6_indication.csv", 6),
          ("Figure_7_n2000_IMEP15.csv", "Figure_8_n2000_IMEP15_indication.csv", 15))
-FILES = {ORIENTATION: tuple(name for load in LOADS for name in load[:2]),
-         AUTOIGNITION: ("Figure_6_AFRvar_PCfueling.csv", "Figure_7_AFRvar_PCcombustion.csv", "Figure_9_AFRvar_MCoperation.csv",
-                        "Figure_8_PressureTraces_Methanol.csv", "Figure_8_PressureTraces_Diethoxymethane.csv")}
-HEAVY_DUTY = "4tu_9bcf4ce5"
-HEAVY_DUTY_API = "https://data.4tu.nl/v2/articles/9bcf4ce5-942d-4fd1-819d-3ede4baced6a"
+AUTOIGNITION_FILES = ("Figure_6_AFRvar_PCfueling.csv", "Figure_7_AFRvar_PCcombustion.csv", "Figure_9_AFRvar_MCoperation.csv")
 CYCLES_PER_HOUR = 2000.0 / 2.0 * 60.0
 ETHANOL = Fuel(name="ethanol", carbon_atoms=2.0, hydrogen_atoms=6.0, oxygen_atoms=1.0, lhv_j_per_kg=26.8e6)
 METHANOL = Fuel(name="methanol", carbon_atoms=1.0, hydrogen_atoms=4.0, oxygen_atoms=1.0, lhv_j_per_kg=19.9e6)
@@ -86,26 +86,6 @@ class Point:
     combustion_efficiency: float
     net_efficiency: float
     ca50: float
-
-
-def download(root: Path) -> None:
-    """Fetch the files of both data sets from Mendeley Data."""
-    for record, names in FILES.items():
-        (root / record).mkdir(parents=True, exist_ok=True)
-        for f in json.loads(_get(f"https://data.mendeley.com/public-api/datasets/{record.removeprefix('mendeley_')}"))["files"]:
-            if f["filename"] in names:
-                print(f"  {_store(root / record / f['filename'], f['content_details']['download_url'], 'sha256', f['content_details']['sha256_hash'])}")
-
-
-    folder = root / HEAVY_DUTY
-    folder.mkdir(parents=True, exist_ok=True)
-    for f in json.loads(_get(HEAVY_DUTY_API))["files"]:
-        print(f"  {_store(folder / f['name'], f['download_url'], 'md5', f['computed_md5'])}")
-        system_tar = Path("C:/Windows/System32/tar.exe")
-        tar = str(system_tar) if system_tar.is_file() else shutil.which("bsdtar")
-        if tar is None:
-            raise OSError(f"Install bsdtar (libarchive) or unpack {f['name']} into {folder}.")
-        subprocess.run([tar, "-xf", str(folder / f["name"]), "-C", str(folder)], check=True)
 
 
 def _table(path: Path, title: str) -> np.ndarray:
@@ -156,7 +136,7 @@ def autoignition_points(root: Path) -> tuple[list[Point], dict[str, tuple[np.nda
         theta, main, pre = _clean(data[:, 0], data[:, 1], pre)
         burning = np.abs(theta) < 40.0
         largest = float((pre - main)[burning].max()) / 1e5
-        combustion, fuelling, operation = (_table(folder / f, name.lower()) for f in FILES[AUTOIGNITION][1::-1] + FILES[AUTOIGNITION][2:3])
+        combustion, fuelling, operation = (_table(folder / AUTOIGNITION_FILES[k], name.lower()) for k in (1, 0, 2))
         i = int(np.argmin(np.abs(combustion[:, -2] - largest)))
         if abs(combustion[i, -2] - largest) > 1e-3:
             raise ValueError(f"{name}: no published point has the pressure difference {largest:.3f} bar.")
@@ -312,21 +292,32 @@ def main() -> int:
     parser.add_argument("--download", action="store_true", help="Download the data sets first (about 315 MB).")
     parser.add_argument("--out", type=Path, default=Path("open_energy_balance"), help="Output directory.")
     args = parser.parse_args()
-    if args.download:
-        download(args.data)
-    second, chambers = autoignition_points(args.data)
-    points = orientation_points(args.data) + second + heavy_duty_points(args.data)
-    with ProcessPoolExecutor() as pool:
-        table = pd.DataFrame(list(pool.map(energy_row, points)))
-    orifice = orifice_table(chambers)
+    missing = provide(args.data, DATA_SETS, download=args.download)
     args.out.mkdir(parents=True, exist_ok=True)
+    write_status(args.out / "data_sets.csv", DATA_SETS, missing)
+    points, chambers = {}, {}
+    if ORIENTATION not in missing:
+        points[ORIENTATION] = orientation_points(args.data)
+    if AUTOIGNITION not in missing:
+        points[AUTOIGNITION], chambers = autoignition_points(args.data)
+    if HEAVY_DUTY not in missing:
+        points[HEAVY_DUTY] = heavy_duty_points(args.data)
+    rows = [(name, point) for name, part in points.items() for point in part]
+    if not rows:
+        return DATA_MISSING
+    with ProcessPoolExecutor() as pool:
+        table = pd.DataFrame(list(pool.map(energy_row, [point for _, point in rows])))
+    table.insert(0, "data_set", [name for name, _ in rows])
     table.to_csv(args.out / "energy.csv", index=False)
-    orifice.to_csv(args.out / "orifice.csv", index=False)
-    plot(table, chambers, args.out / "open_energy_balance.png")
     with pd.option_context("display.width", 250, "display.max_columns", None):
-        print(table.drop(columns="series").to_string(index=False, float_format="{:.3g}".format))
-        print(orifice.to_string(index=False, float_format="{:.3g}".format))
-    return 0
+        print(table.drop(columns=["data_set", "series"]).to_string(index=False, float_format="{:.3g}".format))
+    if chambers:
+        orifice = orifice_table(chambers)
+        orifice.insert(0, "data_set", AUTOIGNITION)
+        orifice.to_csv(args.out / "orifice.csv", index=False)
+        print(orifice.drop(columns="data_set").to_string(index=False, float_format="{:.3g}".format))
+        plot(table, chambers, args.out / "open_energy_balance.png")
+    return DATA_MISSING if missing else 0
 
 
 if __name__ == "__main__":
