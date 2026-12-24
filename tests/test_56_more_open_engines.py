@@ -117,8 +117,8 @@ class TestPreChamberEngine:
         folder = DATA / "ufmg_prechamber"
         traces, published = pd.read_csv(folder / "pressure.csv"), pd.read_csv(folder / "published.csv").set_index("point")
         gross, net = _imep(traces["Crank Angle [deg]"].to_numpy(), traces[f"{point} [bar]"].to_numpy(), self.GEOMETRY)
-        row = published.loc[point]
-        return gross - float(row["imep_compression_expansion_bar"]), net - float(row["imep_net_bar"])
+        stated = published[["imep_compression_expansion_bar", "imep_net_bar"]].to_numpy(dtype=float)[published.index.get_loc(point)]
+        return gross - float(stated[0]), net - float(stated[1])
 
     @pytest.mark.parametrize("point", ["Original 7 bar 1", "Homogeneous 5 bar 1", "Stratified 4 bar 1"])
     def test_imep(self, point: str) -> None:

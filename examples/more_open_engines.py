@@ -165,8 +165,17 @@ def balance_table(loads: list[Load]) -> pd.DataFrame:
             "not explained [%]": 100 * (load.combustion_efficiency - loss["released"]),
             "standard uncertainty [%]": 100 * float(np.linalg.norm(changes)),
             "wall-loss factor that closes": (load.combustion_efficiency - without["released"]) / (loss["released"] - without["released"]),
-            "CA50 [deg]": loss["ca50"]})
-    return pd.DataFrame(rows)
+            "sensitivity [%]": 100 * (loss["released"] - without["released"]), "CA50 [deg]": loss["ca50"]})
+    table = pd.DataFrame(rows)
+    # Leave one load out: the least-squares factor of the other four loads predicts the fifth.
+    needed, sensitivity = (table[c].to_numpy(dtype=float) for c in ("wall-loss factor that closes", "sensitivity [%]"))
+    residuals = []
+    for i, load in enumerate(loads):
+        others = np.arange(len(loads)) != i
+        factor = float(np.average(needed[others], weights=sensitivity[others] ** 2))
+        residuals.append(100 * (load.combustion_efficiency - balance(load, WallHeatTransfer("hohenberg", multiplier=factor))["released"]))
+    table["residual with the factor of the other loads [%]"] = residuals
+    return table
 
 
 # ---------------------------------------------------------------------------- IMEP

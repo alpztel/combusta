@@ -88,6 +88,27 @@ The diesel pilot of the 41 TNO methanol points is analysed as a [blend](case-fil
 
 Limits: the wall temperature (450 K) and the residual gas (3 % of the fresh charge) are assumed. The combustion efficiency of the alcohol points depends on corrections. A flame ionization detector underrates unburned alcohol; for the TNO engine the response factor of its authors (0.63) is used. For ethanol only HC is published; the loss is taken as 1.92 times its energy, the ratio found in a [third data set](https://doi.org/10.5281/zenodo.10911963) of the same engine, which states both (1.88 to 1.97 at λ 1.6 to 1.8). Blow-by is not included. The RWTH pressure files do not name their operating point. It was identified from the intake pressure (ethanol) and from the published maximum pressure difference, which matches one point to four digits (methanol).
 
+### Does a calibrated wall loss predict other points?
+
+`combusta calibrate` closes the energy balance of the points it was fitted to ([Section 4](theory.md#4-wall-heat-transfer)). The test here is stricter: one factor on the Hohenberg correlation is fitted without a point, a load, a sweep, or a fuel, and then has to predict the energy balance of what was left out. The residual is the converted minus the released energy, in percent of the fuel energy.
+
+| Engine and fuel | Left out of the fit | Points | Factor of the fit | Residual | RMS | RMS uncalibrated |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| RWTH, ethanol | One point | 6 | 1.23–1.31 | −3.4 to +3.0 | 2.6 | 4.2 |
+| RWTH, ethanol | One of two loads | 6 | 1.10 and 1.41 | −4.7 to +4.9 | 4.2 | 4.2 |
+| RWTH, ethanol and methanol | One fuel | 8 | 1.24 and 1.27 | −2.5 to +2.8 | 1.9 | 4.1 |
+| TNO, diesel | One point | 5 | 1.66–1.88 | −5.3 to +8.0 | 5.0 | 11.1 |
+| TNO, methanol and diesel | One point | 41 | 0.78–0.80 | −3.7 to +3.4 | 1.5 | 2.4 |
+| TNO, methanol and diesel | One of four sweeps | 41 | 0.75–0.85 | −4.1 to +3.8 | 1.7 | 2.4 |
+| TNO, both fuel sets | One fuel set | 46 | 0.79 and 1.81 | −12.3 to +21.3 | 10.0 | 4.3 |
+
+- **For a single unused point, the factor is better than no calibration on average.** The RMS residual falls by 38 to 55 %, and 1.5 to 5.0 % of the fuel energy remain. Single points can get worse, such as two of the three ethanol points at 15 bar.
+- **One factor does not carry over to another load.** For diesel the residual falls steadily from +8.0 % at 2.8 bar to −5.3 % at 14.9 bar. With ethanol, the factor of the 6 bar points (1.41) is worse at 15 bar than the published constants (−4.7 to −3.2 % against +0.6 to +2.1 %), and the factor of the 15 bar points (1.10) removes only a quarter of the residual at 6 bar.
+- **It can be worse than no calibration for another fuel.** On the TNO engine, the factor of the diesel points (1.81) leaves −12.3 to −8.0 % open in the methanol points, and their factor (0.79) leaves +6.5 to +21.3 % open in the diesel points. The two fuels of the RWTH engine need similar factors, but there are only two methanol points, at one load.
+- **How significant the residuals are depends on the input errors.** If the assumed errors are common to all points, as for one transducer and one fuel meter, the residuals of all 11 ethanol and diesel points and of 16 of the 41 methanol/diesel points exceed twice their standard uncertainty when one point is left out. If they are independent from point to point, none does. The failure between the fuels of the TNO engine exceeds it in both cases, at all 46 points.
+
+The residual does not say what is wrong. A wall loss that depends differently on load and fuel than the correlation, or an error of the combustion efficiency of the alcohol points, which depends on the detector correction described above, gives the same picture. Many methanol/diesel points are neighbours in a sweep, so leaving out one of them is the easier test. Both engines ran at one speed; prediction at another speed was not tested.
+
 ### A third engine: six-cylinder diesel
 
 The Colorado State data state the fuel flow and the exhaust gas of a turbocharged six-cylinder engine over its load range. The pressure signals have no reference level, so it was set by a polytropic compression with an exponent of 1.35 between −100° and −30°. The air mass follows from the fuel flow and from λ, which was calculated from the ratio of O₂ to CO₂.
@@ -102,6 +123,7 @@ The Colorado State data state the fuel flow and the exhaust gas of a turbocharge
 
 - **The balance closes within the expanded uncertainty (k = 2) at all five loads**, also at low load, where that of the TNO engine does not. This is a weak test: the uncertainty is larger, mainly because of the assumed exponent (±0.02), the fuel flow (2 %, reported by the engine software and not by a flow meter), and the trapped mass (10 %). The data set states none of them.
 - **Heat is missing at every load, as with the other engines.** The uncalibrated Hohenberg loss would have to be 1.3 to 1.5 times larger. The TNO diesel needs 1.4 to 2.2 times.
+- **Here one factor does carry over between loads.** The factor fitted to four loads (1.36 to 1.47) leaves −2.7 to +2.0 % of the fuel energy open at the fifth (RMS 1.6 %, uncalibrated 4.3 %). The TNO diesel shows the opposite, so whether a calibration holds over the load range has to be tested for each engine.
 - The charge mass from fuel flow and λ and the pegged pressure give 319 to 363 K at −140°, which is plausible for a charge that is heated in the cylinder.
 
 ## Flow into the pre-chamber
@@ -195,4 +217,4 @@ python examples/open_energy_balance.py --data open_engine_data --download    # a
 python examples/more_open_engines.py --data open_engine_data --download      # about 15 MB
 ```
 
-The scripts check the checksums. The first repeats the comparison of IMEP, scatter, and burn angles and writes `results.csv` and its figure. The second repeats the energy balance and the pre-chamber flow. The third evaluates the six-cylinder diesel, the pre-chamber engine with ethanol and hydrogen, and the motored recordings. On Linux and macOS, unpacking the CNR and TNO archives needs `bsdtar`. Small excerpts of ten data sets are part of the test suite (`tests/test_43_measured_engine_data.py` to `tests/test_45_energy_balance.py`, and `tests/test_56_more_open_engines.py`).
+The scripts check the checksums. The first repeats the comparison of IMEP, scatter, and burn angles and writes `results.csv` and its figure. The second repeats the energy balance, the prediction of unused points, and the pre-chamber flow. The third evaluates the six-cylinder diesel, the pre-chamber engine with ethanol and hydrogen, and the motored recordings. On Linux and macOS, unpacking the CNR and TNO archives needs `bsdtar`. Small excerpts of ten data sets are part of the test suite (`tests/test_43_measured_engine_data.py` to `tests/test_45_energy_balance.py`, and `tests/test_56_more_open_engines.py`).

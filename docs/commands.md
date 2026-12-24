@@ -46,6 +46,12 @@ combusta matched open/*/ prechamber/*/ --mbt --out matched_mbt
 
 Wildcard patterns such as `open/*/` also work in PowerShell and `cmd`, which pass them on unexpanded: Combusta expands them itself. Metrics are interpolated within each sweep (no extrapolation); the MBT timing comes from a quadratic fit of gross IMEP around the sweep maximum, and its uncertainty is carried into every metric at MBT ([Section 9](theory.md#9-case-comparison)).
 
+For test-bench sweeps, `--measurement` adds the errors of the `[measurement]` and `[input_uncertainty]` tables, including the shift of CA50 or of the MBT timing that they cause. Name the errors that are the same in all configurations, for example those of one transducer that recorded all of them:
+
+```bash
+combusta matched open/*/ prechamber/*/ --ca50 8 --measurement --shared-errors tdc gain --out matched
+```
+
 ## Analyze a pre-chamber case
 
 A case file with a `[pre_chamber]` table (volume, orifices, discharge coefficient, and the pre-chamber pressure column) is analyzed as two volumes connected by the orifices ([Section 10](theory.md#10-pre-chamber-two-volume-analysis)):
@@ -144,4 +150,4 @@ Every case needs a `[wall_heat_transfer]` table with the correlation, the fuel m
 
 The report lists the factor and the residual of every point, the scatter of the factors, the share of each input in the uncertainty, and the load range. `wall_heat_transfer.toml` holds the table for your case files, with the origin of the factor; the command does not change the case files. A factor outside 0.5 to 2 is reported, and its table is written only with `--accept-implausible`.
 
-The factor absorbs every other error of the energy balance, such as blow-by or a wrong compression ratio. The report says if the compression line does not fit the compression ratio of a case; this check finds large errors only, and fewer of them without `ignition_timing_deg` ([Section 16](theory.md#16-compression-ratio-from-the-compression-stroke)). Do not use it outside the load range and for other fuels than those of its data. The method has been verified on manufactured cycles, not yet on measured engines.
+The factor absorbs every other error of the energy balance, such as blow-by or a wrong compression ratio. The report says if the compression line does not fit the compression ratio of a case; this check finds large errors only, and fewer of them without `ignition_timing_deg` ([Section 16](theory.md#16-compression-ratio-from-the-compression-stroke)). Do not use it outside the load range and for other fuels than those of its data. On [two measured engines](validation.md#does-a-calibrated-wall-loss-predict-other-points), a factor from another load or another fuel could be worse than none. Fit the factor to several loads that enclose the ones you analyze.
