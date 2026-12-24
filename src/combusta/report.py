@@ -60,6 +60,7 @@ from combusta.measurement import (
     measurement_contributions,
     pressure_measurement_uncertainty,
 )
+from combusta.knock import KnockStatistics, analyze_knock
 from combusta.multicycle import (
     DEFAULT_EXPONENT_BOUNDS,
     CovConvergence,
@@ -1358,6 +1359,8 @@ class MultiCycleReport:
         Written files.
     warnings : tuple[str, ...]
         Data checks that failed.
+    knock : KnockStatistics | None
+        Knock statistics, if a band was given.
     """
 
     case: LoadedCase
@@ -1369,6 +1372,7 @@ class MultiCycleReport:
     cycles_path: Path
     figure_path: Path
     warnings: tuple[str, ...]
+    knock: KnockStatistics | None = None
 
 
 def _multicycle_checks(loaded: LoadedCase, result: MultiCycleResult) -> list[str]:
@@ -1395,6 +1399,8 @@ def write_multicycle_report(
     misfire_fraction: float | None = None,
     partial_burn_fraction: float | None = None,
     cov_tolerance: float = 0.03,
+    knock_band_hz: tuple[float, float] | Literal["auto"] | None = None,
+    knock_threshold_pa: float | None = None,
     figure: bool = True,
     figure_format: FigureFormat = "png",
     combustion_window_deg: tuple[float, float] = (-40.0, 90.0),
@@ -1407,12 +1413,16 @@ def write_multicycle_report(
     The cycles are pegged as the ``[pegging]`` table of the case file states. Both thresholds of
     :func:`combusta.multicycle.analyze_cycles` are needed for a classification and have no
     default. ``cov_tolerance`` is the band of :func:`combusta.multicycle.cov_convergence`.
+    With ``knock_band_hz`` the report also contains the knock statistics of :func:`combusta.knock.analyze_knock` in
+    the combustion window; ``knock_threshold_pa`` is the MAPO above which a cycle counts as knocking.
     Writes ``multicycle_report.md``, ``multicycle_statistics.csv`` (one row per metric),
     ``multicycle_cycles.csv`` (one row per cycle), and ``multicycle.png`` (or ``.pdf`` / ``.svg``).
     """
     from combusta import __version__
 
     figure_name = figure_file_name(MULTICYCLE_FIGURE_FILE, figure_format)
+    if knock_threshold_pa is not None and knock_band_hz is None:
+        raise ValueError("A knock threshold needs a knock band: give its limits or \"auto\".")
     loaded = load_case(case_path)
     if loaded.pegging is None:
         raise ValueError(f"{loaded.case.name}: the case holds one cycle; a multi-cycle analysis needs trace format "
@@ -1426,6 +1436,11 @@ def write_multicycle_report(
     defined = trace.n_cycles >= 3 and result.statistics["imep_gross"].mean > 0.0 and result.statistics["imep_gross"].std > 0.0
     convergence = cov_convergence(imep, tolerance=cov_tolerance) if defined else None
     warnings = _data_checks([loaded], set(result.values), significance_test=False) + _multicycle_checks(loaded, result)
+    knock = None
+    if knock_band_hz is not None:
+        knock = analyze_knock(loaded.case, trace, band_hz=knock_band_hz, threshold_pa=knock_threshold_pa,
+                              window_deg=combustion_window_deg)
+        warnings += [f"Knock: {note}" for note in knock.notes]
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -1462,6 +1477,8 @@ def write_multicycle_report(
             numbers = result.cycles_in(cycle_class)  # type: ignore[arg-type]
             lines.append(f"- {name}: " + (f"cycles {', '.join(map(str, numbers))}." if numbers else "none."))
         lines += ["", "Abnormal cycles are part of the statistics above.", ""]
+    if knock is not None:
+        lines += ["## Knock", "", knock.to_markdown(), ""]
     lines += ["## Convergence of the COV of gross IMEP", ""]
     if convergence is None:
         lines += ["Not evaluated: it needs at least three cycles, a positive mean IMEP, and a scatter.", ""]
@@ -1476,6 +1493,8 @@ def write_multicycle_report(
                 "cov_tolerance": cov_tolerance, "combustion_window_deg": combustion_window_deg,
                 "gross_window_deg": gross_window_deg, "revolutions_per_cycle": revolutions_per_cycle,
                 "variable_composition": variable_composition}
+    if knock is not None:
+        settings |= {"knock_band_hz": knock_band_hz, "knock_threshold_pa": knock_threshold_pa}
     lines += ["## Analysis settings", "", *(f"- `{k}` = `{v}`" for k, v in settings.items()), ""]
     lines += ["## Analysis notes", "", *(f"- {n}" for n in result.mean_cycle.notes), ""]
     if figure:
@@ -1487,10 +1506,14 @@ def write_multicycle_report(
     result.statistics_dataframe().to_csv(statistics_path, index=False)
     table = result.cycles_dataframe()
     table.insert(1, "pegging_offset_pa", offsets)
+    if knock is not None:
+        table["mapo_pa"] = knock.mapo_pa
+        if knock.ringing_intensity_w_m2 is not None:
+            table["ringing_intensity_w_m2"] = knock.ringing_intensity_w_m2
     table.to_csv(cycles_path, index=False)
     return MultiCycleReport(case=loaded, result=result, convergence=convergence, markdown=markdown,
                             report_path=report_path, statistics_path=statistics_path, cycles_path=cycles_path,
-                            figure_path=figure_path, warnings=tuple(warnings))
+                            figure_path=figure_path, warnings=tuple(warnings), knock=knock)
 
 
 CALIBRATION_REPORT_FILE: Final[str] = "calibration_report.md"

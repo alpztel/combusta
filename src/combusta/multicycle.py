@@ -117,6 +117,7 @@ from combusta.case import CycleTrace, EngineCase
 from combusta.compare import (
     METRIC_SPECS,
     CycleMetrics,
+    MetricSpec,
     compute_cycle_metrics,
     metric_spec,
     with_compression_check,
@@ -678,9 +679,14 @@ def cycle_statistics(key: str, values: ArrayLike) -> CycleStatistics:
     )
 
 
-def sequence_notes(statistics: Mapping[str, CycleStatistics], cycle_numbers: tuple[int, ...]) -> list[str]:
-    """What the order of the cycles says about their means: correlation, changes, and too few effective cycles."""
-    label = {k: metric_spec(k).label for k in statistics}
+def sequence_notes(statistics: Mapping[str, CycleStatistics], cycle_numbers: tuple[int, ...],
+                   specs: Mapping[str, MetricSpec] | None = None) -> list[str]:
+    """What the order of the cycles says about their means: correlation, changes, and too few effective cycles.
+
+    ``specs`` holds the label and unit of quantities that are no cycle metric.
+    """
+    known = {k: (specs or {}).get(k) or metric_spec(k) for k in statistics}
+    label = {k: spec.label for k, spec in known.items()}
     notes = []
     correlated = [f"{label[k]} (r1 = {st.lag1_autocorrelation:.2f}, {st.u_mean / st.u_mean_type_a:.2g} times s/√n)"
                   for k, st in statistics.items() if st.correlated]
@@ -690,7 +696,7 @@ def sequence_notes(statistics: Mapping[str, CycleStatistics], cycle_numbers: tup
     changes = []
     for k, st in statistics.items():
         if st.trend.significant:
-            spec = metric_spec(k)
+            spec = known[k]
             change = f"{st.trend.change * spec.si_to_display:+.3g} {spec.display_unit}"
             changes.append(f"{label[k]} ({change} over the recording)" if st.trend.kind == "drift" else
                            f"{label[k]} ({change} from cycle {cycle_numbers[st.trend.split]} on)")
