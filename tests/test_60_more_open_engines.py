@@ -121,6 +121,15 @@ class TestMarineGasEngine:
         for column in ("wall-loss factor that closes", "published Woschni factor"):
             assert table.loc[["Load_100", "Load_200", "Load_300", "Load_400", "Load_432"], column].is_monotonic_decreasing
 
+    def test_error_of_the_gas_flow_changes_the_charge(self, marine, gas_engine) -> None:
+        """The charge mass is proportional to the gas flow: 3 % more gas is 3 % more fuel energy and 3 % more charge."""
+        points, traces, _ = gas_engine
+        theta, pressure = traces.index.to_numpy(dtype=np.float64), traces["Load_200"].to_numpy(dtype=np.float64) * 1e5
+        nominal, more, heavier = (marine.balance(points.loc["Load_200"], theta, pressure, None, **v)["released"]
+                                  for v in ({}, {"fuel": 1.03}, {"mass": 1.03}))
+        assert heavier < 0.998 * nominal
+        assert more == pytest.approx(heavier / 1.03, rel=1e-9)
+
     def test_flows_disagree(self, gas_engine) -> None:
         """The air meter reads more air than gas flow and exhaust gas give; the documentation states this caveat."""
         assert gas_engine[2]["measured air / air from gas flow and O2"].between(1.04, 1.15).all()

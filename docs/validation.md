@@ -122,11 +122,11 @@ The Colorado State data state the fuel flow and the exhaust gas of a turbocharge
 
 | Load | Gross IMEP | λ | Combustion efficiency | Heat release without wall loss | With Hohenberg | Not explained | Standard uncertainty |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 12 % | 2.7 bar | 4.4 | 99.2 % | 81.8 % | 95.4 % | 3.7 % | 4.9 % |
-| 25 % | 4.3 bar | 3.2 | 99.6 % | 82.5 % | 93.5 % | 6.0 % | 4.0 % |
-| 50 % | 7.5 bar | 2.4 | 99.8 % | 86.1 % | 95.3 % | 4.5 % | 3.5 % |
-| 75 % | 10.8 bar | 2.0 | 99.9 % | 87.2 % | 96.2 % | 3.6 % | 3.4 % |
-| 100 % | 14.4 bar | 1.9 | 99.8 % | 88.1 % | 96.5 % | 3.3 % | 3.4 % |
+| 12 % | 2.7 bar | 4.4 | 99.2 % | 81.8 % | 95.4 % | 3.7 % | 5.1 % |
+| 25 % | 4.3 bar | 3.2 | 99.6 % | 82.5 % | 93.5 % | 6.0 % | 4.2 % |
+| 50 % | 7.5 bar | 2.4 | 99.8 % | 86.1 % | 95.3 % | 4.5 % | 3.7 % |
+| 75 % | 10.8 bar | 2.0 | 99.9 % | 87.2 % | 96.2 % | 3.6 % | 3.7 % |
+| 100 % | 14.4 bar | 1.9 | 99.8 % | 88.1 % | 96.5 % | 3.3 % | 3.6 % |
 
 - **The balance closes within the expanded uncertainty (k = 2) at all five loads**, also at low load, where that of the TNO engine does not. This is a weak test: the uncertainty is larger, mainly because of the assumed exponent (±0.02), the fuel flow (2 %, reported by the engine software and not by a flow meter), and the trapped mass (10 %). The data set states none of them.
 - **Heat is missing at every load, as with the other engines.** The uncalibrated Hohenberg loss would have to be 1.3 to 1.5 times larger. The TNO diesel needs 1.4 to 2.2 times.
@@ -144,7 +144,7 @@ The Delft data hold 26 operating points of a lean-burn spark-ignition engine, an
 | Spark-timing sweep, 6 | 6.8 bar | 1.53 to 1.55 | +0.3 to +0.6 % | 1.03 to 1.05 |
 | Intake-temperature sweep, 7 | 6.8 bar | 1.51 to 1.61 | +0.2 to +0.7 % | 1.02 to 1.07 |
 
-- **The balance closes within its standard uncertainty at all 26 points**, with the published constants of the Hohenberg correlation. The root mean square of the residuals is 1.2 % of the fuel energy; the standard uncertainty is 4.3 to 5.3 %. The points of the last two sweeps hardly differ from each other and are not independent tests.
+- **The balance closes within its standard uncertainty at all 26 points**, with the published constants of the Hohenberg correlation. The root mean square of the residuals is 1.2 % of the fuel energy; the standard uncertainty is 4.7 to 5.6 %, including the effect of an error of the gas flow on the charge mass. The points of the last two sweeps hardly differ from each other and are not independent tests.
 - **The agreement is partly luck.** The intake air meter reads 5 to 15 % more air than follows from gas flow and exhaust O₂, and the charge mass from these two gives 415 to 460 K at intake valve closing, where the article states 378 to 392 K for the intake-temperature sweep. Both would fit a gas flow that is about 10 % larger. In that case 8 to 13 % of the fuel energy would be missing in the load sweep, and the wall loss would need a factor of 2.0 to 2.3. The article reports difficulties with the air meter and also uses the exhaust O₂ for λ.
 - **The reference state of the gas flow is not stated.** Normal cubic metres (0 °C) were assumed. With them, the published brake efficiencies correspond to generator efficiencies of 0.92 to 0.97; with a reference of 25 °C these would have to be 1.00 to 1.06.
 - **One factor does not carry over between loads.** The factor of the other loads leaves −3.1 to +4.1 % of the fuel energy open (RMS 2.6 %), more than no calibration (2.0 %). The published factors for the Woschni correlation also fall with load, from 1.76 to 1.49 times the original constant. The published factors are larger throughout; the article puts the wall loss at 16.0 to 16.7 % (± 2.1 %) of the fuel energy in the intake-temperature sweep, against 11 % with the Hohenberg correlation here.

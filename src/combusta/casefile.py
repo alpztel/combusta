@@ -380,11 +380,12 @@ def load_case(path: str | Path) -> LoadedCase:
         del op_table["trapped_mass_kg"]
     operating_point = _build(
         OperatingPoint, _numbers(op_table, f"{where} [operating_point]"),
-        f"{where} [operating_point]", fuel=fuel,
+        f"{where} [operating_point]", fuel=fuel, trapped_mass_flow_ratio=None,
     )
     try:
         if from_flows:
-            operating_point = replace(operating_point, trapped_mass_kg=operating_point.trapped_mass_from_flows())
+            operating_point = replace(operating_point, trapped_mass_kg=operating_point.trapped_mass_from_flows(),
+                                      trapped_mass_flow_ratio=1.0)
         if injection is not None:
             operating_point = replace(operating_point, direct_injection=injection)
     except ValueError as exc:

@@ -209,7 +209,7 @@ Over several points, one common factor minimizes the sum of the squared residual
 C = \sum_i w_i\,C_i, \qquad w_i = \frac{s_i^2}{\sum_j s_j^2}, \qquad s_i = \frac{1}{E_i}\frac{\partial Q_{g,i}}{\partial C}
 ```
 
-An input error that changes the converted fuel energy by $`\delta_E`$ and the heat release at a fixed factor by $`\delta_Q`$ changes the factor by $`c = (\delta_E - \delta_Q)/(\partial Q_g/\partial C)`$ (JCGM 100:2008, Sec. 5). Fuel mass, combustion efficiency, trapped mass, pressure level, gain, TDC position, and wall temperature are propagated. An error shared by all points, such as the gain of one transducer, does not average out:
+An input error that changes the converted fuel energy by $`\delta_E`$ and the heat release at a fixed factor by $`\delta_Q`$ changes the factor by $`c = (\delta_E - \delta_Q)/(\partial Q_g/\partial C)`$ (JCGM 100:2008, Sec. 5). Fuel mass, combustion efficiency, trapped mass, pressure level, gain, TDC position, and wall temperature are propagated. A trapped mass that was computed from the flows is proportional to the fuel mass, so an error of the fuel mass then has both parts, $`\delta_E`$ and $`\delta_Q`$; in two reference cycles this makes its contribution 1.3 times as large as with a stated trapped mass. An error shared by all points, such as the gain of one transducer, does not average out:
 
 ```math
 u^2(C) = \sum_{k\,\mathrm{shared}} \Big(\sum_i w_i c_{i,k}\Big)^2 + \sum_{k\,\mathrm{independent}} \sum_i (w_i c_{i,k})^2
@@ -405,7 +405,10 @@ with independent, normally distributed TDC phasing error $`\delta_\theta`$, gain
 | Compression ratio | +0.2 | −0.2 % | +0.35° | +0.92° |
 | Trapped mass | +5 % | −1.7 % | +0.04° | +0.10° |
 | Wall temperature | +50 K | −0.8 % | −0.02° | −0.15° |
-| $`\lambda`$ | +5 % | +0.4 % | +0.01° | +0.08° |
+| $`\lambda`$, trapped mass stated | +5 % | +0.4 % | +0.01° | +0.08° |
+| $`\lambda`$, trapped mass from the flows | +5 % | −1.4 % | +0.04° | +0.18° |
+
+A trapped mass that was computed from the flows (`trapped_mass_kg = "from_flows"`) is a function of $`\lambda`$ and the fuel mass, $`m = m_f\,[1 + \lambda (A/F)_s (1 + \omega)]/[(1 - y_\mathrm{EGR})(1 - y_\mathrm{res})]`$, and is computed again for every error of $`\lambda`$. The sensitivity to $`\lambda`$ is then the sum of the direct one and the one through the mass (JCGM 100:2008, Sec. 5.1.3), which here have opposite signs. The uncertainty of the trapped mass stands for all other errors in it.
 
 The inputs count as independent of each other (JCGM 100:2008, Sec. 5.1). A factor on the wall loss that was calibrated with the same trapped mass and wall temperature (Section 4) is not: in this cycle, independent treatment of a 3 % trapped-mass error gave an uncertainty of the heat release of 13 J where the calibration removes the error, and an uncertainty of CA50 and CA90 that was 19 % and 16 % too small. The pegging of a recording with a polytropic exponent uses $`r_c`$ and is not repeated; for $`r_c + 0.2`$ this changed the level by less than 1 kPa and the effect on CA50 and CA90 by up to 8 %, but the effect on the heat release from −0.2 % to between −0.1 % and −0.3 %.
 

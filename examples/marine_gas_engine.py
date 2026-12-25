@@ -194,13 +194,16 @@ def pegged(theta: NDArray[np.float64], pressure: NDArray[np.float64], intake: fl
 
 def balance(row: pd.Series, theta: NDArray[np.float64], pressure: NDArray[np.float64], model: WallHeatTransfer | None, *,
             fuel: float = 1.0, mass: float = 1.0, gain: float = 1.0, level: float = 0.0, tdc: float = 0.0, wall: float = 0.0) -> dict[str, float]:
-    """Heat release and wall loss of the mean cylinder as fractions of the fuel energy."""
+    """Heat release and wall loss of the mean cylinder as fractions of the fuel energy.
+
+    The charge follows from the gas flow and λ, so an error of the gas flow changes both.
+    """
     state, start = flows(row), -row["spark timing [deg BTDC]"]
     energy = fuel * state["energy"]
     case = EngineCase(
         name=str(row.name), source="test_bench", geometry=geometry(), wall_heat_transfer=model,
         operating_point=OperatingPoint(
-            rpm=SPEED, fuel=HYDROCARBONS, lambda_air=state["lambda"], trapped_mass_kg=mass * state["charge"],
+            rpm=SPEED, fuel=HYDROCARBONS, lambda_air=state["lambda"], trapped_mass_kg=fuel * mass * state["charge"],
             fuel_mass_per_cycle_kg=energy / HYDROCARBONS.lhv_j_per_kg, residual_mass_fraction=RESIDUAL / (1.0 + RESIDUAL),
             wall_temperature_k=450.0 + wall, ignition_timing_deg=start, intake_valve_closing_deg=IVC, exhaust_valve_opening_deg=EVO),
         trace=CycleTrace(theta + tdc, pegged(theta, pressure * gain, row["intake pressure [mbar]"] * 100.0) + level))
