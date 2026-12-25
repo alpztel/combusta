@@ -101,6 +101,8 @@ def test_roadmap_and_readme_list_the_same_issues() -> None:
     roadmap = (ROOT / "docs" / "roadmap.md").read_text(encoding="utf-8")
     planned = roadmap[:roadmap.index("## Candidates")]
     assert issues(section) == issues(planned) and issues(planned)
+    still_open = issues("".join(row for row in section.splitlines(keepends=True) if row.startswith("| Open")))
+    assert still_open == issues(planned[planned.index("### Open"):planned.index("### Finished")])
 
 
 def test_logo_files_come_from_the_generator() -> None:
