@@ -118,6 +118,8 @@ Recirculated and residual gas are burned gas of the same fuel and λ ([Section 2
 
 `trapped_mass_kg = "from_flows"` computes the trapped mass from fuel mass, λ, humidity, and both fractions. It requires `residual_mass_fraction`, if only as 0, and assumes that all fresh air stays in the cylinder. Without that value, the trapped mass is the number you give, and the fractions change only the composition.
 
+The computed mass keeps its connection to these inputs. Where an uncertainty changes λ or, in `combusta calibrate`, the fuel mass, the trapped mass changes with it. From Python, change such an operating point with `OperatingPoint.with_inputs`; `dataclasses.replace` refuses to change an input and keep the old mass.
+
 #### Direct injection of gaseous fuel
 
 ```toml
@@ -346,8 +348,8 @@ Standard uncertainties of the inputs that the heat-release analysis needs beside
 | `compression_ratio` | – | Uncertainty of the compression ratio (0.2 for 12 ± 0.2) |
 | `wall_heat_loss_relative` | – | Relative uncertainty of the wall heat loss: of the multiplier in `[wall_heat_transfer]`, or of the traced loss (0.3 = 30 %) |
 | `wall_temperature_k` | K | Uncertainty of the wall temperature; needs a wall heat-transfer correlation |
-| `trapped_mass_relative` | – | Relative uncertainty of the trapped mass |
-| `lambda_air_relative` | – | Relative uncertainty of $`\lambda`$ in the gas properties |
+| `trapped_mass_relative` | – | Relative uncertainty of the trapped mass; with `"from_flows"`, without the part that comes from $`\lambda`$ |
+| `lambda_air_relative` | – | Relative uncertainty of $`\lambda`$: in the gas properties and, with `trapped_mass_kg = "from_flows"`, in the trapped mass |
 
 ```toml
 [input_uncertainty]
@@ -358,7 +360,7 @@ trapped_mass_relative = 0.03
 lambda_air_relative = 0.02
 ```
 
-The values are illustrative. Relative uncertainties must be below 0.5, and an uncertainty of an input that the case does not have is an error. They change CA10, CA50, CA90, the combustion duration, the heat release, and the wall heat loss; peak pressure, IMEP, and efficiency do not depend on these inputs ([Section 8](theory.md#8-validation-asme-vv-20)). `combusta calibrate` gives the uncertainty of a calibrated multiplier. The effect of $`\lambda`$ on emissions converted from ppm is not included; it belongs in `[experiment.systematic_uncertainty]`, as does the uncertainty of the fuel mass.
+The values are illustrative. Relative uncertainties must be below 0.5, and an uncertainty of an input that the case does not have is an error. They change CA10, CA50, CA90, the combustion duration, the heat release, and the wall heat loss; peak pressure, IMEP, and efficiency do not depend on these inputs ([Section 8](theory.md#8-validation-asme-vv-20)). `combusta calibrate` gives the uncertainty of a calibrated multiplier. With `trapped_mass_kg = "from_flows"`, a relative error of the fuel mass is one of the trapped mass: include it in `trapped_mass_relative` for these commands, but leave it out for `calibrate`, which has its own option for the fuel mass. The effect of $`\lambda`$ on emissions converted from ppm is not included; it belongs in `[experiment.systematic_uncertainty]`, as does the uncertainty of the fuel mass.
 
 ### `[experiment]`
 

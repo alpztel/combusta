@@ -405,7 +405,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_m.add_argument("--wall-temperature-uncertainty", type=float, metavar="K",
                      help="Standard uncertainty of the wall temperature [K].")
     p_m.add_argument("--trapped-mass-uncertainty", type=float, metavar="U",
-                     help="Relative standard uncertainty of the trapped mass [-].")
+                     help="Relative standard uncertainty of the trapped mass [-]; for a mass from the flows, without the part from lambda.")
     p_m.add_argument("--lambda-uncertainty", type=float, metavar="U",
                      help="Relative standard uncertainty of the air-excess ratio [-].")
     p_m.add_argument("--samples", type=int, default=500, help="Monte Carlo trials (0 = linear only).")
@@ -485,7 +485,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_k.add_argument("--fuel-mass-uncertainty", type=float, default=0.0, metavar="U",
                      help="Relative standard uncertainty of the fuel mass [-].")
     p_k.add_argument("--trapped-mass-uncertainty", type=float, default=0.0, metavar="U",
-                     help="Relative standard uncertainty of the trapped mass [-].")
+                     help="Relative standard uncertainty of the trapped mass [-]; for a mass from the flows, without the part from the fuel mass.")
     p_k.add_argument("--combustion-efficiency-uncertainty", type=float, default=0.0, metavar="U",
                      help="Absolute standard uncertainty of the combustion efficiency [-].")
     p_k.add_argument("--wall-temperature-uncertainty", type=float, default=0.0, metavar="K",

@@ -14,8 +14,9 @@ as engineering results.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
-from typing import Literal, TypeAlias
+from dataclasses import dataclass, field, replace
+import math
+from typing import Any, Final, Literal, TypeAlias
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -30,6 +31,8 @@ from combusta.thermo.nasa_polynomials import GAS_TEMPERATURE_RANGE_K, NASAGasMix
 
 FloatArray: TypeAlias = NDArray[np.float64]
 CaseSource: TypeAlias = Literal["cfd", "test_bench", "model_1d", "synthetic"]
+
+_FLOW_MASS_TOLERANCE: Final[float] = 1e-9  # relative, for rounding only
 
 
 def _optional_positive(value: float | None, name: str) -> None:
@@ -159,6 +162,12 @@ class OperatingPoint:
         Injection of the gaseous fuel into the closed cylinder. ``None`` treats the charge as
         premixed; for liquid fuels, ``docs/theory.md``, Section 3, states what that costs.
         ``trapped_mass_kg`` includes the injected fuel in both cases.
+    trapped_mass_flow_ratio : float | None
+        Trapped mass divided by :meth:`trapped_mass_from_flows` [-], for a trapped mass that was
+        computed from the flows (1 as computed). It then follows the fuel mass, $\\lambda$, and the
+        composition: change those with :meth:`with_inputs`. A trapped mass that does not agree with
+        them is refused, so ``dataclasses.replace`` cannot leave an outdated one behind. ``None``
+        is a trapped mass that was stated, which depends on nothing else.
     """
 
     rpm: float
@@ -176,6 +185,7 @@ class OperatingPoint:
     residual_mass_fraction: float | None = None
     intake_humidity_kg_per_kg: float | None = None
     direct_injection: DirectInjection | None = None
+    trapped_mass_flow_ratio: float | None = None
 
     def __post_init__(self) -> None:
         if not np.isfinite(self.rpm) or self.rpm <= 0.0:
@@ -210,6 +220,29 @@ class OperatingPoint:
                     "(docs/theory.md, Section 3).")
             if self.lambda_air is None or self.trapped_mass_kg is None:
                 raise ValueError("direct_injection needs lambda_air and trapped_mass_kg.")
+        if self.trapped_mass_flow_ratio is not None:
+            _optional_positive(self.trapped_mass_flow_ratio, "trapped_mass_flow_ratio")
+            expected = self.trapped_mass_flow_ratio * self.trapped_mass_from_flows()
+            if self.trapped_mass_kg is None or not math.isclose(self.trapped_mass_kg, expected, rel_tol=_FLOW_MASS_TOLERANCE):
+                raise ValueError(
+                    f"The trapped mass comes from the flows, which give {expected:.6g} kg, but trapped_mass_kg is "
+                    f"{self.trapped_mass_kg}. Change the inputs with OperatingPoint.with_inputs, which computes it again.")
+
+    def with_inputs(self, **changes: Any) -> OperatingPoint:
+        """Copy with other values of some fields and with every value that follows from them.
+
+        A trapped mass from the flows is computed again with the same ``trapped_mass_flow_ratio``.
+        A new ``trapped_mass_kg`` of such a point changes that ratio, so that the mass still follows
+        later changes of the flows. Without a ratio this is ``dataclasses.replace``.
+        """
+        if self.trapped_mass_flow_ratio is None or "trapped_mass_flow_ratio" in changes:
+            return replace(self, **changes)
+        changed = replace(self, trapped_mass_flow_ratio=None, **changes)
+        if changed.trapped_mass_kg is None:
+            return changed
+        flows = changed.trapped_mass_from_flows()
+        ratio = changed.trapped_mass_kg / flows if "trapped_mass_kg" in changes else self.trapped_mass_flow_ratio
+        return replace(changed, trapped_mass_kg=ratio * flows, trapped_mass_flow_ratio=ratio)
 
     @property
     def burned_gas_mass_fraction(self) -> float:

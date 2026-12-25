@@ -470,6 +470,8 @@ def pressure_measurement_uncertainty(
         plus, minus = (run(varied=perturb_input(case, name, change)) for change in (u, below))
         for k in input_keys:
             signed[k][name] = (plus[k] - minus[k]) * u / (u - below)
+        if name == "lambda_air" and case.operating_point.trapped_mass_flow_ratio is not None:
+            notes.append("Air-excess ratio: the trapped mass was computed from the flows and changes with it.")
         if below > -u:
             notes.append("Air-excess ratio: rich mixtures of this fuel are not supported, so the sensitivity comes from "
                          "lambda >= 1, and Monte Carlo draws below 1 are evaluated at 1.")

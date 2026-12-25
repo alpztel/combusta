@@ -18,10 +18,14 @@ compression-ratio error adds a constant to the volume, which leaves $\\oint p\\,
 same trapped mass and wall temperature (:mod:`combusta.calibration`) is correlated with them, which
 the propagation does not see. Whatever happened before the analysis is not repeated with the
 changed input: the pegging of a recording with a polytropic exponent uses the compression ratio, and
-the conversion of emissions from ppm uses $\\lambda$. A trapped mass from the flows
-(``trapped_mass_kg = "from_flows"``) keeps its value when $\\lambda$ is changed. The recirculated and
-residual gas, the humidity, and the direct injection have no uncertainty here. The uncertainty of the
-fuel mass belongs to the systematic uncertainty of the metrics that need it.
+the conversion of emissions from ppm uses $\\lambda$. The recirculated and residual gas, the humidity,
+and the direct injection have no uncertainty here. The uncertainty of the fuel mass belongs to the
+systematic uncertainty of the metrics that need it.
+
+**Trapped mass from the flows** (``trapped_mass_kg = "from_flows"``). It follows $\\lambda$: an error of
+$\\lambda$ acts on the gas properties and on the trapped mass. The uncertainty of the trapped mass is
+then that of everything else in it: fresh charge that was lost, recirculated and residual gas, and
+the fuel mass, whose relative error is one of the trapped mass.
 """
 
 from __future__ import annotations
@@ -77,9 +81,11 @@ class AnalysisInputUncertainty:
     wall_temperature_k : float | None
         Uncertainty of the wall temperature of the correlation [K].
     trapped_mass_relative : float | None
-        Relative uncertainty of the trapped mass [-].
+        Relative uncertainty of the trapped mass [-]; for a mass from the flows, the part that does
+        not come from $\\lambda$.
     lambda_air_relative : float | None
-        Relative uncertainty of the air-excess ratio [-], which sets the gas properties.
+        Relative uncertainty of the air-excess ratio [-], which sets the gas properties and a
+        trapped mass from the flows.
     """
 
     compression_ratio: float | None = None
@@ -135,7 +141,10 @@ def _why_unused(source: InputSource, case: EngineCase) -> str | None:
 def unstated_inputs(case: EngineCase, inputs: AnalysisInputUncertainty | None) -> list[str]:
     """Names of the inputs that the analysis of ``case`` uses and whose uncertainty was not stated."""
     stated = {} if inputs is None else inputs.stated()
-    return [label for source, label in INPUT_SOURCE_LABELS.items()
+    labels = dict(INPUT_SOURCE_LABELS)
+    if case.operating_point.trapped_mass_flow_ratio is not None:
+        labels["trapped_mass"] = "Trapped mass from the flows (fuel mass, lost charge, and residual gas in it)"
+    return [label for source, label in labels.items()
             if source not in stated and _why_unused(cast("InputSource", source), case) is None]
 
 
@@ -165,7 +174,8 @@ def perturb_input(case: EngineCase, source: InputSource, change: float) -> Engin
 
     ``change`` is absolute for the compression ratio [-] and the wall temperature [K], and relative
     for the other inputs [-]. A traced volume is shifted by the change of the clearance volume
-    $V_c = V_d / (r_c - 1)$, as the slider-crank volume is.
+    $V_c = V_d / (r_c - 1)$, as the slider-crank volume is. A trapped mass from the flows follows
+    $\\lambda$ (:meth:`combusta.case.OperatingPoint.with_inputs`).
     """
     op, trace, geometry = case.operating_point, case.trace, case.geometry
     if source == "compression_ratio":
@@ -179,7 +189,7 @@ def perturb_input(case: EngineCase, source: InputSource, change: float) -> Engin
         raise ValueError(f"{INPUT_SOURCE_LABELS[source]}: {reason}.")
     if source == "wall_temperature":
         assert op.wall_temperature_k is not None
-        return replace(case, operating_point=replace(op, wall_temperature_k=op.wall_temperature_k + change))
+        return replace(case, operating_point=op.with_inputs(wall_temperature_k=op.wall_temperature_k + change))
     factor = 1.0 + change
     if factor <= 0.0:
         raise PhysicalBoundsError(f"{INPUT_SOURCE_LABELS[source]}: a relative change of {change:g} leaves no positive value.")
@@ -191,6 +201,6 @@ def perturb_input(case: EngineCase, source: InputSource, change: float) -> Engin
         return replace(case, wall_heat_transfer=replace(model, multiplier=factor * model.multiplier))
     if source == "trapped_mass":
         assert op.trapped_mass_kg is not None
-        return replace(case, operating_point=replace(op, trapped_mass_kg=factor * op.trapped_mass_kg))
+        return replace(case, operating_point=op.with_inputs(trapped_mass_kg=factor * op.trapped_mass_kg))
     assert op.lambda_air is not None
-    return replace(case, operating_point=replace(op, lambda_air=factor * op.lambda_air))
+    return replace(case, operating_point=op.with_inputs(lambda_air=factor * op.lambda_air))

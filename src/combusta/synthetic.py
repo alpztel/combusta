@@ -32,6 +32,7 @@ from scipy.integrate import solve_ivp, trapezoid
 from scipy.optimize import root_scalar
 
 from combusta.case import CycleTrace, EngineCase, OperatingPoint
+from combusta.casefile import TRAPPED_MASS_FROM_FLOWS
 from combusta.exceptions import PhysicalBoundsError
 from combusta.grid_study import Discretization
 from combusta.multicycle import MultiCycleTrace, PeggingSettings
@@ -412,7 +413,9 @@ def write_case_directory(
                 "exhaust_valve_opening_deg", "egr_mass_fraction", "residual_mass_fraction",
                 "intake_humidity_kg_per_kg"):
         value = getattr(op, key)
-        if value is not None:
+        if key == "trapped_mass_kg" and op.trapped_mass_flow_ratio == 1.0:
+            toml.append(f'{key} = "{TRAPPED_MASS_FROM_FLOWS}"')
+        elif value is not None:
             toml.append(f"{key} = {float(value)!r}")
     if op.direct_injection is not None:
         toml += ["", "[operating_point.direct_injection]"]

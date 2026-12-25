@@ -136,13 +136,14 @@ def balance(load: Load, model: WallHeatTransfer | None, *, fuel: float = 1.0, ma
     """Heat release and wall loss of the mean cylinder as fractions of the fuel energy.
 
     The traces have no reference level, so the pressure level follows from a polytropic compression. The
-    air mass follows from the fuel flow and λ of the exhaust gas; residual gas (3 %) and wall
+    air mass follows from the fuel flow and λ of the exhaust gas, so an error of the fuel flow changes
+    the trapped mass too; residual gas (3 %) and wall
     temperature (450 K) are assumed.
     """
     part = np.abs(load.theta) <= 180.0
     pegged = peg_single_trace(load.theta[part] + tdc, load.pressure[:, part].mean(axis=0) * gain,
                               PeggingSettings("polytropic", window_deg=PEG_WINDOW, polytropic_exponent=PEG_EXPONENT + exponent), DEERE_GEOMETRY)
-    fuel_mass = DEERE_FUEL[load.percent] / 6.0 / CYCLES_PER_HOUR
+    fuel_mass = fuel * DEERE_FUEL[load.percent] / 6.0 / CYCLES_PER_HOUR
     charge = 1.03 * fuel_mass * (1.0 + load.lambda_air * DIESEL_SURROGATE.stoichiometric_afr)
     start = DEERE_INJECTION[load.percent]
     case = EngineCase(
@@ -151,7 +152,7 @@ def balance(load: Load, model: WallHeatTransfer | None, *, fuel: float = 1.0, ma
                                        residual_mass_fraction=0.03 / 1.03, wall_temperature_k=450.0 + wall, ignition_timing_deg=start,
                                        intake_valve_closing_deg=-140.0, exhaust_valve_opening_deg=130.0),
         trace=pegged.trace)
-    values, energy = compute_cycle_metrics(case, combustion_window_deg=(start, 125.0)).values, fuel * fuel_mass * DEERE_LHV
+    values, energy = compute_cycle_metrics(case, combustion_window_deg=(start, 125.0)).values, fuel_mass * DEERE_LHV
     return {"released": values["q_gross"] / energy, "wall": values["wall_heat_loss"] / energy, "ca50": values["ca50"],
             "imep": values["imep_gross"] / 1e5, "offset": pegged.offset_pa / 1e3}
 

@@ -141,6 +141,16 @@ class TestClosedForm:
         assert changed["ca50"] - nominal["ca50"] == pytest.approx(ca50, abs=0.0051)
         assert changed["ca90"] - nominal["ca90"] == pytest.approx(ca90, abs=0.0051)
 
+    def test_lambda_with_a_trapped_mass_from_the_flows(self, cases, nominal) -> None:
+        """The last row of the same table: the trapped mass follows lambda. The cycle has no residual gas."""
+        op = replace(cases[0].operating_point, residual_mass_fraction=0.0)
+        assert op.trapped_mass_kg == pytest.approx(op.trapped_mass_from_flows(), rel=1e-12)
+        case = replace(cases[0], operating_point=replace(op, trapped_mass_flow_ratio=1.0))
+        changed = compute_cycle_metrics(perturb_input(case, "lambda_air", 0.05)).values
+        assert 100.0 * (changed["q_gross"] / nominal["q_gross"] - 1.0) == pytest.approx(-1.4, abs=0.051)
+        assert changed["ca50"] - nominal["ca50"] == pytest.approx(0.04, abs=0.0051)
+        assert changed["ca90"] - nominal["ca90"] == pytest.approx(0.18, abs=0.0051)
+
 
 TRIALS = 250
 

@@ -31,6 +31,7 @@ from combusta.calibration import (
     WallHeatTransferCalibration,
     calibrate_wall_heat_transfer,
 )
+from combusta.case import DirectInjection
 from combusta.casefile import LoadedCase, load_case
 from combusta.case_validation import CaseValidation, validate_cases
 from combusta.compare import METRIC_SPECS, MISSING_WALL_LOSS_NOTE, CaseComparison, compare_cases
@@ -102,6 +103,9 @@ VOLUME_CONSISTENCY_WARNING: Final[float] = 0.01
 
 OPERATING_POINT_SPREAD_WARNING: Final[float] = 0.01
 """Relative spread of speed, lambda, or fuel mass above which a matched report warns [-]."""
+
+HUMIDITY_DIFFERENCE_WARNING: Final[float] = 1.0e-3
+"""Difference of the intake humidity above which cases count as different [kg / kg dry air] (heuristic)."""
 
 REPORT_FILE: Final[str] = "report.md"
 METRICS_FILE: Final[str] = "metrics.csv"
@@ -517,15 +521,41 @@ class MatchedReport:
     table_path: Path
 
 
+def _injection_without_timing(injection: DirectInjection | None) -> tuple[object, ...] | None:
+    """What describes an injection apart from its start, which a timing sweep changes."""
+    if injection is None:
+        return None
+    start, end = injection.window_deg
+    angles = () if injection.crank_angle_deg is None else tuple(round(float(x) - start, 6) for x in injection.crank_angle_deg)
+    rates = () if injection.relative_rate is None else tuple(injection.relative_rate)
+    return injection.fuel_share, injection.fuel_temperature_k, round(end - start, 6), angles, rates
+
+
 def _operating_point_checks(loaded: Sequence[LoadedCase]) -> list[str]:
+    """Differences between the cases of a matched comparison that do not belong to the timing sweep."""
     warnings = []
+    points = [item.case.operating_point for item in loaded]
+    consequence = "so part of the differences may not be due to the configuration."
+    if any(op.fuel != points[0].fuel for op in points):
+        warnings.append(f"Cases differ in the fuel ({', '.join(sorted({op.fuel.name for op in points}))}), {consequence}")
+    injected = [op.direct_injection is not None for op in points]
+    if any(injected) and not all(injected):
+        names = ", ".join(item.case.name for item, direct in zip(loaded, injected) if not direct)
+        warnings.append(f"Cases differ in direct injection: {names} without [operating_point.direct_injection] count as premixed, "
+                        "and an injection inside the combustion window would be read as heat release there.")
+    elif len({_injection_without_timing(op.direct_injection) for op in points}) > 1:
+        warnings.append(f"Cases differ in duration, rate, fuel share, or gas temperature of the direct injection, {consequence}")
+    humidity = [1e3 * (op.intake_humidity_kg_per_kg or 0.0) for op in points]
+    if max(humidity) - min(humidity) > 1e3 * HUMIDITY_DIFFERENCE_WARNING:
+        warnings.append(f"Cases differ in intake humidity ({min(humidity):.3g} to {max(humidity):.3g} g per kg dry air; dry if it is "
+                        f"not stated), {consequence}")
     for label, getter in (
         ("speed", lambda op: op.rpm),
         ("lambda", lambda op: op.lambda_air),
         ("fuel mass per cycle", lambda op: op.fuel_mass_per_cycle_kg),
         ("recirculated and residual gas", lambda op: op.burned_gas_mass_fraction),
     ):
-        vals = [getter(item.case.operating_point) for item in loaded]
+        vals = [getter(op) for op in points]
         if any(v is None for v in vals):
             continue
         lo, hi = min(vals), max(vals)
@@ -744,7 +774,8 @@ def _main_charge(loaded: LoadedCase, mass_kg: float | None) -> tuple[float, NASA
     if pc.injection is not None:
         if mass_kg is None:
             raise ValueError(f"{loaded.case.name}: an injection into the pre-chamber needs trapped_mass_kg or both temperatures.")
-        op = replace(op, lambda_air=main_charge_lambda(
+        # The trapped mass is that of both volumes and all fuel; it does not follow the lambda of the main charge.
+        op = replace(op, trapped_mass_flow_ratio=None, lambda_air=main_charge_lambda(
             op.lambda_air, mass_kg + pc.injection.mass_kg, op.fuel, pc.injection,
             burned_gas_mass_fraction=op.burned_gas_mass_fraction, humidity_kg_per_kg=op.intake_humidity_kg_per_kg or 0.0))
     assert op.lambda_air is not None
@@ -1306,6 +1337,9 @@ def _validation_checks(simulation: LoadedCase, experiment: LoadedCase) -> list[s
         differences.append(f"spark timing ({timing[0]:g} and {timing[1]:g} deg ATDC)")
     if s.operating_point.direct_injection != d.operating_point.direct_injection:
         differences.append("direct injection ([operating_point.direct_injection])")
+    humidity = [1e3 * (op.intake_humidity_kg_per_kg or 0.0) for op in (s.operating_point, d.operating_point)]
+    if abs(humidity[0] - humidity[1]) > 1e3 * HUMIDITY_DIFFERENCE_WARNING:
+        differences.append(f"intake humidity ({humidity[0]:.3g} and {humidity[1]:.3g} g per kg dry air)")
     if s.operating_point.fuel != d.operating_point.fuel:
         differences.append(f"fuel ({s.operating_point.fuel.name} and {d.operating_point.fuel.name})")
     if differences:

@@ -23,6 +23,8 @@ Points at which the wall loss is a large part of the fuel energy therefore count
 **Uncertainty** (JCGM 100:2008, Sec. 5). An input error that changes the converted fuel
 energy by $\\delta_E$ and the heat release at a fixed factor by $\\delta_Q$ changes the factor by
 $c = (\\delta_E - \\delta_Q) / (\\partial Q_g / \\partial C)$; $\\delta_Q$ is a central difference.
+An error of the fuel mass has both parts if the trapped mass was computed from the flows, and only
+the first if it was stated.
 For the common factor,
 
 $$u^2(C) = \\sum_{k\\,\\mathrm{shared}} \\Big(\\sum_i w_i c_{i,k}\\Big)^2
@@ -107,7 +109,8 @@ class CalibrationUncertainty:
     fuel_mass_relative : float, default=0
         Relative uncertainty of the fuel mass per cycle [-] (0.01 = 1 %).
     trapped_mass_relative : float, default=0
-        Relative uncertainty of the trapped mass [-].
+        Relative uncertainty of the trapped mass [-]; for a mass from the flows, without the part
+        that comes from the fuel mass.
     combustion_efficiency : float, default=0
         Absolute uncertainty of the combustion efficiency [-].
     wall_temperature_k : float, default=0
@@ -361,12 +364,19 @@ def _calibrate_point(
     changes: dict[str, float] = {}  # of eta_c E - Q_g(C), as a fraction of E
     if inputs.fuel_mass_relative > 0.0:
         changes["fuel_mass"] = efficiency * inputs.fuel_mass_relative
+        if op.trapped_mass_flow_ratio is not None:  # the trapped mass follows the fuel mass
+            fuel = op.fuel_mass_per_cycle_kg
+            assert fuel is not None
+            changes["fuel_mass"] -= heat_release_change(lambda sign: replace(
+                case, operating_point=op.with_inputs(fuel_mass_per_cycle_kg=fuel * (1.0 + sign * inputs.fuel_mass_relative))))
     if inputs.combustion_efficiency > 0.0:
         changes["combustion_efficiency"] = inputs.combustion_efficiency
     trapped = op.trapped_mass_kg
-    if inputs.trapped_mass_relative > 0.0 and trapped is not None and case.trace.temperature_k is None:
+    # With a traced temperature, the trapped mass only sets the mass of directly injected fuel.
+    if inputs.trapped_mass_relative > 0.0 and trapped is not None and (
+            case.trace.temperature_k is None or op.direct_injection is not None):
         changes["trapped_mass"] = -heat_release_change(lambda sign: replace(
-            case, operating_point=replace(op, trapped_mass_kg=trapped * (1.0 + sign * inputs.trapped_mass_relative))))
+            case, operating_point=op.with_inputs(trapped_mass_kg=trapped * (1.0 + sign * inputs.trapped_mass_relative))))
     pressure = replace(inputs.pressure, noise_pa=0.0, thermal_shock=None)
     if pressure.systematic():
         fitted_case = replace(case, wall_heat_transfer=replace(model, multiplier=factor))
@@ -375,7 +385,7 @@ def _calibrate_point(
     wall = op.wall_temperature_k
     if inputs.wall_temperature_k > 0.0 and wall is not None:
         changes["wall_temperature"] = -heat_release_change(lambda sign: replace(
-            case, operating_point=replace(op, wall_temperature_k=wall + sign * inputs.wall_temperature_k)))
+            case, operating_point=op.with_inputs(wall_temperature_k=wall + sign * inputs.wall_temperature_k)))
 
     fitted = metrics(factor)
     return CalibrationPoint(
@@ -444,8 +454,14 @@ def _notes(cases: Sequence[EngineCase], points: Sequence[CalibrationPoint], inpu
                      "The uncertainty of the factor does not include them.")
     if any(u.pressure.noise_pa > 0.0 or u.pressure.thermal_shock is not None for u in inputs):
         notes.append("Sample noise and thermal shock of the pressure measurement are not propagated into the factor.")
+    if any(c.operating_point.trapped_mass_flow_ratio is not None for c in cases):
+        notes.append("The trapped mass was computed from the flows and follows the fuel mass, so the contribution of the fuel mass "
+                     "includes its effect on the trapped mass. The uncertainty of the trapped mass must then hold the other errors "
+                     "only, among them that of the air-excess ratio, which changes the trapped mass too.")
     if any(c.trace.temperature_k is not None for c in cases):
-        notes.append("The factor is fitted with the traced gas temperature, on which the stated trapped mass has no effect.")
+        notes.append("The factor is fitted with the traced gas temperature, on which the trapped mass has no effect"
+                     + ("; it sets the mass of the injected fuel only." if any(c.operating_point.direct_injection is not None for c in cases)
+                        else "."))
     return notes
 
 

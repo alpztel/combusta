@@ -452,7 +452,7 @@ def _check_runs(cases: Sequence[EngineCase]) -> list[str]:
     for case in cases:
         if case.source == "test_bench":
             raise ValueError(f"{case.name}: a measurement has no discretization error.")
-        differing = [f.name for f in fields(first.operating_point) if f.name not in _MASS_FIELDS
+        differing = [f.name for f in fields(first.operating_point) if f.name not in (*_MASS_FIELDS, "trapped_mass_flow_ratio")
                      and getattr(case.operating_point, f.name) != getattr(first.operating_point, f.name)]
         if case.geometry != first.geometry:
             differing.append("geometry")
