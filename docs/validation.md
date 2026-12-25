@@ -82,9 +82,9 @@ Three data sets of two engines state fuel flow, air flow or λ, and emissions to
 
 ![Fuel energy that the analysis does not explain over the load, and pressure difference between main chamber and pre-chamber](../assets/open_energy_balance.png)
 
-The standard uncertainty of the balance is 2.1 to 3.5 % of the fuel energy. It combines assumed uncertainties, since the data sets state none: fuel flow 1 %, trapped mass 5 %, pressure gain 1 %, pressure level 50 mbar, TDC 0.1°, wall temperature 50 K, and 15 % of the combustion loss.
+The standard uncertainty of the balance is 2.2 to 3.6 % of the fuel energy. It combines assumed uncertainties, since the data sets state none: fuel flow 1 %, trapped mass 5 %, pressure gain 1 %, pressure level 50 mbar, TDC 0.1°, wall temperature 50 K, and 15 % of the combustion loss. An error of the fuel flow also changes what was computed from it: the air mass of the RWTH methanol points (from λ), λ of the TNO points, and the combustion efficiency of the ethanol and TNO points, whose loss is taken as measured without the fuel flow.
 
-- **Above 12 bar the balance closes.** All 37 points lie within the expanded uncertainty (k = 2), though four of them use 87 to 99.6 % of it.
+- **Above 12 bar the balance closes.** All 37 points lie within the expanded uncertainty (k = 2), though four of them use 85 to 99 % of it.
 - **At low load it does not close with diesel**, where the combustion is almost complete and the balance therefore most reliable. About the same energy is missing at every load, 490 to 590 J per cycle. The uncalibrated correlation is too low: the wall loss would have to be 1.4 times larger at 15 bar and 2.2 times larger at 2.8 bar.
 - **Without a wall loss, up to 34 % of the fuel energy is missing.** Results of such an analysis must not be read as poor combustion.
 - **The analysis follows incomplete combustion.** In a λ sweep at constant load (14 points), the measured combustion efficiency falls from 92.8 to 86.7 % and the heat release from 93.8 to 88.4 % (correlation coefficient 0.99).

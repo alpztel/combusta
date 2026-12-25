@@ -9,6 +9,7 @@ committed results.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from email.message import Message
 import hashlib
 import io
@@ -21,7 +22,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from combusta import manufactured_cycle
+from combusta import CalibrationUncertainty, WallHeatTransfer, calibrate_wall_heat_transfer, manufactured_cycle
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "examples"))
@@ -151,15 +152,19 @@ def test_a_data_set_that_was_not_available_is_not_a_difference(committed: Tables
     assert checker.exit_code(check(tables, gone)) == 1
 
 
-def test_a_changed_constant_is_found_from_the_trace_to_the_report(monkeypatch, tmp_path: Path) -> None:
-    """The chain of the workflow on a manufactured cycle: analysis, table, check."""
+def _manufactured_point(from_fuel_flow: tuple[str, ...], efficiency: float = 1.0) -> open_energy_balance.Point:
     fuel = open_energy_balance.ETHANOL
     case = manufactured_cycle("point", open_energy_balance._geometry(16.4), fuel, lambda_air=1.6, rpm=2000.0).case
     mass = case.operating_point.trapped_mass_kg
     fuel_mass = mass / (1.0 + 1.6 * fuel.stoichiometric_afr)
-    point = open_energy_balance.Point(
+    return open_energy_balance.Point(
         "point", "series", case.trace.crank_angle_deg, case.trace.pressure_pa, fuel, case.geometry, 2000.0,
-        fuel_mass * fuel.lhv_j_per_kg, fuel_mass, mass - fuel_mass, 1.6, 1.0, float("nan"), float("nan"))
+        fuel_mass * fuel.lhv_j_per_kg, fuel_mass, mass - fuel_mass, 1.6, efficiency, float("nan"), float("nan"), from_fuel_flow)
+
+
+def test_a_changed_constant_is_found_from_the_trace_to_the_report(monkeypatch, tmp_path: Path) -> None:
+    """The chain of the workflow on a manufactured cycle: analysis, table, check."""
+    point = _manufactured_point(())
     expected, own = tmp_path / "expected", tmp_path / "own"
     for folder in (expected, own):
         folder.mkdir()
@@ -181,6 +186,50 @@ def test_a_changed_constant_is_found_from_the_trace_to_the_report(monkeypatch, t
     outcome = checker.check([own], expected)
     assert checker.exit_code(outcome) == 1
     assert any("heat release, Hohenberg" in d for d in outcome[open_data.ORIENTATION].differences)
+
+
+# ---------------------------------------------------------------------------- error of the fuel flow
+def test_an_error_of_the_fuel_flow_changes_the_values_computed_from_it() -> None:
+    fuel = open_energy_balance.ETHANOL
+    measured, from_lambda, from_flows = (_manufactured_point(derived, 0.9) for derived in ((), ("air",), ("lambda", "efficiency")))
+    for point in (measured, from_lambda, from_flows):
+        more = point.with_fuel_flow(1.02)
+        assert more.fuel_energy / point.fuel_energy == more.fuel_mass / point.fuel_mass == pytest.approx(1.02)
+    more = measured.with_fuel_flow(1.02)
+    assert (more.air_mass, more.lambda_air) == (measured.air_mass, measured.lambda_air)
+    assert more.combustion_efficiency == pytest.approx(0.9)
+    more = from_lambda.with_fuel_flow(1.02)  # the same λ needs more air
+    assert more.air_mass / more.fuel_mass / fuel.stoichiometric_afr == pytest.approx(more.lambda_air) == pytest.approx(1.6)
+    more = from_flows.with_fuel_flow(1.02)  # the same air is a lower λ, and the same loss a smaller share of the energy
+    assert more.air_mass / more.fuel_mass / fuel.stoichiometric_afr == pytest.approx(more.lambda_air) == pytest.approx(1.6 / 1.02)
+    assert (1.0 - more.combustion_efficiency) * more.fuel_energy == pytest.approx(0.1 * from_flows.fuel_energy)
+
+
+def test_the_energy_balance_contains_the_error_of_the_fuel_flow_in_full() -> None:
+    model, point = WallHeatTransfer("hohenberg"), _manufactured_point(("air",), 0.9)
+    nominal, more, heavier = (open_energy_balance.balance(point, model, **v) for v in ({}, {"fuel": 1.03}, {"mass": 1.03}))
+    assert heavier["released"] < 0.999 * nominal["released"]
+    assert more["released"] == pytest.approx(heavier["released"] / 1.03, rel=1e-9)
+    # A known loss of unburned fuel is a smaller share of more fuel, which adds to the change of the heat release.
+    point = replace(point, from_fuel_flow=("efficiency",))
+    nominal, more = (open_energy_balance.balance(point, model, fuel=f) for f in (1.0, 1.03))
+    change = more["not explained"] - nominal["not explained"]
+    assert change == pytest.approx(0.1 - 0.1 / 1.03 + nominal["released"] - more["released"], rel=1e-9)
+
+
+def test_the_calibration_agrees_with_the_library_where_the_mass_follows_from_the_flows() -> None:
+    """``calibrate_wall_heat_transfer`` propagates this case by itself (``trapped_mass_flow_ratio``)."""
+    point = _manufactured_point(("air",)).with_fuel_flow(1.1)  # leaves heat for a wall loss
+    own = open_energy_balance.calibration_point(point)
+    case = open_energy_balance.engine_case(point, WallHeatTransfer("hohenberg"))
+    op = case.operating_point
+    case = replace(case, operating_point=replace(op, trapped_mass_flow_ratio=op.trapped_mass_kg / op.trapped_mass_from_flows()))
+    library = calibrate_wall_heat_transfer(case, uncertainty=CalibrationUncertainty(fuel_mass_relative=0.01),
+                                           combustion_window_deg=open_energy_balance.WINDOW).points[0]
+    assert own.multiplier == pytest.approx(library.multiplier, rel=1e-6)
+    assert own.contributions["fuel_mass"] == pytest.approx(library.contributions["fuel_mass"], rel=1e-2)
+    fixed_air = open_energy_balance.calibration_point(replace(point, from_fuel_flow=()))
+    assert own.contributions["fuel_mass"] > 1.1 * fixed_air.contributions["fuel_mass"]
 
 
 def test_update_replaces_only_available_data_sets(committed: Tables, tmp_path: Path) -> None:
@@ -345,6 +394,11 @@ def test_the_energy_table_of_the_page_is_the_committed_one(committed: Tables) ->
             stated = [float(x) for x in re.findall(r"(?<![\d.])-?\d+\.\d", cell)]
             assert [stated[0], stated[-1]] == [round(rows[column].min(), 1), round(rows[column].max(), 1)], (engine, load, column)
     assert seen == len(energy)
+    # The two sentences below the table: range of the uncertainty, and the share of k = 2 that the closest four points above 12 bar use.
+    text, u = (ROOT / "docs" / "validation.md").read_text(encoding="utf-8"), energy["standard uncertainty [%]"]
+    assert f"The standard uncertainty of the balance is {u.min():.1f} to {u.max():.1f} % of the fuel energy." in text
+    used = (energy["not explained [%]"].abs() / (2.0 * u))[energy["gross IMEP [bar]"] > 11.9].nlargest(5).to_numpy()
+    assert f"though four of them use {100 * used[3]:.0f} to {100 * used[0]:.0f} % of it." in text and used[4] < used[3] - 0.03
 
 
 def test_the_prediction_table_of_the_page_is_the_committed_one(committed: Tables) -> None:
