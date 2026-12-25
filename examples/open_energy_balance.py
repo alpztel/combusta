@@ -16,6 +16,7 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 from open_data import (  # pyrefly: ignore[missing-import]
@@ -83,7 +84,8 @@ JET_FUELS = {"Methanol": (PREMIXED_METHANOL, 1.10e6),
                                       lhv_j_per_kg=DIETHOXYMETHANE_LHV), 3.4e5)}
 # Standard uncertainties assumed for the balance; the data sets state none.
 UNBURNED_UNCERTAINTY = 0.15  # relative uncertainty of the combustion loss
-VARIATIONS = {"fuel flow 1 %": {"fuel": 1.01}, "trapped mass 5 %": {"mass": 1.05}, "pressure gain 1 %": {"gain": 1.01},
+FUEL_UNCERTAINTY = 0.01  # relative uncertainty of the fuel flow
+VARIATIONS = {"fuel flow 1 %": {"fuel": 1.0 + FUEL_UNCERTAINTY}, "trapped mass 5 %": {"mass": 1.05}, "pressure gain 1 %": {"gain": 1.01},
               "pressure level 50 mbar": {"level": 5.0e3}, "TDC 0.1 deg": {"tdc": 0.1}, "wall temperature 50 K": {"wall": 50.0}}
 WINDOW = (-25.0, 125.0)  # deg ATDC, contains the combustion of all points
 
@@ -106,6 +108,19 @@ class Point:
     combustion_efficiency: float
     net_efficiency: float
     ca50: float
+    # Values above that were computed with the measured fuel flow and therefore change with it: the air mass (from
+    # λ of the exhaust gas), λ (from the two flows), the combustion efficiency (from the flow of the unburned
+    # species, taken as measured without the fuel flow). No default, so that every data set has to state it.
+    from_fuel_flow: tuple[Literal["air", "lambda", "efficiency"], ...]
+
+    def with_fuel_flow(self, factor: float) -> Point:
+        """The point as it would have been evaluated with ``factor`` times the measured fuel flow."""
+        derived = self.from_fuel_flow
+        return replace(
+            self, fuel_energy=factor * self.fuel_energy, fuel_mass=factor * self.fuel_mass,
+            air_mass=self.air_mass * (factor if "air" in derived else 1.0),
+            lambda_air=self.lambda_air / (factor if "lambda" in derived else 1.0),
+            combustion_efficiency=1.0 - (1.0 - self.combustion_efficiency) / (factor if "efficiency" in derived else 1.0))
 
     @property
     def group(self) -> str:
@@ -147,7 +162,8 @@ def orientation_points(root: Path) -> list[Point]:
             fuel, air = (row[14] + row[15]) / CYCLES_PER_HOUR, row[13] / CYCLES_PER_HOUR
             points.append(Point(
                 f"Ethanol, {load} bar, {variant}", "RWTH, ethanol", theta, pressure, ETHANOL, _geometry(16.4), 2000.0, fuel * ETHANOL.lhv_j_per_kg, fuel, air, row[0],
-                1.0 - ETHANOL_LOSS_TO_HC * row[7] / 3.6e9 * ETHANOL.lhv_j_per_kg * row[1] / 100.0, row[1] / 100.0, row[2]))
+                1.0 - ETHANOL_LOSS_TO_HC * row[7] / 3.6e9 * ETHANOL.lhv_j_per_kg * row[1] / 100.0, row[1] / 100.0, row[2],
+                from_fuel_flow=("efficiency",)))
     return points
 
 
@@ -169,7 +185,8 @@ def autoignition_points(root: Path) -> tuple[list[Point], dict[str, tuple[np.nda
         mass = injected / share
         energy = (mass - injected) * METHANOL.lhv_j_per_kg + injected * lhv
         points.append(Point(f"Methanol, 12 bar, {name.lower()} jet", "RWTH, methanol", theta, main, METHANOL, _geometry(17.6), 2000.0, energy, mass,
-                            lam * METHANOL.stoichiometric_afr * mass, lam, operation[i, 7] / 100.0, operation[i, 6] / 100.0, operation[i, 3]))
+                            lam * METHANOL.stoichiometric_afr * mass, lam, operation[i, 7] / 100.0, operation[i, 6] / 100.0, operation[i, 3],
+                            from_fuel_flow=("air",)))
         chambers[name] = theta, pre, main, 1.03 * mass * (1.0 + lam * METHANOL.stoichiometric_afr)
     return points, chambers
 
@@ -210,7 +227,7 @@ def heavy_duty_points(root: Path) -> list[Point]:
                 f"{table.stem} {trace.stem}", "TNO, methanol and diesel" if burns_methanol else "TNO, diesel", theta[part],
                 np.asarray(signal.data, dtype=float)[part].mean(axis=1) * 1e5, fuel,
                 geometry, rpm, energy / cycles, (methanol + diesel) / cycles, air / cycles, air / stoichiometric,
-                1.0 - lost / energy, float("nan"), float("nan")))
+                1.0 - lost / energy, float("nan"), float("nan"), from_fuel_flow=("lambda", "efficiency")))
     return points
 
 
@@ -233,19 +250,21 @@ def engine_case(point: Point, model: WallHeatTransfer | None, *, mass: float = 1
 
 
 def balance(point: Point, model: WallHeatTransfer | None, *, fuel: float = 1.0, **variation: float) -> dict[str, float]:
-    """Heat release and wall loss as fractions of the fuel energy."""
-    case = engine_case(point, model, **variation)
+    """Heat release and wall loss as fractions of the fuel energy; ``fuel`` is an error of the fuel flow."""
+    point = point.with_fuel_flow(fuel)
+    case, energy = engine_case(point, model, **variation), point.fuel_energy
     values = compute_cycle_metrics(case, combustion_window_deg=WINDOW).values
-    energy = fuel * point.fuel_energy
-    return {"released": values["q_gross"] / energy, "wall": values["wall_heat_loss"] / energy, "ca50": values["ca50"],
-            "imep": values["imep_gross"] / 1e5, "net": values["imep_net"] * case.geometry.displaced_volume_m3 / energy}
+    released = values["q_gross"] / energy
+    return {"released": released, "not explained": point.combustion_efficiency - released,
+            "wall": values["wall_heat_loss"] / energy, "ca50": values["ca50"], "imep": values["imep_gross"] / 1e5,
+            "net": values["imep_net"] * case.geometry.displaced_volume_m3 / energy}
 
 
 def energy_row(p: Point) -> dict[str, float | str]:
     """Energy balance of a point with the combined standard uncertainty of the assumptions."""
     model = WallHeatTransfer("hohenberg")
     without, loss = balance(p, None), balance(p, model)
-    changes = [balance(p, model, **v)["released"] - loss["released"] for v in VARIATIONS.values()]
+    changes = [balance(p, model, **v)["not explained"] - loss["not explained"] for v in VARIATIONS.values()]
     changes.append(UNBURNED_UNCERTAINTY * (1.0 - p.combustion_efficiency))
     needed = (p.combustion_efficiency - without["released"]) / (loss["released"] - without["released"])
     published = np.isfinite(p.net_efficiency)
@@ -254,19 +273,27 @@ def energy_row(p: Point) -> dict[str, float | str]:
         "net efficiency [%]": 100 * without["net"] if published else float("nan"), "published [%]": 100 * p.net_efficiency,
         "combustion efficiency [%]": 100 * p.combustion_efficiency, "heat release, no wall loss [%]": 100 * without["released"],
         "heat release, Hohenberg [%]": 100 * loss["released"], "wall loss [%]": 100 * loss["wall"],
-        "not explained [%]": 100 * (p.combustion_efficiency - loss["released"]),
+        "not explained [%]": 100 * loss["not explained"],
         "standard uncertainty [%]": 100 * float(np.linalg.norm(changes)), "wall-loss factor that closes": needed,
         "CA50 [deg]": loss["ca50"], "published CA50 [deg]": p.ca50}
 
 
 def calibration_point(p: Point) -> CalibrationPoint:
-    """Factor of a single point with the effect of the same assumed uncertainties."""
+    """Factor of a single point with the effect of the same assumed uncertainties.
+
+    An error of the fuel flow changes values that the case does not derive from the fuel mass, such as
+    the combustion efficiency. The factor is therefore fitted again to the point with other fuel flows.
+    """
+    def fit(point: Point, uncertainty: CalibrationUncertainty | None = None) -> CalibrationPoint:
+        return calibrate_wall_heat_transfer(engine_case(point, WallHeatTransfer("hohenberg")), uncertainty=uncertainty,
+                                            combustion_window_deg=WINDOW).points[0]
+
     uncertainty = CalibrationUncertainty(
-        fuel_mass_relative=0.01, trapped_mass_relative=0.05, wall_temperature_k=50.0,
-        combustion_efficiency=UNBURNED_UNCERTAINTY * (1.0 - p.combustion_efficiency),
+        trapped_mass_relative=0.05, wall_temperature_k=50.0, combustion_efficiency=UNBURNED_UNCERTAINTY * (1.0 - p.combustion_efficiency),
         pressure=PressureMeasurementUncertainty(tdc_offset_deg=0.1, pegging_offset_pa=5.0e3, gain_relative=0.01))
-    return calibrate_wall_heat_transfer(engine_case(p, WallHeatTransfer("hohenberg")), uncertainty=uncertainty,
-                                        combustion_window_deg=WINDOW).points[0]
+    more, less = (fit(p.with_fuel_flow(1.0 + sign * FUEL_UNCERTAINTY)).multiplier for sign in (1.0, -1.0))
+    fitted = fit(p, uncertainty)
+    return replace(fitted, contributions={"fuel_mass": (more - less) / 2.0, **fitted.contributions})
 
 
 def left_out(points: list[Point]) -> list[tuple[str, Point, list[Point]]]:
