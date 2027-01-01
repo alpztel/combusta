@@ -44,7 +44,7 @@ jobs:
       # checked again in every run.
       - name: Restore the data sets from the cache
         id: cache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: open_engine_data
           key: open-engine-data-${{ hashFiles('examples/open_data_files.csv') }}
@@ -60,7 +60,7 @@ jobs:
       # Only a complete copy is kept, because a cache entry cannot be changed later.
       - name: Save the data sets in the cache
         if: ${{ env.DOWNLOAD_STATUS == '0' && steps.cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: open_engine_data
           key: ${{ steps.cache.outputs.cache-primary-key }}
